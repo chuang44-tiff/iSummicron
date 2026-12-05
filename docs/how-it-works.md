@@ -6,7 +6,7 @@ Photographers call the look of the out-of-focus parts of a picture *bokeh*. A ph
 
 iSummicron ray-traces public lens designs to get those shapes, then paints them into your photo using its depth map. This page shows where the shapes come from and how they get into the picture.
 
-The same material exists as an interactive page, with a draggable animation, lens switches and plain-disc/real-lens toggles: [open it in your browser](https://chuang44-tiff.github.io/iSummicron/). It is also attached to each Release as [isummicron_pipeline.html](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/isummicron_pipeline.html), one self-contained file to download and open offline. The figures below are still frames from that page.
+The same material exists as an interactive page, with a draggable animation, lens switches and plain-disc/real-lens toggles: [open it in your browser](https://chuang44-tiff.github.io/iSummicron/). It is also attached to each Release as [isummicron_pipeline.html](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/isummicron_pipeline.html), one self-contained file to download and open offline. The figures below are still frames from that page.
 
 Contents:
 
@@ -29,7 +29,7 @@ Below is one synthetic scene, rendered twice. Hundreds of point lights sit far b
 
 | Plain round disc | Ray-traced 50 mm f/2 |
 | --- | --- |
-| ![The Christmas-lights scene blurred with the same round disc everywhere](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_50_plain_disc.jpg) | ![The same scene blurred with the ray-traced 50 mm f/2 shapes](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_50_real_lens.jpg) |
+| ![The Christmas-lights scene blurred with the same round disc everywhere](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_50_plain_disc.jpg) | ![The same scene blurred with the ray-traced 50 mm f/2 shapes](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_50_real_lens.jpg) |
 
 Left: every light becomes the same plain round disc (a stand-in made for this comparison, not a model of any phone). Right: the blur shapes come from a ray-traced 50 mm f/2 double-Gauss design.
 
@@ -45,7 +45,7 @@ The pattern that one point of light leaves on the sensor has a name: the *point 
 
 The four steps below walk through this with the 35 mm design. The ray paths inside the lens and every blur spot come from the traced data.
 
-![Animation: a point light moves away from the 35 mm lens, then toward the frame corner, then around the frame, with the blur shape shown beside the ray drawing](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_journey_35.gif)
+![Animation: a point light moves away from the 35 mm lens, then toward the frame corner, then around the frame, with the blur shape shown beside the ray drawing](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_journey_35.gif)
 
 The whole journey as a 12-second loop. The bar under the drawing follows the light: 0.7 m to 20 m straight ahead, then from the frame center to the corner, then once around the frame. The animation and the step drawings below have small labels and are best viewed on a wide screen.
 
@@ -53,7 +53,7 @@ How to read the drawing: the light's side is not to scale. Real distances run fr
 
 ### 1. In focus
 
-![Side view of the 35 mm lens with rays from a light at 0.7 m meeting on the sensor; the spot is a single sharp point](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_journey_35_s1_onaxis_0p7m_focus.png)
+![Side view of the 35 mm lens with rays from a light at 0.7 m meeting on the sensor; the spot is a single sharp point](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_journey_35_s1_onaxis_0p7m_focus.png)
 
 A point light at 0.7 m, the focus distance: the rays meet on the sensor and land as a sharp dot.
 
@@ -61,7 +61,7 @@ The lens is focused at 0.7 m and the sensor is fixed there. The rays that get th
 
 ### 2. Farther away
 
-![The same view with the light at 20 m; the rays cross before the sensor and the spot is a bright-rimmed disc](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_journey_35_s2_onaxis_20m.png)
+![The same view with the light at 20 m; the rays cross before the sensor and the spot is a bright-rimmed disc](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_journey_35_s2_onaxis_20m.png)
 
 The light at 20 m, straight ahead: the rays cross in front of the sensor and the dot grows into a bright-rimmed disc.
 
@@ -76,11 +76,11 @@ Blur follows 1/distance, so the disc grows quickly over the first meter or two a
 
 ### 3. Toward the edge
 
-![The light at 20 m, two thirds of the way to the corner; some rays are stopped by the glass rims and the spot is an egg shape](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_journey_35_s3_20m_midring.png)
+![The light at 20 m, two thirds of the way to the corner; some rays are stopped by the glass rims and the spot is an egg shape](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_journey_35_s3_20m_midring.png)
 
 The same far light, 67% of the way to the corner: the rims clip the tilted cone (gray rays) and the spot becomes an egg.
 
-![The light at 20 m near the frame corner; most rays are stopped and the spot is a small rounded box](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_journey_35_s3_20m_corner.png)
+![The light at 20 m near the frame corner; most rays are stopped and the spot is a small rounded box](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_journey_35_s3_20m_corner.png)
 
 Near the corner (98%): most of the cone is clipped, and the spot shrinks into a small rounded box.
 
@@ -95,7 +95,7 @@ Shape sizes at 20 m, along the radius × across, and the share of light that get
 
 ### 4. Around the frame
 
-![A photo frame filled with a 5 by 7 grid of traced shapes, each turned to face away from the center; one circled shape is enlarged at the right](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_journey_35_s4_around_frame.png)
+![A photo frame filled with a 5 by 7 grid of traced shapes, each turned to face away from the center; one circled shape is enlarged at the right](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_journey_35_s4_around_frame.png)
 
 Every far light gets the shape for its distance from the center, turned to face away from the center. Shapes are drawn 7.1× real size.
 
@@ -107,11 +107,11 @@ The real lens turns each shape to face exactly away from the center (36° for th
 
 These are the blur shapes the renderer uses: the 35 mm lens by default, the 50 mm with `--lens 50`. There is one per ring of the frame, counted from the center out to the corner, and per distance. Each is drawn with the direction away from the frame center pointing up.
 
-![Grid of traced 35 mm blur shapes: five positions from the frame center to the corner, by five distances from 0.98 m to 20 m](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_psf_grid_35.png)
+![Grid of traced 35 mm blur shapes: five positions from the frame center to the corner, by five distances from 0.98 m to 20 m](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_psf_grid_35.png)
 
 35 mm f/2. Rows: position from the frame center (0%) to the corner (100%). Columns: distance of the light, with focus at 0.7 m. Each cell shows 95 × 95 px of a photo 5712 px on its long edge.
 
-![The same grid for the 50 mm lens; the shapes are larger and the corner shapes are flattened ovals](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_psf_grid_50.png)
+![The same grid for the 50 mm lens; the shapes are larger and the corner shapes are flattened ovals](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_psf_grid_50.png)
 
 50 mm f/2, same layout. Each cell shows 149 × 149 px.
 
@@ -137,7 +137,7 @@ The blur shapes are made once, offline, with **optiland**, an open-source Python
    Each is scaled to its focal length at f/2 and traced in green light (550 nm). Both are ray-traced design prescriptions, not measurements of any production lens.
 2. **Give every glass surface a rim.** Patents list curvatures and spacings, but not how big each piece of glass is. So the clear opening of every surface is set by a simple stated rule, then trimmed so that each element is thick enough at its edge to be made (at least 0.3 mm of glass). These rims are what clip the light toward the frame edge. Keep in mind that they are an assumption, not a measurement.
 3. **Focus at 0.7 m and freeze the sensor.** The sensor distance is solved so that a point at 0.7 m is sharpest at the center of the frame. Then it stays fixed for every other distance, just like a real camera that has focused.
-4. **Trace a dense grid of rays per spot.** This is done for 12 positions from the center to the corner and 10 distances from 0.98 m to 20 m. For each one, a dense, even grid of rays is traced from the point light (about two million launched per spot). Rays that hit any rim are dropped. The pattern of where the survivors land on the sensor is the blur shape.
+4. **Trace a dense grid of rays per spot.** This is done for 12 positions from the center to the corner and 10 distances from 0.98 m to 20 m, and, since 0.5.3, for 12 distances in front of the focus, from 0.654 m to 0.292 m. For each one, a dense, even grid of rays is traced from the point light (about two million launched per spot). Rays that hit any rim are dropped. The pattern of where the survivors land on the sensor is the blur shape.
 5. **Turn ray hits into a pixel kernel.** A *kernel* is a small grid of pixels that holds one blur shape. Hits are counted into a 183 × 183 pixel kernel at the pixel size of a photo 5712 pixels on its long edge, with the direction away from the frame center pointing up. Nothing is cropped, clipped or smoothed: the box is sized to hold the whole shape, including long flare tails.
 6. **Check the result.** The disc size at the frame center is checked against an independent scan of single rays across the whole aperture (within 3%). At least 99.5% of the light must land inside the box. A fixed random seed makes the trace repeat exactly. Both lenses pass.
 
@@ -145,13 +145,13 @@ The focus slot (0.7 m) is stored as a single bright pixel, not a traced spot. Th
 
 | 35 mm f/2 | 50 mm f/2 |
 | --- | --- |
-| [![All 132 kernels of the 35 mm table as a grid of tiles](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_kernels_atlas_35.png)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_kernels_atlas_35.png) | [![All 132 kernels of the 50 mm table as a grid of tiles](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_kernels_atlas_50.png)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_kernels_atlas_50.png) |
+| [![All 132 kernels of the 35 mm table as a grid of tiles](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_kernels_atlas_35.png)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_kernels_atlas_35.png) | [![All 132 kernels of the 50 mm table as a grid of tiles](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_kernels_atlas_50.png)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_kernels_atlas_50.png) |
 
 Frame center (top) to corner (bottom); 0.7 m (left) to 20 m (right). These are the complete tables: one row per ring, 12 in all, and one column per distance slot, 11 in all, starting with the single-pixel 0.7 m focus slot. Click an atlas for full size.
 
 ### Rebuilding the tables
 
-The build scripts are in `scripts/build_psf/` in a source checkout of the release tag (they are not in the wheel), with the two lens prescriptions as JSON in `scripts/build_psf/lenses/`. optiland is not needed to render; it lives in its own environment, `environment-optiland.yml` (Python 3.11, optiland 0.6.3). Each build takes about 3–5 minutes per lens.
+The build scripts are in `scripts/build_psf/` in a source checkout of the release tag (they are not in the wheel), with the two lens prescriptions as JSON in `scripts/build_psf/lenses/`. optiland is not needed to render; it lives in its own environment, `environment-optiland.yml` (Python 3.11, optiland 0.6.3). A build of the full table, with the front shapes and their self-test, took about 6 minutes (50 mm) and 9 minutes (35 mm).
 
 The 35 mm table:
 
@@ -160,6 +160,8 @@ conda env create -f environment-optiland.yml
 conda run -n optiland python scripts/build_psf/build_raytrace_tensor.py \
   --patent-lens scripts/build_psf/lenses/us3006249_ex2.json \
   --fu 0.4 --rays-grid 1600 --seed 24 \
+  --schema 2 --front-diopters 0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0 \
+  --self-test-front \
   --gt-python "conda run -n isummicron python" \
   --out my_tensors/psf_lens35_us3006249_fu0.4.npz
 ```
@@ -171,11 +173,13 @@ ISUMMICRON_BUILD_PSF_EFL_MM=50 ISUMMICRON_BUILD_PSF_EPD_MM=25 ISUMMICRON_BUILD_P
 conda run -n optiland python scripts/build_psf/build_raytrace_tensor.py \
   --patent-lens scripts/build_psf/lenses/optiland_doublegauss_50f2.json \
   --fu 0.4 --rays-grid 1600 --seed 24 \
+  --schema 2 --front-diopters 0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0 \
+  --self-test-front \
   --gt-python "conda run -n isummicron python" \
   --out my_tensors/psf_lens50_doublegauss_fu0.4.npz
 ```
 
-Render with the result through `--tensor`. The file layout is in the usage guide under [Bring your own PSF tensor](usage.md#bring-your-own-psf-tensor).
+Without the two front lines (schema 2 and the front diopter list) the same command builds a table without front shapes (schema 1.0), which renders front and back folded together. The front self-test option plants known defects into a copy of the front block and checks that the build gates catch each one. Render with the result through `--tensor`. The file layout is in the usage guide under [Bring your own PSF tensor](usage.md#bring-your-own-psf-tensor).
 
 ## The render pipeline, step by step
 
@@ -185,19 +189,19 @@ A depth map records how far away each part of the scene is. The renderer takes a
 2. **Tap to focus.** You pick the focus point. Its depth (a 3 × 3 median, to ignore single noisy pixels) becomes the in-focus distance. With no tap, the depth of the nearest 2% of the frame is used.
 3. **Depth becomes blur amount.** Blur depends on *diopters*, not meters. A diopter is 1 / distance. That is why the background a few meters behind a subject is already nearly as blurry as the far horizon.
 
-   For each pixel, iSummicron takes the diopter distance from the focus point and maps it onto the lens's 11 distance slots. A pixel 1 diopter behind your subject gets the blur the lens gives a light 1 diopter behind its own 0.7 m focus.
+   For each pixel, iSummicron takes the diopter distance from the focus point and maps it onto the lens's 11 distance slots. A pixel 1 diopter behind your subject gets the blur the lens gives a light 1 diopter behind its own 0.7 m focus. A pixel in front of your subject goes to a second set of 12 distances traced in front of the focus instead (see [Objects in front of the focus](#objects-in-front-of-the-focus)).
 
-   <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_diopter_layers_dark.png"><img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_diopter_layers.png" alt="The 11 depth layers as dots on a line, spaced by diopters, from the 0.70 m focus layer to the 20 m layer"></picture>
+   <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_diopter_layers_dark.png"><img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_diopter_layers.png" alt="The 11 depth layers as dots on a line, spaced by diopters, from the 0.70 m focus layer to the 20 m layer"></picture>
 
    The 11 depth layers on a diopter scale: equal gaps mean equal changes in blur.
 
-   By default this mapping is one-to-one (a gain of 1), so the blur is physical and not tuned per photo. `--depth-gain` scales it up or down. Content in front of the focus point and behind it gets the same blur for the same diopter distance. This applies with the depth sensor's map. With estimated depth, a simpler straight mapping in meters is used.
+   By default this mapping is one-to-one (a gain of 1), so the blur is physical and not tuned per photo. `--depth-gain` scales it up or down, on both sides of focus. This applies with the depth sensor's map. With estimated depth, a simpler straight mapping in meters is used.
 4. **Blur in depth layers.** Each of the 11 distances is one layer. A pixel's blur is a smooth mix of at most three neighboring layers. The weights always add up to one, so there are no hard steps between near and far. Empty layers are skipped.
 5. **The subject stays sharp.** Two things guard the focus point. First, pixels at its depth map to the first layer, and that layer's "blur" is a single pixel, which returns the photo unchanged. Second, at the very end, pixels close to focus are faded back to the original photo. The fade is full at the focus depth and drops to nothing by the next layer. In between, a pixel is a mix of sharp and lightly blurred.
 6. **Blend across the frame.** The frame is split into 12 rings from the center to the corner. Each pixel blends the shapes of the two nearest rings, weighted by its distance between them. Going around the circle, there is no blending (see the next step).
 7. **Turn the shape to face away from the center.** The lens shapes are stored once per ring, pointing up. The renderer turns them to face away from the center, but in **8 fixed steps of 45°**. Every pixel in a 45° slice of the frame gets the same turn.
 
-   <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_wedges_8_dark.png"><img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_wedges_8.png" alt="A frame cut into 8 wedges of 45 degrees around its center, with one arrow per wedge pointing away from the center"></picture>
+   <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_wedges_8_dark.png"><img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_wedges_8.png" alt="A frame cut into 8 wedges of 45 degrees around its center, with one arrow per wedge pointing away from the center"></picture>
 
    The frame is cut into 8 slices of 45° around its center. Each slice uses the shape turned to the slice's middle angle (arrows).
 
@@ -234,7 +238,14 @@ z_t = 1 / (1/0.7 − e)                 equivalent distance, 0.7 … 20 m
 
 **A worked example** with gain 1: you focus on a subject at 1 m. A wall at 3 m is 1 − 0.333 = 0.667 D away, so it gets the lens's blur for 1 / (1.4286 − 0.667) ≈ 1.31 m. A very distant background is 1.0 D away and gets the blur for about 2.33 m. Anything more than 1.3786 D from focus gets the 20 m blur, the largest the lens makes.
 
-**Front and back fold together.** Because of the absolute value, a pixel 0.5 D in front of the anchor gets exactly the same blur as one 0.5 D behind it. There are no traced slots in front of the 0.7 m focus (see [Objects in front of the focus](#objects-in-front-of-the-focus)).
+**In front of the anchor (since 0.5.3).** The mapping above is the path for pixels at or behind the anchor. A pixel nearer than the anchor keeps its sign and is placed on the 12 front distances instead:
+
+```text
+ΔD  = 1/z − 1/anchor                  > 0: nearer than the anchor
+z_t = 1 / (1/0.7 + gain × ΔD)         nearer than 0.7 m, front shapes up to 2.0 D
+```
+
+With the front pass off (Python `RenderOptions(front_focus=False)`, or a table without front shapes), the absolute value folds the two sides together: a pixel 0.5 D in front of the anchor then gets exactly the same blur as one 0.5 D behind it. See [Objects in front of the focus](#objects-in-front-of-the-focus).
 
 **Estimated depth.** When a photo has no depth-sensor map, the machine-learning estimate is relative, not in meters, so a simpler straight mapping in meters is used instead.
 
@@ -246,7 +257,7 @@ z_t = 1 / (1/0.7 − e)                 equivalent distance, 0.7 … 20 m
 
 **The weight curves.** Layer *d*'s weight rises from slot *d*−1 to slot *d*, stays at 1 from slot *d* to slot *d*+1, and falls back to 0 by slot *d*+2. The rises and falls are smooth S-curves (3*t*² − 2*t*³) in meters. Then each pixel's weights are divided by their sum, so they always add up to exactly one. Below 0.7 m, layer 0 takes everything; beyond 20 m, layer 10 does.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_layer_weights_dark.png"><img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_layer_weights.png" alt="Weight curves of the 11 layers plotted against mapped distance on a diopter-spaced axis"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_layer_weights_dark.png"><img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_layer_weights.png" alt="Weight curves of the 11 layers plotted against mapped distance on a diopter-spaced axis"></picture>
 
 Weights of the 11 layers against *z_t*, drawn on a diopter scale. The in-focus layer is teal.
 
@@ -294,7 +305,7 @@ rot = −(θ_a + 90°)                    turns "up" to point at the wedge cente
 | 16 | ±11.25° | 28.6 s |
 | 32 | ±5.6° | 49.6 s |
 
-These times were measured before the 0.5.2 speed-ups; the ratios between them are what matters.
+These times were measured before the 0.5.2 speed-ups and without the 0.5.3 front pass; the ratios between them are what matters.
 
 Looked at closely, 16 and 32 wedges turn the bokeh tails visibly better: the shapes face the center more exactly. At normal viewing size the difference is small, so iSummicron keeps 8 for speed.
 
@@ -334,7 +345,7 @@ bright = image × bw       diffuse = image − bright
 
 The top-hat keeps bright features smaller than about 31 px and drops broad bright areas such as a window or a white wall. The 0.10 floor means broad bright areas still count a little. *T* is 1.0, SDR white. When the tone step reproduces the photo's own tone curve, *T* is raised to 1.1 × the HDR brightness that the curve maps to 90% white, if that is higher than 1.0.
 
-**The stamp.** The bright part is blurred with the same turned lens shape as the rest, times 2. Its total light is kept and doubled, so a bulb reads as a bright, well-defined shape. With `--bright-stamp peak`, the stamp is instead scaled so that its brightest point is 1.
+**The stamp.** The bright part is blurred with the same turned lens shape as the rest, times 2. Its total light is kept and doubled, so a bulb reads as a bright, well-defined shape. Lights in front of the focus get the same treatment with their front shapes. With `--bright-stamp peak`, the stamp is instead scaled so that its brightest point is 1. That does not keep a front light's energy, so `--bright-stamp peak` is refused when the scene has pixels in front of the focus (see [Troubleshooting](troubleshooting.md#bright-stamp-peak-is-refused)).
 
 **Putting it back.** Both parts go through the same layer and ring weights. They are added together in linear light, before the final checks, the in-focus snap and the tone step. Pixels on the in-focus layer skip the split, so in-focus highlights pass through untouched.
 
@@ -342,17 +353,18 @@ The top-hat keeps bright features smaller than about 31 px and drops broad brigh
 
 The pipeline above describes the `reference` engine: for each depth layer it does one frame-sized convolution per shape (since 0.5.2 the default engine computes only the output rows that the layer's weight map uses). The two opt-in engines (`--engine tiled` and `--engine gpu`) compute the same thing in a different order. The frame is cut into tiles. Each tile is convolved with the same shape bank, in an FFT of side 324 (shapes up to 99 px, which covers 2048 renders) or 512 (up to 255 px, which covers full size), with enough overlap that the seams are exact (overlap-save). Each pixel's ring blend, 45° turn and depth-layer weights are unchanged. Tiles that hold no light in a layer are skipped, and the highlight pass only visits tiles with bright pixels. On the CPU this is `tiled`; `gpu` runs the same tile FFTs and products on the Apple GPU with MLX in float32.
 
-Because the arithmetic is reordered, the two engines match `reference` to within rounding error, not bit for bit: at most 1e-5 relative in linear light for `tiled` and 1e-4 for `gpu`, and within 1 level in the 8-bit output. [Usage: Render engines](usage.md#render-engines) has the exact limits. Occlusion compositing runs on `reference` only.
+The front-of-focus pass runs on all three engines; `tiled` and `gpu` run it in their tiles, with the same front shapes. Because the arithmetic is reordered, the two engines match `reference` to within rounding error, not bit for bit: at most 1e-5 relative in linear light for `tiled` and 1e-4 for `gpu`, and within 1 level in the 8-bit output. [Usage: Render engines](usage.md#render-engines) has the exact limits. Occlusion compositing runs on `reference` only.
 
 ### Key numbers
 
 | Item | Value |
 | --- | --- |
-| Shape set | 12 rings × 11 distances, each 183 × 183 px |
+| Shape set, behind focus | 12 rings × 11 distances, each 183 × 183 px |
+| Shape set, in front of focus (0.5.3) | 12 rings × 12 distances, 0.1 to 2.0 D in front of the 0.7 m focus, each 251 × 251 px (35 mm) or 243 × 243 px (50 mm) |
 | Reference photo size | 5712 px on the long edge. A smaller output scales shapes by long edge / 5712 (below 0.95×), to an odd size of at least 3 px: 67 px at 2048. |
 | Focus slot | 0.7 m, stored as a single pixel |
 | Distance slots | 11, from 0.70 to 20.0 m, about 1.4× apart |
-| Diopter cap | 1/0.7 − 1/20 = 1.3786 D |
+| Diopter cap | 1/0.7 − 1/20 = 1.3786 D behind focus; 2.0 D in front |
 | Depth gain | 1 by default (physical), `--depth-gain` to change |
 | Layers per pixel | at most 3; a layer is skipped below a 0.01 weight |
 | Ring edges | 0, 0.151, 0.302, 0.426, 0.522, 0.603, 0.674, 0.739, 0.798, 0.853, 0.905, 0.953, 1.0 of the half-diagonal |
@@ -370,11 +382,11 @@ Out-of-focus lights only look like lights if the renderer knows how bright they 
 
 An iPhone Portrait photo also carries an *HDR gain map*, which records how much brighter the highlights really were. In the sample kitchen photo, the brightest input highlights reach about 3.5× white instead of stopping at 1.0, and about 20% of the pixels have a color channel brighter than white. With that light restored, the blurred lamps stay bright and keep their shape.
 
-![Two crops of blurred pendant lamps from the kitchen photo: left without the gain map, right with it](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_hdr_kitchen_lamps_none_vs_auto.jpg)
+![Two crops of blurred pendant lamps from the kitchen photo: left without the gain map, right with it](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_hdr_kitchen_lamps_none_vs_auto.jpg)
 
 Blurred pendant lamps behind the subject, at 100%. Left: `--hdr-source none` (SDR). Right: `auto` (gain map); the lamps are brighter, fuller discs.
 
-![Two crops of the in-focus subject's hair against a bright wall: left without the gain map, right with it](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_hdr_kitchen_hair_none_vs_auto.jpg)
+![Two crops of the in-focus subject's hair against a bright wall: left without the gain map, right with it](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_hdr_kitchen_hair_none_vs_auto.jpg)
 
 The in-focus subject against a bright wall, same order. The two are nearly the same, because the subject is sharp and the wall is broad, not a point light.
 
@@ -406,29 +418,47 @@ The terms used here and above:
 
 ## Objects in front of the focus
 
-iSummicron only knows how far a pixel is from focus in diopters, not which side it is on. A light that is a given number of diopters *in front of* your subject is blurred exactly like one the same number of diopters *behind* it, and with the same lens shapes: the ones traced behind the focus. Both sides stop growing at the same maximum blur, 1.38 diopters from focus. With the default settings, for a subject at 0.7 m that means anything nearer than about 0.36 m gets the maximum blur; for a subject at 1 m, anything nearer than about 0.42 m.
+Since 0.5.3 iSummicron knows which side of focus each pixel is on. Things nearer than your subject get their own ray-traced blur shapes, and their blur is laid over the sharp subject behind them, the way an out-of-focus foreground veils what is behind it. This is on by default.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_front_vs_back_dark.png"><img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_front_vs_back.png" alt="A diopter axis centered on the in-focus subject, with blur discs growing by the same amount on the near and far sides"></picture>
+**The signed depth view.** For each pixel the renderer keeps the sign of the diopter gap from the focus anchor, ΔD = 1/z − 1/anchor. Pixels with ΔD > 0 (nearer) go to the 12 front distances; pixels at or behind focus go to the in-focus slot and the 10 back distances, exactly as before. Front pixels use the same gain as back pixels (1 by default, so the blur is physical) and keep the same in-focus snap as pixels the same number of diopters behind. Estimated depth is signed the same way. With no tap, the anchor is the depth of the nearest 2% of the frame, so that 2% is in front by definition and takes the front path.
 
-The same blur on both sides of the subject, set by diopter distance alone, using the behind-focus shapes.
+**The front shapes.** Both lenses are traced again with the sensor frozen at the 0.7 m focus, at the same 12 rings, for 12 distances in front of focus:
 
-A real lens is different in front of focus:
+| ΔD in front (D) | 0.1 | 0.2 | 0.3 | 0.4 | 0.6 | 0.8 | 1.0 | 1.2 | 1.4 | 1.6 | 1.8 | 2.0 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Object distance (m) | 0.654 | 0.614 | 0.579 | 0.547 | 0.493 | 0.449 | 0.412 | 0.380 | 0.354 | 0.330 | 0.310 | 0.292 |
 
-- **The shapes flip.** In front of focus the image of the lens opening is turned over, so tails and cat-eye cuts point toward the frame center instead of away from it.
-- **The rim character swaps.** The leftover aberrations that give a disc a bright rim on one side of focus give it a soft edge on the other. So a lens with bright-rimmed "soap-bubble" discs on one side of focus has softer discs on the other.
-- **A blurry foreground drapes over the subject.** A real out-of-focus object near the camera spreads softly across the sharp subject behind it, like a veil. The renderer does not do this.
+They are stored as a second block in the same `.npz`, in a larger box: 251 × 251 px (35 mm) and 243 × 243 px (50 mm) at the 5712 px reference size, against 183 × 183 px behind focus. A front pixel is a smooth mix of the neighbouring front distances (the same kind of layer weights as behind focus), blended between rings and turned to its 45° wedge like the back shapes. The front shapes are used as traced, never cropped, smoothed or mirrored; every one keeps at least 99.7% of its light inside its box. A pixel more than 2.0 D in front gets the 2.0 D shape, and the render prints a `note:` line with the fraction of front pixels this applied to.
+
+The front side reaches 2.0 D, further than the back side's 1.3786 D, so the largest front blurs are larger. On the axis the traced spot is about 0.21 mm across on the sensor at 0.1 D and 1.41 mm at 2.0 D for the 35 mm lens, and 0.14 mm and 2.70 mm for the 50 mm lens.
+
+**Why they have to be traced.** A front shape is not a back shape turned around. Measured on the traced rays of both lenses:
+
+- **On the axis the lens opening is imaged upside down.** In the center of the frame every front distance has the opposite orientation to every back distance, on both lenses.
+- **Toward the frame edge it is not.** At 0.88 of the way to the corner, the nearest front distances keep the back orientation. The turn-over appears only from between 0.2 and 0.3 D in front (35 mm) and between 0.3 and 0.4 D (50 mm).
+- **Field-edge foreground lights become slivers.** Near the edge most front shapes are narrow along the line to the center and long around it: for the 35 mm lens their spread along the radius is 0.27 to 0.42 of their spread across it at 0.88 of the way to the corner.
+
+**The front blur goes over the subject.** Behind focus each output pixel collects blur only from its own depth layer, so a blurred background ends at its own outline. A foreground's blur must spread across whatever is behind it, so the front pass works the other way round. Each front pixel's light is spread out with its own front shape, and the same spread of a plain "this pixel is foreground" map gives the coverage: how much of each output pixel the blurred foreground covers. Where the coverage is full you see the blurred foreground; where it thins out, at the soft edge of the blur, the sharp subject or the background shows through in proportion. Foreground colour is kept out of the background blur just behind its edge. Under the foreground the photo holds no background, so where the soft edge lets some show, it is filled in from nearby background, blurred with the same front shapes. All front layers add together as one group, so a nearer foreground does not hide a farther one.
+
+**Turning it off.** There is no command-line switch. From Python, `RenderOptions(front_focus=False)` gives the behaviour of 0.5.2 and earlier, and a `--tensor` table without front shapes (one built by 0.5.2 or earlier) always renders that way. There the renderer uses only the size of the gap from focus, not its side: a light a given number of diopters in front of your subject is blurred exactly like one the same number of diopters behind it, with the behind-focus shapes, and both sides stop growing at 1.38 diopters. For a subject at 0.7 m that means anything nearer than about 0.36 m gets the maximum blur; for a subject at 1 m, anything nearer than about 0.42 m.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_front_vs_back_dark.png"><img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_front_vs_back.png" alt="A diopter axis centered on the in-focus subject, with blur discs growing by the same amount on the near and far sides"></picture>
+
+The folded behaviour, with the front pass off: the same blur on both sides of the subject, set by diopter distance alone, using the behind-focus shapes.
+
+The interactive page's [In front of the focus](https://chuang44-tiff.github.io/iSummicron/#front) section shows the kitchen photo focused on the far room with the front pass off and on, and a test chart of foreground lights at the field edge.
 
 ## On a real photo
 
-The sample kitchen photo, left to right: the input, the iPhone's own Portrait mode (its Portrait image, upscaled from 600×800), the 50 mm render and the default 35 mm render.
+The sample kitchen photo, left to right: the input, the iPhone's own Portrait mode (its Portrait image, upscaled from 600×800), the 50 mm render and the default 35 mm render (rendered before 0.5.3; at this focus the change is small).
 
-[![Kitchen photo: input, iPhone Portrait, 50 mm f/2 and 35 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_kitchen_4up.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_kitchen_4up.jpg)
+[![Kitchen photo: input, iPhone Portrait, 50 mm f/2 and 35 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_kitchen_4up.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_kitchen_4up.jpg)
 
 ## Christmas-lights demo
 
 The README hero shows the scene as a 2× crop of the bottom-left corner: the sharp input, a plain round disc, and the real 35 mm blur.
 
-![Input, plain round disc and real-lens 35 mm blur, bottom-left corner 2 times](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_zoom_input_disc_35.jpg)
+![Input, plain round disc and real-lens 35 mm blur, bottom-left corner 2 times](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_zoom_input_disc_35.jpg)
 
 The plain-disc panel uses the same scene, depth and settings with every 35 mm kernel replaced by a uniform round disc whose radius matches the traced kernel's 90% encircled-energy radius, so the discs look slightly smaller than the real-lens shapes, whose tails extend further.
 
@@ -440,13 +470,13 @@ The demo's lights use the renderer's default highlight setting: each bulb is spr
 
 The 35 mm and 50 mm lenses on the same corner crop:
 
-[![Christmas lights: input, 35 mm f/2 and 50 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_zoom_input_35_50.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_zoom_input_35_50.jpg)
+[![Christmas lights: input, 35 mm f/2 and 50 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_zoom_input_35_50.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_zoom_input_35_50.jpg)
 
 ### 50 mm f/2
 
 | Plain disc | Real lens |
 | --- | --- |
-| ![The scene at 50 mm framing with plain round discs](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_50_plain_disc.jpg) | ![The scene with the ray-traced 50 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_50_real_lens.jpg) |
+| ![The scene at 50 mm framing with plain round discs](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_50_plain_disc.jpg) | ![The scene with the ray-traced 50 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_50_real_lens.jpg) |
 
 What to look at: the spinning bokeh. Toward the edges the shapes flatten along the line to the center, so the rings of lights seem to swirl. This lens is traced beyond its design field, so the effect is stronger than the design intended for a 50 mm frame; see [How the shapes are traced](#how-the-shapes-are-traced).
 
@@ -454,7 +484,7 @@ What to look at: the spinning bokeh. Toward the edges the shapes flatten along t
 
 | Plain disc | Real lens |
 | --- | --- |
-| ![The scene at 35 mm framing with plain round discs](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_35_plain_disc.jpg) | ![The scene with the ray-traced 35 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_xmas_35_real_lens.jpg) |
+| ![The scene at 35 mm framing with plain round discs](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_35_plain_disc.jpg) | ![The scene with the ray-traced 35 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_xmas_35_real_lens.jpg) |
 
 What to look at: the corners. The wider lens clips much harder at the edge (under a fifth of the light gets through at the corner). Its corner shapes shrink into small rounded boxes with bright sides.
 
@@ -462,8 +492,8 @@ What to look at: the corners. The wider lens clips much harder at the edge (unde
 
 | Plain disc | Real lens |
 | --- | --- |
-| ![Corner close-up, 35 mm, plain discs](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_corner_35_plain_disc.jpg) | ![Corner close-up, 35 mm, real lens](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_corner_35_real_lens.jpg) |
-| ![Corner close-up, 50 mm, plain discs](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_corner_50_plain_disc.jpg) | ![Corner close-up, 50 mm, real lens](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.2.1/fig_corner_50_real_lens.jpg) |
+| ![Corner close-up, 35 mm, plain discs](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_corner_35_plain_disc.jpg) | ![Corner close-up, 35 mm, real lens](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_corner_35_real_lens.jpg) |
+| ![Corner close-up, 50 mm, plain discs](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_corner_50_plain_disc.jpg) | ![Corner close-up, 50 mm, real lens](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.3/fig_corner_50_real_lens.jpg) |
 
 The top-left corner of each version: 35 mm in the top row, 50 mm in the bottom row. With the 50 mm real lens, the ovals lean along the swirl.
 
@@ -473,7 +503,7 @@ The top-left corner of each version: 35 mm in the top row, 50 mm in the bottom r
 - **Blur crosses the subject's outline.** By default, background blur is not stopped at the subject's outline. With real-lens blur this changes only a hairline, not visible at normal viewing; see [Subject edges and occlusion](#subject-edges-and-occlusion).
 - **HDR needs macOS.** The gain-map path that restores real highlight brightness runs on macOS only. Elsewhere renders are SDR and the brightest lights come out dimmer.
 - **No edge darkening.** The trace records how much light gets through at each position (down to roughly 18–28% in the corners), and the clipping changes the shape. The renderer does not use this to darken the corners: each shape keeps its full brightness.
-- **Front and back look the same.** Blur in front of the focus point uses the same shapes as blur behind it, so lenses whose foreground and background bokeh differ can't be shown. See [Objects in front of the focus](#objects-in-front-of-the-focus).
+- **One foreground group.** Everything in front of the focus point is added together as one layer, so a nearer foreground does not hide a farther one. With `--occlusion-compositing on`, foreground colour can leak into the background blur. See [Objects in front of the focus](#objects-in-front-of-the-focus).
 - **One color of light.** The trace uses green light only, so there is no color fringing in the bokeh.
 - **Assumed rims.** The glass rim sizes follow a stated rule, not a measured lens. Both designs are public prescriptions, not measurements of any production lens.
 - **Depth is the weak link.** The phone's depth sensor can read a window instead of what is behind it, and the blur can only be as right as the depth.

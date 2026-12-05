@@ -92,6 +92,11 @@ class RenderOptions:
     # API-only (no CLI flag): False skips every disk write (GUI/probe use);
     # RenderResult.output_path is then None.
     save: bool = True
+    # s35 A5 FIXED FRONT SWITCH (locked-spec-s35.md §3, RULINGS Q6): API-only
+    # (no CLI flag), default True after the REPIN flip (Q6 a). Effect only for a schema 2.0 tensor: with
+    # a v1 tensor every render is byte-identical to today, whatever the
+    # switch. ``render()`` takes the same keyword.
+    front_focus: bool = True
 
     def __post_init__(self) -> None:
         """CLI-1b C4: invariants formerly enforced only by ``_validate_args``.
@@ -102,6 +107,9 @@ class RenderOptions:
         :func:`_check_platform`); no filesystem checks; ``image_path`` is
         not validated.
         """
+        # s35 A5: the fixed front switch is a strict bool (non-bool rejected).
+        if not isinstance(self.front_focus, bool):
+            raise ValueError("front_focus must be a bool")
         if self.focus_xy is not None:
             x, y = self.focus_xy
             if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):

@@ -16,7 +16,7 @@ With conda:
 
 ```bash
 git clone https://github.com/chuang44-tiff/iSummicron.git && cd iSummicron
-git checkout v0.5.2.1
+git checkout v0.5.3
 conda env create -f environment.yml && conda activate isummicron
 pip install -e '.[heic,depth,hdr-macos,eval-quality,dev]'
 ```
@@ -74,7 +74,7 @@ The README's sample command spells out three settings. On a Portrait HEIC on mac
 | `--depth-gain` | `auto` (default: 1.0, physical) or a number in (0, 10]. Scales the diopter mapping; larger means more blur and a narrower sharp zone. |
 | `--depth-scale` | Multiplier on the depth map in meters (only the linear depth mapping uses it; the default diopter mapping ignores it). |
 | `--hdr-source` | `auto` (default) or `macos`: keep highlight headroom (macOS only); `none` is the 8-bit load. |
-| `--bright-stamp`, `--bright-stamp-gain` | How highlights are painted. The default paints the lens shape at 2.0× the light's own energy; the gain takes a number in (0, 16]. |
+| `--bright-stamp`, `--bright-stamp-gain` | How highlights are painted. The default paints the lens shape at 2.0× the light's own energy; the gain takes a number in (0, 16]. `--bright-stamp peak` is refused on scenes with content in front of the focus point. |
 | `--out-dir`, `--output` | Output directory, or one exact output file. |
 | `--engine` | `reference` (default, exact), `tiled` (opt-in CPU, several times faster) or `gpu` (opt-in Apple GPU, needs the `gpu` extra). See [Render engines](#render-engines). |
 | `--occlusion-compositing` | `on` stacks the depth layers front to back (off by default; see [Occlusion compositing](#occlusion-compositing)). |
@@ -108,7 +108,7 @@ Without `--focus-xy`, the closest subject (the 2nd percentile of the depth map) 
 - `--depth-source auto` (default) uses the depth image embedded in a Portrait HEIC when there is one, and otherwise falls back to monocular depth with a note.
 - `--depth-source lidar` is strict: it decodes the embedded depth image, and a HEIC without it fails with the error `--depth-source=lidar but image has no embedded depth aux.`.
 - `--depth-source monocular` runs Depth Anything V2 Small and produces relative depth.
-- A file without a depth image renders with monocular depth and the linear mapping. Results with the 0.5.0 lens tables on such files are unvalidated.
+- A file without a depth image renders with monocular depth and the linear mapping. Results with the 0.5.0 lens tables on such files are unvalidated. Estimated depth keeps the side of focus too, so content in front of the focus point gets the front shapes.
 - The default look refines the depth map with a guided filter (`--depth-guided`) and maps it through a reciprocal (diopter) curve (`--depth-mapping`), which keeps far background at a believable distance instead of stretching it. The mapping is one to one by default (`--depth-gain auto` is 1.0): one diopter in the scene is one diopter for the lens. A larger `--depth-gain` gives more blur and a narrower sharp zone.
 - `--depth-scale` multiplies the depth map, in meters, before the focus point is anchored. It only applies to the old linear mapping (`--depth-mapping linear`, usually with `--depth-scale 10`); with the default diopter mapping it is ignored with a warning.
 
@@ -118,7 +118,7 @@ Depth errors show up as wrong blur. A LiDAR depth image measures the nearest sur
 
 `--engine` chooses how the blur is computed. The lens kernels, the depth layers and the highlight handling are the same in all three, so the blur shapes are the same.
 
-- `reference` (default) is the exact full-frame path. Its output is byte-identical to 0.5.1.
+- `reference` (default) is the exact full-frame path. With the front-of-focus pass off (`RenderOptions(front_focus=False)`), its output is byte-identical to 0.5.2; on a scene with nothing in front of focus it is too (checked on synthetic scenes).
 - `tiled` convolves in overlapping tiles on the CPU and skips tiles where a depth layer has no pixels, and runs the highlight pass only on tiles with bright pixels. Same speed class as the GPU engine at 2048 and several times faster than `reference`.
 - `gpu` runs the tile convolutions on the Apple GPU with MLX. Install it by adding `gpu` to the extras of the release install command (`isummicron[heic,hdr-macos,gpu] @ <wheel URL>`, see the [README](../README.md#install)), or `pip install -e '.[gpu]'` from a source checkout. It needs Apple silicon; on other machines the extra installs nothing and `--engine gpu` stops with an error. mlx can be kept in its own virtual environment if you want the rest of your setup untouched.
 
@@ -139,19 +139,22 @@ Precision. `reference` is the ground truth. `tiled` and `gpu` are checked agains
 
 Measured worst cases on the test photos are well inside these limits (on the sample photo, `tiled` max `e` is 6.8e-7 and `gpu` 1.6e-6). The engines are checked by tolerance, not by checksum, so their files can differ from `reference` in the last bit of some pixels; the difference is not visible. On extreme inputs (a peak-normalised bright stamp on HDR, large saturated patches, lights 50 to 1000 times white, a `--bright-stamp-gain` of 8 or more) the rule is looser: the p99.9 error against a float64 calculation is at most 1.5 times (`tiled`) or 7 times (`gpu`) the reference's own float32 error. `gpu` output is deterministic on one machine for fixed settings, and its bytes can differ across GPU families.
 
-With `--occlusion-compositing on`, both fast engines run the reference engine instead and print `note: engine tiled -> reference (--occlusion-compositing on runs on the reference engine in 0.5.2)` (or `gpu`). An engine that cannot run stops the render with an error and exit 2; see [Troubleshooting](troubleshooting.md#engine-not-available). There is no silent fallback.
+With `--occlusion-compositing on`, both fast engines run the reference engine instead and print `note: engine tiled -> reference (--occlusion-compositing on runs on the reference engine in 0.5.3)` (or `gpu`). An engine that cannot run stops the render with an error and exit 2; see [Troubleshooting](troubleshooting.md#engine-not-available). There is no silent fallback.
 
 ## Resolution, time and memory
 
-| Setting | Time on an Apple Silicon Mac (M4 Max) | Peak memory |
-| --- | --- | --- |
-| `--downres 2048`, `reference` | about 10 seconds | about 3.8 GB |
-| `--downres 2048`, `tiled` or `gpu` | about 3.4 seconds | about 3.6 GB |
-| native, 5712 px on the long edge, `reference` | about 100 seconds | about 11 GB |
-| native, `tiled` | about 14 seconds | about 9.0 GB |
-| native, `gpu` | about 13 seconds | about 9.5 GB |
+Since 0.5.3 the default render also blurs content in front of the focus point with its own lens shapes, and its cost grows with the area in front of focus. On the sample photo with the default 35 mm lens and the `reference` engine (Apple M4 Max):
 
-Times are the whole render, on the sample photo, with other apps running, so they are rough. Use `--downres 2048` while iterating on the focus point and flags. A built-in guard estimates peak memory before rendering and stops with an error that names a `--downres` that fits. The budget is 12 GiB; change it with `ISUMMICRON_MAX_BYTES=<bytes>`.
+| Setting | Front pass off (0.5.2 behaviour) | Front pass on (0.5.3 default) |
+| --- | --- | --- |
+| `--downres 2048`, `--focus-xy 0.40 0.39` (2.7% in front of focus) | about 10 seconds | about 33 seconds |
+| `--downres 2048`, `--focus-xy 0.90 0.60` (99.3% in front of focus) | about 10 seconds | about 87 seconds |
+| native, 5712 px on the long edge, `--focus-xy 0.40 0.39` | about 107 seconds | about 456 seconds |
+| native, `--focus-xy 0.90 0.60` | about 97 seconds | about 1200–1290 seconds |
+
+The fast engines run the same front pass. At native size with `--focus-xy 0.90 0.60`, both lenses, `--engine tiled` took 89–107 seconds and `--engine gpu` 95–115 seconds. At that setting, with the 50 mm lens, the reference engine peaked at 10.5 GiB; every engine stays under the unchanged 12 GiB budget. The reference engine comes closest to the budget on the heaviest test photos but stays under it. The fast engines were not timed at 2048 with the front pass.
+
+Times are the whole render (after start-up) and rough: the 2048 rows are medians of 3 runs, the native `0.40 0.39` row and the native `0.90 0.60` front-off time (about 97 seconds) are single runs, and the native `0.90 0.60` front-on, tiled and gpu ranges cover two runs per lens. Use `--downres 2048` while iterating on the focus point and flags. A built-in guard estimates peak memory before rendering and stops with an error that names a `--downres` that fits. The budget is 12 GiB; change it with `ISUMMICRON_MAX_BYTES=<bytes>`.
 
 ```bash
 export ISUMMICRON_MAX_BYTES=17179869184
@@ -192,9 +195,9 @@ Recommended extra keys:
 - `corpus_ref_long_edge`: the image long edge in pixels that the kernels are sized for. If it is missing, 5976 is assumed silently (the shipped tensor uses 5712).
 - `delta_guard_applied`: if it is missing, the loader warns that in-focus detail will smear.
 
-Add `schema_version='1.0'` to silence the legacy-layout warning.
+Add `schema_version='1.0'` to silence the legacy-layout warning. A schema 1.0 table has no front-of-focus shapes, so it renders front and back folded together, as before 0.5.3.
 
-Pass it with `--tensor my_tensor.npz`. The loader validates the schema and never unpickles. The two shipped tensors in `summicron/_artifacts/` are working examples: each is `(R=12 radial bins, D=11 distances, 183, 183)` float32. `scripts/build_psf/` builds new ones with optiland; the commands are under [Rebuilding the tables](how-it-works.md#rebuilding-the-tables).
+Pass it with `--tensor my_tensor.npz`. The loader validates the schema and never unpickles. The two shipped tensors in `summicron/_artifacts/` are working examples: each is `(R=12 radial bins, D=11 distances, 183, 183)` float32, plus, since 0.5.3, a schema 2.0 block of front-of-focus shapes, `kernels_front`, `(12, 12, 251, 251)` for the 35 mm and `(12, 12, 243, 243)` for the 50 mm, with its own distance keys. The build script writes that block when asked for schema 2 (see [Rebuilding the tables](how-it-works.md#rebuilding-the-tables)); 0.5.2 and earlier reject schema 2.0 files. `scripts/build_psf/` builds new ones with optiland; the commands are under [Rebuilding the tables](how-it-works.md#rebuilding-the-tables).
 
 ## Related
 

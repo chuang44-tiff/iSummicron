@@ -36,6 +36,9 @@ from summicron.render._bench import (
     G1_IMAGE,
     G1_MD5,
     LENS50_MD5,
+    KITCHEN_FRONT_IMAGE,
+    KITCHEN_FRONT_MD5,
+    KITCHEN_FRONT_XY,
     ON_MD5,
     TENSOR_MD5,
     TENSOR_MD5_50,
@@ -45,8 +48,9 @@ ROOT = Path(__file__).resolve().parents[2]
 BASELINE_JPG = ROOT / "runs" / "vibe_bench" / "IMG_6915_R2_layered.jpg"
 CANONICAL_IMAGE = ROOT / G1_IMAGE
 RESTORE_CMD = (
-    "cp runs/vibe_bench/IMG_6915_G1_baseline_s20.jpg "
-    "runs/vibe_bench/IMG_6915_R2_layered.jpg"
+    "cp runs/vibe_bench/IMG_6915_G1_baseline_s35.jpg "
+    "runs/vibe_bench/IMG_6915_R2_layered.jpg  # a fresh canonical render, "
+    "see runs/vibe_bench/README.md"
 )
 
 
@@ -257,3 +261,36 @@ test_backcompat_canonical_render_matches_baseline.__test__ = False
 def test_backcompat_canonical_render_md5(tmp_path, entrypoint, mode):
     """CLI-1a B2.4 — {convolve, isummicron} x {OFF, ON}, plus --lens 50."""
     test_backcompat_canonical_render_matches_baseline(tmp_path, entrypoint, mode)
+
+
+@pytest.mark.slow
+def test_kitchen_front_pin_render_md5(tmp_path):
+    """s35 Q14 — a pin that sees the front path: public kitchen, tap 0.90 0.60
+    (99 % front pixels), canonical flags, default 35 mm tensor, front_focus on
+    by default. The IMG_6915 pins above have 0.77 % front pixels and may not move.
+    """
+    img = ROOT / KITCHEN_FRONT_IMAGE
+    if not img.exists():
+        pytest.skip(f"kitchen image missing: {img}")
+    out_path = tmp_path / "kitchen_front.jpg"
+    cmd = [
+        *_ENTRYPOINTS["convolve"],
+        "--image", KITCHEN_FRONT_IMAGE,
+        *CANONICAL_FLAGS,
+        "--focus-xy", *(str(v) for v in KITCHEN_FRONT_XY),
+        "--output", str(out_path),
+    ]
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, cwd=str(ROOT), timeout=900, env=env,
+    )
+    if result.returncode != 0:
+        pytest.fail(
+            f"kitchen front render failed (rc={result.returncode}):\n"
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}\n{_env_diagnostics()}"
+        )
+    got = _md5(out_path)
+    assert got == KITCHEN_FRONT_MD5, (
+        f"KITCHEN_FRONT FAIL: render md5 {got} != {KITCHEN_FRONT_MD5}\n"
+        f"argv: {' '.join(cmd)}\n{_env_diagnostics()}"
+    )

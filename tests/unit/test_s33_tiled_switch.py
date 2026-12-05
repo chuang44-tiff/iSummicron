@@ -108,7 +108,7 @@ def test_on_note_and_bit_identity():
     (u8t, lt), lines_t = _render("tiled", occlusion_compositing="on")
     assert lr.tobytes() == lt.tobytes() and u8r.tobytes() == u8t.tobytes()
     note = ("note: engine tiled -> reference (--occlusion-compositing on runs "
-            "on the reference engine in 0.5.2)")
+            "on the reference engine in 0.5.3)")
     assert lines_t.count(note) == 1
     assert [ln for ln in lines_t if ln != note] == lines_r
 

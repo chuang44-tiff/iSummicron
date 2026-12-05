@@ -79,11 +79,11 @@ def test_resolve_engine_table():
 def test_notes_text():
     assert _resolve.ENGINE_ON_NOTE_GPU == (
         "note: engine gpu -> reference (--occlusion-compositing on runs on the "
-        "reference engine in 0.5.2)"
+        "reference engine in 0.5.3)"
     )
     assert _resolve.ENGINE_ON_NOTE == (
         "note: engine tiled -> reference (--occlusion-compositing on runs on "
-        "the reference engine in 0.5.2)"
+        "the reference engine in 0.5.3)"
     )
 
 

@@ -34,6 +34,13 @@ KERNELS_SHA256: dict[str, str] = {
     "50": "3ee0545c80784b007fc480f722cf87cd037ccdbeb54ce228f71762f9db778308",
 }
 
+# sha256 of the float32 ``kernels_front`` array of each shipped schema-2.0
+# artifact (the signed front block, layout L-sep).
+KERNELS_FRONT_SHA256: dict[str, str] = {
+    "35": "18ea0003b121f1a74c5ab7aa27978672ba6ebc0aa36809e4708603de79300636",
+    "50": "69d557f0953cc130b6ac84c67aad2dee46c94889269db37c1f566dd6a6316c96",
+}
+
 
 def default_tensor_path(lens: str = DEFAULT_LENS) -> Path:
     """Return the filesystem path to the wheel-shipped tensor for ``lens``.

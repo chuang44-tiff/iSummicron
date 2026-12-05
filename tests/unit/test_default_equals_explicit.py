@@ -50,10 +50,30 @@ def test_default_equals_explicit(tmp_path, scene, lens):
     explicit = replace(
         base, lens=None, tensor_path=default_tensor_path(lens),
         depth_mapping="diopter", depth_gain=1.0,
-        bright_stamp="l1", out_path=out_e, return_linear=True,
+        bright_stamp="l1", front_focus=True, out_path=out_e, return_linear=True,
     )
     r_d = render_image(default, on_progress=lambda m: None)
     r_e = render_image(explicit, on_progress=lambda m: None)
     assert hashlib.md5(out_d.read_bytes()).hexdigest() == \
         hashlib.md5(out_e.read_bytes()).hexdigest()
     assert float(np.abs(r_d.output_linear - r_e.output_linear).max()) == 0.0
+
+
+def test_front_focus_false_differs_from_default_on_front_scene(tmp_path):
+    """s35 REPIN negative control: the default is front_focus=True, so turning
+    it off must change the render on a scene with front pixels (kitchen tap
+    0.90 0.60 has 99 % of its pixels nearer than the focus)."""
+    if sys.platform != "darwin":
+        pytest.skip("needs macOS (HDR loader)")
+    img = ROOT / KITCHEN
+    if not img.exists():
+        pytest.skip("sample images not shipped")
+    from summicron.render.api import RenderOptions, render_image
+
+    base = RenderOptions(image_path=img, focus_xy=(0.90, 0.60), lens="35",
+                         return_linear=True, save=False)
+    assert base.front_focus is True
+    r_on = render_image(base, on_progress=lambda m: None)
+    r_off = render_image(replace(base, front_focus=False), on_progress=lambda m: None)
+    assert float(np.abs(r_on.output_linear - r_off.output_linear).max()) > 0.0
+    assert not np.array_equal(r_on.output_u8, r_off.output_u8)

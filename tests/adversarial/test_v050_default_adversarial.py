@@ -495,7 +495,13 @@ def _render_md5(opts, out: Path):
 def _stripped_copy(src: Path, dst: Path) -> Path:
     keep = ("kernels", "radial_edges", "defocus_ratios", "object_distances_m",
             "focus_distance_m", "corpus_ref_long_edge", "delta_guard_applied",
-            "schema_version")
+            "schema_version",
+            # schema 2.0 (s35): the signed front block and its axes
+            "kernels_front", "front_signed_diopters", "front_object_distances_m",
+            "front_defocus_ratios", "front_kernel_box", "signed_diopters",
+            "focus_index", "kernels_sha256", "kernels_front_sha256", "front_build",
+            "front_transmission", "front_transmission_nominal_disc",
+            "front_pixel_pitch_um")
     with np.load(src, allow_pickle=False) as d:
         np.savez(dst, **{k: d[k] for k in keep if k in d.files})
     return dst

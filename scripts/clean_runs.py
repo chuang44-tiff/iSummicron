@@ -28,7 +28,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-from summicron.render._bench import G1_MD5, ON_MD5  # noqa: E402
+from summicron.render._bench import G1_MD5  # noqa: E402
 
 # Pre-Q-b historical renders (the removed ``--kernel-centring legacy`` path);
 # literals so the old pin files stay protected.
@@ -39,6 +39,11 @@ ON_MD5_PRE_QB = "07f5b91bc2a6ff46f1e93ddd96d6fc2e"  # pre-Q-b historical render
 # ``_delta.jpg`` files stay protected.
 G1_MD5_PRE_S20 = "a106801a97a05ee7d5033e2b8d647f11"
 ON_MD5_PRE_S20 = "6cebff5403f7f0fdcda109cb8bbff35a"
+
+# Pre-s35 (0.5.3 front-focus flip) pins: the 0.5.0-0.5.2 renders, frozen for the
+# ``_s20`` local files, which stay protected and are refreshed from fresh renders.
+G1_MD5_PRE_S35 = "a15314d23dfe09070667a15f66a362d9"
+ON_MD5_PRE_S35 = "3659beff1f331b6d041ca50d90421718"
 
 ON_STALE_MD5 = "2529c3272016390507836bf1098625d0"
 OTF_EXPLICIT_MD5 = "9eb07890c9d5e7ac0e24acf28f97cf87"
@@ -93,8 +98,8 @@ PINS = {
     "vibe_bench/IMG_6915_R2_layered.jpg": G1_MD5,
     "vibe_bench/IMG_6915_G1_baseline_delta.jpg": G1_MD5_PRE_S20,
     "vibe_bench/IMG_6915_occ_ON_pin_delta.jpg": ON_MD5_PRE_S20,
-    "vibe_bench/IMG_6915_G1_baseline_s20.jpg": G1_MD5,
-    "vibe_bench/IMG_6915_occ_ON_pin_s20.jpg": ON_MD5,
+    "vibe_bench/IMG_6915_G1_baseline_s20.jpg": G1_MD5_PRE_S35,
+    "vibe_bench/IMG_6915_occ_ON_pin_s20.jpg": ON_MD5_PRE_S35,
     "vibe_bench/IMG_6915_G1_baseline_default.jpg": G1_MD5_PRE_QB,
     "vibe_bench/IMG_6915_occ_ON_pin.jpg": ON_MD5_PRE_QB,
     "render/current_check/IMG_6915_occ_on.jpg": ON_MD5_PRE_QB,

@@ -49,7 +49,7 @@ DESCRIPTIONS = {
     "shadow_match_max_gain": "1–16. Cap on the per-channel gain.",
     "shadow_match_strength": "0–4. Strength multiplier (1.0 = exact match).",
     "slab_batch_size": "Depth slabs per batch (default 1). Larger values only use more memory; output is identical.",
-    "bright_stamp": "Experimental. Bright-pass stamp: `auto` is `l1`; `peak` is the peak-normalized kernel; `l1` is the L1-normalized kernel times `--bright-stamp-gain`.",
+    "bright_stamp": "Experimental. Bright-pass stamp: `auto` is `l1`; `peak` is the peak-normalized kernel; `l1` is the L1-normalized kernel times `--bright-stamp-gain`. `peak` is refused (exit 2) on a scene with pixels in front of the focus point, because it does not keep a front light's energy.",
     "bright_stamp_gain": "Experimental. Gain of the `l1` bright stamp, a number in (0, 16] (default 2.0 under an `l1` stamp).",
     "engine": "Render engine. `reference` (default): the exact full-frame path. `tiled`: opt-in CPU engine that convolves in overlapping tiles with the same lens kernels; several times faster, equal to the reference within 1e-5 relative in linear light on real scenes. `gpu`: opt-in MLX engine on Apple silicon (needs the `gpu` extra), same tiles and lens kernels as `tiled`, equal to the reference within 1e-4 relative in linear light (p99.9 within 1e-5). A fast engine that is not available is a strict error (exit 2), never a silent fallback. With `--occlusion-compositing on` the reference engine runs and a note is printed.",
     "occlusion_compositing": "`on`: layered compositing that stacks the depth layers front to back, for about 1.3–1.6× render time. Off by default: with real-lens blur it only changes a hairline along the subject's outline.",

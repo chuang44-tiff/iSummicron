@@ -65,7 +65,15 @@ engine '…' is not available for …; use --engine reference
 
 `tiled` and `gpu` handle kernels up to 255 pixels on a side, square, with the standard pad. A custom `--tensor` outside that range (the two bundled lenses are inside it), or a table with fewer than 2 radial bins for `gpu`, stops with this error. Fix: use `--engine reference`.
 
-With `--occlusion-compositing on` there is no error: the reference engine runs and one line is printed, `note: engine tiled -> reference (--occlusion-compositing on runs on the reference engine in 0.5.2)` (`gpu` in place of `tiled` if you asked for it). The `gpu` error above comes first when mlx is missing.
+With `--occlusion-compositing on` there is no error: the reference engine runs and one line is printed, `note: engine tiled -> reference (--occlusion-compositing on runs on the reference engine in 0.5.3)` (`gpu` in place of `tiled` if you asked for it). The `gpu` error above comes first when mlx is missing.
+
+## Bright-stamp peak is refused
+
+```text
+--bright-stamp peak is refused with front focus on (the peak stamp does not conserve front-light energy); use --bright-stamp l1 (the default; render(): a float bright_stamp_gain) or, Python API only, front_focus=False
+```
+
+Since 0.5.3 the default render blurs content in front of the focus point with its own lens shapes. The peak-normalized highlight stamp does not keep the energy of a light in front of focus, so `--bright-stamp peak` stops the render (exit 2) when the scene has pixels in front of the focus point. Without `--focus-xy`, the nearest 2% of the frame is always in front, so this applies to nearly every untapped render. Fix: drop the flag or pass `--bright-stamp l1` (the default). From Python, `RenderOptions(front_focus=False)` turns the front pass off and allows the peak stamp again; a direct `render()` call can instead pass a float `bright_stamp_gain`.
 
 ## Image too large
 

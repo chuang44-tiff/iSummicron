@@ -59,6 +59,43 @@ def resolve_stamp(opts) -> ResolvedStamp:
     return ResolvedStamp(bright_stamp=stamp, bright_stamp_gain=gain)
 
 
+PEAK_FRONT_REFUSAL = (
+    "--bright-stamp peak is refused with front focus on (the peak stamp does "
+    "not conserve front-light energy); use --bright-stamp l1 (the default; "
+    "render(): a float bright_stamp_gain) or, Python API only, "
+    "front_focus=False"
+)
+
+
+def refuse_peak_front(front_runs, bright_stamp_gain, bright_thresh) -> None:
+    """OB-16 ruling A (user 2026-12-02), pure: refuse the peak bright stamp
+    (``bright_stamp_gain is None``) when the front pass runs and the bright
+    pass is on (``bright_thresh < 1e9``; 1e9 is the bright-pass-off sentinel).
+
+    "The default" in ``PEAK_FRONT_REFUSAL`` refers to the CLI and
+    ``RenderOptions``; a direct ``render()`` call defaults to
+    ``front_focus=False``, so it reaches this refusal only when the caller
+    passes ``front_focus=True`` with a front mask and no gain.
+    """
+    if front_runs and bright_stamp_gain is None and bright_thresh < 1e9:
+        raise ValueError(PEAK_FRONT_REFUSAL)
+
+
+def resolve_front(front_focus: bool, schema_version) -> str:
+    """s35 A5 (locked-spec-s35.md §3): the fixed front switch, resolved. Pure.
+
+    Returns ``"signed"`` iff ``front_focus`` is truthy AND the tensor declares
+    schema ``"2.0"`` (the only schema that carries traced front nodes);
+    every other combination — including a missing/foreign schema — returns
+    ``"folded"`` (today's |Δdp| path, byte-identical). ``resolved_line()`` is
+    untouched; the caller additionally requires a non-None, non-empty front
+    mask before any front code runs (spec §2 "render() without a mask", E4).
+    """
+    if bool(front_focus) and str(schema_version) == "2.0":
+        return "signed"
+    return "folded"
+
+
 MONOCULAR_NOTE = (
     "note: depth_source auto -> monocular (no LiDAR depth in input); "
     "relative depth, pass --depth-scale N for stronger blur"
@@ -193,11 +230,11 @@ def resolve_auto(
 ENGINE_NAMES = ("reference", "tiled", "gpu")
 ENGINE_ON_NOTE = (
     "note: engine tiled -> reference (--occlusion-compositing on runs on the "
-    "reference engine in 0.5.2)"
+    "reference engine in 0.5.3)"
 )
 ENGINE_ON_NOTE_GPU = (
     "note: engine gpu -> reference (--occlusion-compositing on runs on the "
-    "reference engine in 0.5.2)"
+    "reference engine in 0.5.3)"
 )
 
 

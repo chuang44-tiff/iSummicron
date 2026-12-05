@@ -326,7 +326,17 @@ def test_shipped_tensor_integrity(lens):
         np.testing.assert_array_equal(z["radial_edges"], rk.RADIAL_EDGES)
         np.testing.assert_array_equal(z["object_distances_m"], rk.OBJECT_DISTANCES_M)
         np.testing.assert_array_equal(z["defocus_ratios"], rk.DEFOCUS_RATIOS)
-        assert str(z["schema_version"]) == "1.0"
+        assert str(z["schema_version"]) == "2.0"
+        # s35 schema 2.0 (layout L-sep): the back block above is the v1 block,
+        # byte for byte; the signed front block sits beside it.
+        for fk in ("kernels_front", "front_signed_diopters", "front_object_distances_m",
+                   "front_defocus_ratios", "front_kernel_box", "signed_diopters",
+                   "focus_index", "kernels_sha256", "kernels_front_sha256",
+                   "front_transmission", "front_pixel_pitch_um", "front_build"):
+            assert fk in z.files, fk
+        kf = z["kernels_front"]
+        assert kf.dtype == np.float32 and kf.ndim == 4 and kf.shape[0] == 12
+        assert kf.shape[2] == kf.shape[3] == int(z["front_kernel_box"]) and kf.shape[2] % 2 == 1
         assert int(z["corpus_ref_long_edge"]) == 5712
         assert float(z["focus_distance_m"]) == 0.7
         assert float(z["wavelength_nm"]) == 550.0

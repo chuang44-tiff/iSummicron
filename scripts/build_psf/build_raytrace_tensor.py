@@ -32,6 +32,17 @@ defaults to 12). The output ``kernels`` array is deterministic (fixed seed):
         --gt-python "conda run -n isummicron python" \
         --out <DIR>/psf_lens50_doublegauss_fu0.4.npz
 
+Schema 2 (s35 signed front-of-focus, layout L-sep; locked-spec-s35.md §2/§3 A2):
+add ``--schema 2 --front-diopters LIST`` (comma list, strictly increasing and
+positive; the resolved list is stored and printed). The v1 back block keeps its
+bytes, keys, cache names and box (gate G-B hard-checks it against the v1 pin;
+a miss is a STOP); the front nodes arrive in ``kernels_front`` with their own
+box, E9 RNG keys and G-S/G-E/G-N/G-D/G-T/G-B/G-P/G-Z/G-X gates, each printing
+its node counts split ``back=..., front=...``. ``--self-test-front`` plants the
+§2 mutation defects into copies of the built front block (npz + ray cache, no
+new trace) and requires each to fail, naming its gate. The default (no
+``--schema``) build stays file-md5 identical to v1.
+
 Design:
   * lens scaled to the target EFL/EPD, robust ray aiming, 550 nm;
   * Fu-rule clear semi-diameters are derived ONCE on the prescription given by
@@ -51,6 +62,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib
+import importlib.metadata
 import json
 import multiprocessing as mp
 import shlex
@@ -256,9 +268,250 @@ def worker(args):
     return out
 
 
+def worker_front(args):
+    """Trace the schema-2 front nodes of one field bin (E9).
+
+    ``nodes`` is ``[(k, delta_d, od_m), ...]``; the RNG key is
+    ``front_rng_key(seed, r, delta_d)`` (value-derived, disjoint from the back
+    keys) and the cache name is ``front_cache_name(r, k)``. Nodes whose cache
+    file already exists are skipped, so a schema-2 ``--reuse-cache`` build
+    reuses a verified back cache and traces only the missing front nodes.
+    The object distance is read back from the traced optic (surface-0 thickness
+    plus the entrance-pupil shift) for G-Z.
+    """
+    (lens_json, sd, ridx, rc, bfd, nodes, grid, cache_dir, fu, seed) = args
+    out = []
+    for (k, delta_d, od_m) in nodes:
+        node = gates_mod.front_cache_name(ridx, k)
+        cpath = Path(cache_dir) / f"{node}.npz"
+        gk = np.asarray(gates_mod.front_rng_key(seed, ridx, delta_d))
+        if cpath.exists():
+            # reuse only a cache traced with the SAME key, grid and seed; its stats
+            # (written into the npz at trace time) are returned so a partial run
+            # never leaves the build without stats. A corrupt/short file (run killed
+            # mid-savez) counts as stale: it is deleted and re-traced.
+            same = False
+            try:
+                with np.load(cpath) as z:
+                    files = z.files
+                    same = ("grid" in files and "seed" in files and "rng_key" in files
+                            and "od_readback_m" in files and "T" in files
+                            and int(z["grid"]) == int(grid) and int(z["seed"]) == int(seed)
+                            and np.array_equal(z["rng_key"], gk))
+                    if same:
+                        st = dict(node=node, r=ridx, k=int(k), delta_d=float(delta_d),
+                                  od_m=float(od_m), seconds=0.0,
+                                  od_readback_m=float(z["od_readback_m"]),
+                                  T=float(z["T"]), n_alive=int(z["n_alive"]),
+                                  n_launched=int(z["n_launched"]),
+                                  xc=float(z["xc"]), yc=float(z["yc"]),
+                                  unphysical_frac=float(z["unphysical_frac"]),
+                                  cells=[int(c) for c in z["cells"]])
+            except Exception:  # noqa: BLE001  # corrupt npz -> stale, re-trace
+                same = False
+            if same:
+                out.append(st)
+                continue
+            cpath.unlink()
+        try:
+            t0 = time.time()
+            o, tab, s, epl, _ = make_traced_optic(lens_json, sd, bfd)   # fresh optic: nodes independent
+            ni = len(tab)
+            lc.set_object(o, od_m * 1000.0, epl)
+            o.set_thickness(bfd, ni)
+            dout, dtan, st = trace_node(o, rc, list(gk), grid, ni, sd)
+            od_read = (float(be.to_numpy(o.surfaces[0].thickness)) + epl) / 1000.0
+            st.update(node=node, r=ridx, k=int(k), delta_d=float(delta_d), od_m=float(od_m),
+                      od_readback_m=float(od_read), seconds=time.time() - t0)
+            np.savez(cpath, d_out=dout, d_tan=dtan, grid=int(grid), seed=int(seed),
+                     rng_key=gk, od_readback_m=float(od_read), T=float(st["T"]),
+                     n_alive=int(st["n_alive"]), n_launched=int(st["n_launched"]),
+                     xc=float(st["xc"]), yc=float(st["yc"]),
+                     unphysical_frac=float(st["unphysical_frac"]),
+                     cells=np.asarray(st["cells"], dtype=np.int64))
+            out.append(st)
+        except Exception as e:  # fail loudly with the node id
+            raise RuntimeError(f"front node {node} (r_center={rc:.4f}, delta_d={delta_d} D): "
+                               f"{type(e).__name__}: {e}") from e
+    return out
+
+
 # --------------------------------------------------------------------------- helpers
 def import_ray_kernel():
     return importlib.import_module("summicron.psf_model.ray_kernel")
+
+
+def load_node_front(cache_dir, r, k):
+    with np.load(Path(cache_dir) / f"{gates_mod.front_cache_name(r, k)}.npz") as z:
+        return z["d_out"], z["d_tan"]
+
+
+def node_parity_um(o, ni, epl, bfd, hy, dist_m):
+    """G-P pupil parity (research-A §4.1): the area-weighted regression slope of
+    the outward image displacement against the meridional pupil coordinate, in um
+    per unit pupil coordinate, fitted on the full 2-D launch-pupil disc.
+
+    Sign convention: the on-axis sign is normalised to the off-axis convention,
+    positive = the back-of-focus orientation, negative = the pupil image
+    inverted relative to it (front of focus).
+    """
+    lc.set_object(o, dist_m * 1000.0, epl)
+    o.set_thickness(bfd, ni)
+    _, cy, cok, _, _ = _alive_chunk(o, hy, np.zeros(1), np.zeros(1), ni)
+    if cok[0]:
+        yc = float(cy[0])
+    else:
+        qx, qy = lc.square_pupil(281)
+        _, yy, ok = lc.trace_xy(o, hy, qx, qy)
+        yc = float(yy[ok].mean()) if ok.any() else 0.0
+    # off-axis: the trace_node outward convention (sign of the chief height);
+    # on axis the normalisation to that convention flips the raw slope.
+    sgn = float(np.sign(yc)) if (hy != 0.0 and yc != 0.0) else -1.0
+    gqx, gqy = lc.square_pupil(401)
+    _, yy, ok = lc.trace_xy(o, hy, gqx, gqy)
+    if int(ok.sum()) < 50:
+        raise RuntimeError(f"parity scan: only {int(ok.sum())} surviving rays")
+    slope = float(np.polyfit(gqy[ok], sgn * (yy[ok] - yc), 1)[0])
+    return slope * 1e3
+
+
+# ------------------------------------------------------------ front gate checks
+# ONE implementation shared by the build-gate path and the mutation self-test
+# (--self-test-front): the self-test re-runs THESE functions on planted copies,
+# so a wrong constant or a skipped node in a gate is caught by the self-test
+# rather than hidden by a duplicated predicate (locked-spec-s35.md §2 Builder).
+
+FRONT_GE_INBOX = 0.995      # §2 Builder G-E: in-box >= 99.5% over the front block
+FRONT_GT_L1_TOL = 1e-6      # the v1 G-T tolerance (1e-6, base build_raytrace_tensor.py); kernels_front L1 = 1 per (r, k)
+
+
+def front_ge_problems(outside_arr, kf, R, F):
+    """G-E front: in-box >= 99.5% from the rays' outside fractions at the block
+    box, and the outer 2 px ring of every stored kernel < 1e-3.
+    Returns (probs, n_eval, metrics)."""
+    probs, n_eval, ring = [], 0, 0.0
+    kfa = np.asarray(kf)
+    for r in range(R):
+        for k in range(F):
+            n_eval += 1
+            ring = max(ring, ring_energy(kfa[r, k].astype(np.float64)))
+    inbox = 1.0 - float(np.asarray(outside_arr).max())
+    if inbox < FRONT_GE_INBOX:
+        probs.append(f"G-E front in-box {100 * inbox:.3f}% < {100 * FRONT_GE_INBOX:.1f}%")
+    if not ring < 1e-3:
+        probs.append(f"G-E front outer-2px ring {ring:.2e} >= 1e-3")
+    return probs, n_eval, {"inbox_min": inbox, "ring_max": ring}
+
+
+def front_gn_problems(cache, rk, R, F, n2048_f, pitch2048_mm):
+    """G-N front: split-half rel L2 at 2048 <= 3% for every (r, k).
+    Returns (gn array (R, F), probs, n_eval, bad_nodes)."""
+    gn = np.zeros((R, F))
+    probs = []
+    n_eval = 0
+    for r in range(R):
+        for k in range(F):
+            n_eval += 1
+            dout, dtan = load_node_front(cache, r, k)
+            kA = rk.rays_to_kernel(dout[0::2], dtan[0::2], pitch2048_mm, size=n2048_f)
+            kB = rk.rays_to_kernel(dout[1::2], dtan[1::2], pitch2048_mm, size=n2048_f)
+            kfm = 0.5 * (kA + kB)
+            gn[r, k] = float(np.linalg.norm(kA - kB) / np.linalg.norm(kfm))
+    bad_nodes = [(int(r_), int(k_)) for (r_, k_) in np.argwhere(gn > 0.03)]
+    for (r_, k_) in bad_nodes[:6]:
+        probs.append(f"G-N front {gates_mod.front_cache_name(r_, k_)} split-half "
+                     f"{float(gn[r_, k_]):.4f} > 3%")
+    return gn, probs, n_eval, bad_nodes
+
+
+def front_gt_problems(kf, rk):
+    """G-T front: L1 = 1 (tolerance FRONT_GT_L1_TOL), no NaN, min >= 0, no exact
+    delta in the front block. Returns (probs, n_eval, metrics)."""
+    probs = []
+    kfa = np.asarray(kf)
+    R_, F_ = int(kfa.shape[0]), int(kfa.shape[1])
+    l1 = float(np.abs(kfa.astype(np.float64).sum(axis=(2, 3)) - 1).max())
+    if l1 > FRONT_GT_L1_TOL:
+        probs.append(f"G-T front L1 max err {l1:.2e} > {FRONT_GT_L1_TOL:.0e}")
+    if bool(np.isnan(kfa).any()):
+        probs.append("G-T front contains NaN")
+    if not bool(kfa.min() >= 0):
+        probs.append(f"G-T front min {float(kfa.min()):.2e} < 0")
+    delta = rk.make_delta(int(kfa.shape[2])).astype(np.float32)
+    n_eval = 0
+    for r in range(R_):
+        for k in range(F_):
+            n_eval += 1
+            if np.array_equal(kfa[r, k], delta):
+                probs.append(f"G-T delta in the front block at "
+                             f"{gates_mod.front_cache_name(r, k)}")
+    return probs, n_eval, {"l1_max": l1,
+                          "has_delta": any(p.startswith("G-T delta") for p in probs)}
+
+
+def front_gd_problems(kf, cache, rk, R, F, n_box, pitch_mm):
+    """G-D front consistency: every stored front kernel must equal the
+    renormalised float32 splat of its cached rays (the assembler's exact path).
+    Returns (probs, n_eval, bad_names)."""
+    probs = []
+    bad = []
+    kfa = np.asarray(kf)
+    n_eval = 0
+    for r in range(R):
+        for k in range(F):
+            n_eval += 1
+            dout, dtan = load_node_front(cache, r, k)
+            kk = rk.rays_to_kernel(dout, dtan, pitch_mm, size=n_box)
+            kk = (kk / kk.sum()).astype(np.float32)
+            if not np.array_equal(kk, kfa[r, k]):
+                bad.append(gates_mod.front_cache_name(r, k))
+                probs.append(f"G-D stored front kernel {gates_mod.front_cache_name(r, k)} "
+                             f"does not equal the cached-rays splat")
+    return probs, n_eval, bad
+
+
+def front_gz_problems(od_map, focus_m, front_d, R, F):
+    """G-Z: each front node's object distance read back from the traced optic is
+    nearer than the focus and matches 1/(1/focus + delta_d) to 1e-9 m."""
+    probs = []
+    for r in range(R):
+        for k in range(F):
+            od = float(od_map[(r, k)])
+            if not gates_mod.gz_distance_ok(od, focus_m, front_d[k]):
+                probs.append(f"G-Z front node {gates_mod.front_cache_name(r, k)} od {od:.6f} m "
+                             f"!= 1/(1/{focus_m} + {front_d[k]}) m or not nearer than the focus")
+    return probs
+
+
+GB_LENS_EFL = (35.0, 50.0)          # the shipped lenses the v1 pins exist for
+
+
+def gb_expected_sha(efl_mm):
+    """G-B (locked-spec-s35.md §2): the v1 pin that the assembled back ``kernels``
+    must match (a miss is a STOP).
+
+    ``KERNELS_SHA256`` is read from ``summicron/render/_artifacts.py`` by AST
+    parsing (the optiland env never imports ``summicron.render``); the lens is
+    the nearest shipped EFL within 0.5 mm, otherwise STOP.
+    """
+    import ast
+    src = (ROOT / "summicron" / "render" / "_artifacts.py").read_text()
+    pins = None
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+            tgts = n.targets if isinstance(n, ast.Assign) else [n.target]
+            names_ = [t.id for t in tgts if isinstance(t, ast.Name)]
+            if "KERNELS_SHA256" in names_:
+                pins = ast.literal_eval(n.value)
+    if not pins:
+        raise SystemExit("FAIL: G-B STOP: could not read KERNELS_SHA256 from "
+                         "summicron/render/_artifacts.py")
+    key = min(GB_LENS_EFL, key=lambda e: abs(e - float(efl_mm)))
+    if abs(key - float(efl_mm)) > 0.5:
+        raise SystemExit(f"FAIL: G-B STOP: no v1 kernels_sha256 pin for EFL {efl_mm} mm "
+                         f"(pins exist only for {GB_LENS_EFL})")
+    lens_key = str(int(key))
+    return str(pins[lens_key]), lens_key
 
 
 def need_half_px(dout, dtan, pitch_mm):
@@ -343,9 +596,50 @@ def main():
     ap.add_argument("--reuse-cache", action="store_true", help="skip tracing; reuse cached rays")
     ap.add_argument("--verify-nodes", type=int, default=6,
                     help="G-D: re-trace this many random nodes and compare ray hashes")
+    ap.add_argument("--schema", type=int, choices=(1, 2), default=1,
+                    help="tensor schema; 2 adds the signed front-of-focus block (layout L-sep, "
+                         "locked-spec-s35.md §2). The default 1 build stays file-md5 identical to v1")
+    ap.add_argument("--front-diopters", default=None,
+                    help="comma-separated front diopters (D), strictly increasing and positive; "
+                         "required with --schema 2; the resolved list is stored and printed")
+    ap.add_argument("--self-test-front", action="store_true",
+                    help="schema 2 only: plant each mutation-self-test defect into a copy of the "
+                         "built front block (§2 Builder; npz + ray cache, no new trace) and require "
+                         "each to fail, naming its gate")
+    ap.add_argument("--gx-m", type=float, default=gates_mod.G_X_M_DEFAULT,
+                    help="G-X multiple m (E10; proposed 3, measured in the A2 smoke)")
     a = ap.parse_args()
     a.lens = a.lens or a.patent_lens
     seed = a.seed
+    front_d = []
+    if a.schema == 2:
+        if not a.front_diopters:
+            raise SystemExit("FAIL: --schema 2 requires --front-diopters (locked-spec-s35.md §2)")
+        toks = a.front_diopters.replace(" ", "").split(",")
+        if any(t == "" for t in toks):
+            raise SystemExit(f"FAIL: --front-diopters has an empty entry; expected a comma "
+                             f"list of positive, strictly increasing floats, got "
+                             f"{ascii(a.front_diopters)}")
+        try:
+            front_d = [float(t) for t in toks]
+        except ValueError as e:
+            raise SystemExit(f"FAIL: --front-diopters is not a comma list of floats: {e} "
+                             f"in {ascii(a.front_diopters)}")
+        if not front_d:
+            raise SystemExit("FAIL: --front-diopters resolved to an empty list")
+        if not all(np.isfinite(v) and v > 0.0 for v in front_d) or any(
+                b_ <= a_ for a_, b_ in zip(front_d, front_d[1:])):
+            raise SystemExit(f"FAIL: --front-diopters must be strictly increasing and positive; "
+                             f"got {ascii(a.front_diopters)}")
+    else:
+        if a.front_diopters:
+            raise SystemExit("FAIL: --front-diopters is only valid with --schema 2")
+        if a.self_test_front:
+            raise SystemExit("FAIL: --self-test-front requires --schema 2")
+    if a.schema == 2 and a.gx_m < gates_mod.G_X_M_DEFAULT:
+        raise SystemExit(f"FAIL: --gx-m {a.gx_m} is below the E10 proposed multiple "
+                         f"m = {gates_mod.G_X_M_DEFAULT}; the G-X ceiling is never lowered "
+                         "(a real front node failing it is a STOP for the user)")
 
     t_all = time.time()
     out = Path(a.out)
@@ -361,6 +655,34 @@ def main():
     edges, rcent, dists = shipped_axes()
     R, D = len(rcent), len(dists)
     timings = {}
+
+    # ---- schema 2 setup (every front behaviour branches on a.schema == 2; the
+    # v1 path below is untouched and stays file-md5 identical) -----------------
+    # Hard rule (locked-spec-s35.md §3 common obligation 7), applied to EVERY
+    # build of this script, schema 1 included: the rule is stated on
+    # summicron.__file__ itself -- check it RAW (no resolve(): a symlinked tree
+    # must not be able to flip the literal prefix, and a relative PYTHONPATH
+    # then fails closed). The ray_kernel paths are extra guards.
+    S35_TREE = str(ROOT)   # this script's own worktree (no absolute path literals in build scripts)
+    if not str(ROOT).startswith(S35_TREE):
+        raise SystemExit(f"refusing: this build script must run from the s35 worktree "
+                         f"{S35_TREE}; it resolved to {ROOT}")
+    sm_file = str(importlib.import_module("summicron").__file__)
+    if not sm_file.startswith(S35_TREE + "/"):
+        raise SystemExit(f"refusing: summicron.__file__ ({sm_file}) does not start with "
+                         f"{S35_TREE}/ (a gate or build must run from the s35 worktree)")
+    rk_file = str(rk.__file__)
+    if not rk_file.startswith(S35_TREE + "/"):
+        raise SystemExit(f"refusing: ray_kernel.__file__ ({rk_file}) does not start with "
+                         f"{S35_TREE}/")
+    if not rk_file.startswith(str(ROOT) + "/"):
+        raise SystemExit(f"refusing: summicron.psf_model.ray_kernel resolves outside this "
+                         f"repo: {rk_file}")
+    F = len(front_d)
+    focus_m = float(dists[0])
+    front_od = [1.0 / (1.0 / focus_m + dd) for dd in front_d] if a.schema == 2 else []
+    if a.schema == 2:
+        print(f"[{name}] schema 2; resolved front diopters (strictly increasing, positive): {front_d}")
 
     # ---- apertures: derived ONCE on the PATENT lens
     t0 = time.time()
@@ -435,6 +757,57 @@ def main():
         stats = {tuple(int(i) for i in k.split(",")): v for k, v in raw.items()}
     timings["trace_s"] = time.time() - t0
 
+    # ---- front trace (schema 2; NEW loop, 0..F-1, E9 keys/names) ------------
+    fstats = {}
+    front_grid_used = None
+    if a.schema == 2:
+        # never overwrite the back cache of another configuration that shares this
+        # directory without an explicit --reuse-cache agreement
+        if a.cache_dir and not a.reuse_cache and (cache / "stats.json").exists():
+            raise SystemExit(f"FAIL: --cache-dir {cache} holds a back trace from another build; "
+                             "pass --reuse-cache to reuse it, or use a fresh cache directory")
+        t0 = time.time()
+        fnodes = [(k, float(front_d[k]), float(front_od[k])) for k in range(F)]
+        fstats_file = cache / "front_stats.json"
+        front_ctx = {"front_diopters": [float(v) for v in front_d],
+                     "grid": int(a.rays_grid), "seed": int(seed)}
+        fstats_ok = False
+        if fstats_file.exists():
+            try:
+                raw = json.load(open(fstats_file))
+                if raw.get("context") == front_ctx and len(raw.get("nodes", {})) == R * F:
+                    fstats = {tuple(int(i) for i in kk.split(",")): v
+                              for kk, v in raw["nodes"].items()}
+                    fstats_ok = True
+            except Exception:  # noqa: BLE001
+                fstats_ok = False
+        if not fstats_ok:
+            jobs_f = [(a.lens, sd, r, float(rcent[r]), bfd, fnodes, a.rays_grid,
+                       str(cache), a.fu, seed) for r in range(R)]
+            ctx = mp.get_context("spawn")
+            with ctx.Pool(min(a.procs, R)) as pool:
+                for res in pool.imap_unordered(worker_front, jobs_f):
+                    for st in res:
+                        fstats[(st["r"], st["k"])] = st
+                    if res:
+                        print(f"[{name}] front r-bin {res[0]['r']:2d} done "
+                              f"({sum(x['seconds'] for x in res):.0f} s node-time)", flush=True)
+            json.dump({"context": front_ctx,
+                       "nodes": {f"{kk[0]},{kk[1]}": v for kk, v in fstats.items()}},
+                      open(fstats_file, "w"))
+        missing = [(r_, k_) for r_ in range(R) for k_ in range(F) if (r_, k_) not in fstats]
+        if missing:
+            raise SystemExit(f"FAIL: front node stats missing for {missing[:6]}"
+                             f"{' ...' if len(missing) > 6 else ''}; delete the stale "
+                             "front cache files (or the cache directory) and re-trace")
+        front_grid_used = int(a.rays_grid)
+        if a.reuse_cache:
+            print(f"[{name}] note: --reuse-cache; the back block was reused from {cache} "
+                  f"(the npz rays_grid metadata records the CLI grid {a.rays_grid}; front nodes "
+                  f"were traced/reused at grid {front_grid_used}); G-B verifies the reused back "
+                  "bytes against the v1 pin")
+        timings["front_trace_s"] = time.time() - t0
+
     # ---- G-D (cheap path): re-trace a few random nodes and compare ray hashes
     gd_ok, gd_msgs = True, []
     if a.verify_nodes and not a.reuse_cache:
@@ -449,6 +822,30 @@ def main():
             same = np.array_equal(do2, d0) and np.array_equal(dt2, t0_)
             gd_ok &= same
             gd_msgs.append(f"r{r:02d}_d{d:02d}:{'identical' if same else 'DIFFERENT'}")
+
+    # ---- G-D front (schema 2): the v1 picks above stay untouched (rng 7); the
+    # front picks come from a SEPARATE rng and re-trace front nodes by the key
+    # and the grid/seed stamped in their cache file (runs even under
+    # --reuse-cache, so reused front nodes are still re-traced and verified) ----
+    gd_f_ok, gd_f_msgs = True, []
+    if a.schema == 2 and a.verify_nodes:
+        rs_f = np.random.default_rng(8)
+        picks_f = [(int(rs_f.integers(R)), int(rs_f.integers(F))) for _ in range(a.verify_nodes)]
+        for (r, k) in picks_f:
+            with np.load(cache / f"{gates_mod.front_cache_name(r, k)}.npz") as z:
+                files = z.files
+                g_grid = int(z["grid"]) if "grid" in files else int(a.rays_grid)
+                g_seed = int(z["seed"]) if "seed" in files else int(seed)
+            o2, tab2, _, epl2, _ = make_traced_optic(a.lens, sd, bfd)
+            lc.set_object(o2, float(front_od[k]) * 1000.0, epl2)
+            o2.set_thickness(bfd, len(tab2))
+            do2, dt2, _ = trace_node(o2, float(rcent[r]),
+                                     gates_mod.front_rng_key(g_seed, r, front_d[k]),
+                                     g_grid, len(tab2), sd)
+            d0f, t0f = load_node_front(cache, r, k)
+            same = np.array_equal(do2, d0f) and np.array_equal(dt2, t0f)
+            gd_f_ok &= same
+            gd_f_msgs.append(f"{gates_mod.front_cache_name(r, k)}:{'identical' if same else 'DIFFERENT'}")
 
     # ---- kernel box: sized to the PSF (never clip the PSF to the box)
     t0 = time.time()
@@ -503,6 +900,57 @@ def main():
             kernels[r, d] = k
             outside[r, d] = outf
     pixel_pitch_um = np.full((R, D), pitch_mm * 1e3)
+
+    # ---- front block (schema 2; NEW loops over kernels_front indexed 0..F-1,
+    # the v1 loops above are untouched; E10 sizes the box to the front PSFs) ----
+    n_fbox = 0
+    kernels_f = None
+    outside_f = p995_f = p999_f = r99_f = Tm_f = Tm_nom_f = None
+    half_need_f = 0.0
+    worst_ring_f = 0.0
+    if a.schema == 2:
+        t0f = time.time()
+        half_need_f = 0.0
+        p995_f = np.zeros((R, F))
+        p999_f = np.zeros((R, F))
+        for r in range(R):
+            for k in range(F):
+                dout, dtan = load_node_front(cache, r, k)
+                h995, h999, _ = need_half_px(dout, dtan, pitch_mm)
+                p995_f[r, k], p999_f[r, k] = h995, h999
+                half_need_f = max(half_need_f, h995)
+        n_fbox = gates_mod.front_box_size(half_need_f)
+        for _ in range(40):                       # E10: +20 until the outer 2 px ring < 1e-3
+            worst_ring_f = 0.0
+            for r in range(R):
+                for k in range(F):
+                    dout, dtan = load_node_front(cache, r, k)
+                    kk = rk.rays_to_kernel(dout, dtan, pitch_mm, size=n_fbox)
+                    worst_ring_f = max(worst_ring_f, ring_energy(kk))
+            if worst_ring_f < 1e-3:
+                break
+            n_fbox += 20 if n_fbox % 2 == 1 else 21
+            n_fbox = n_fbox if n_fbox % 2 == 1 else n_fbox + 1
+        print(f"[{name}] front kernel box chosen: {n_fbox} x {n_fbox} (needed half-extent for "
+              f"99.5% = {half_need_f:.1f} px at 5712; worst outer-2px ring {worst_ring_f:.2e})")
+        kernels_f = np.zeros((R, F, n_fbox, n_fbox))
+        outside_f = np.zeros((R, F))
+        r99_f = np.zeros((R, F))
+        Tm_f = np.zeros((R, F))
+        Tm_nom_f = np.zeros((R, F))
+        for r in range(R):
+            for k in range(F):
+                st = fstats[(r, k)]
+                Tm_nom_f[r, k] = st["T"]
+                Tm_f[r, k] = st["T"] * t_fac
+                dout, dtan = load_node_front(cache, r, k)
+                rr = np.hypot(dout, dtan) / pitch_mm
+                r99_f[r, k] = np.percentile(rr, 99)
+                kk, outf = rk.rays_to_kernel(dout, dtan, pitch_mm, size=n_fbox, return_outside=True)
+                kernels_f[r, k] = kk
+                outside_f[r, k] = outf
+        timings["front_splat_s"] = time.time() - t0f
+
     meta = dict(
         transmission=Tm, transmission_nominal_disc=Tm_nominal,
         epd_collimated_mm=np.array(epd_coll), t_norm_note=np.array(
@@ -523,7 +971,36 @@ def main():
         sensor_bfd_mm=np.array(bfd),
     )
     tdict = rk.assemble_tensor(kernels, meta)
-    rk.save_tensor(out, tdict)
+    tdict2 = None
+    gb_sha = gb_lens = None
+    gb_ok = True
+    v2val_ok = True
+    v2val_msg = "not run (schema 1)"
+    if a.schema == 2:
+        # G-B (NEW, hard): the assembled back kernels must equal the v1 bytes. A
+        # miss is a STOP for the user (recorded in gates; the exit code below is
+        # non-zero) -- never a re-pin, never a relaxed comparison.
+        gb_sha, gb_lens = gb_expected_sha(efl)
+        gb_ok = hashlib.sha256(tdict["kernels"].tobytes()).hexdigest() == gb_sha
+        try:
+            optiver = importlib.metadata.version("optiland")
+        except importlib.metadata.PackageNotFoundError:
+            optiver = "unknown"
+        front_build = (f"optiland {optiver} seed {seed} grid {front_grid_used} "
+                       f"git {git_sha()} schema 2 lens {gb_lens}")
+        tdict2 = rk.assemble_front_block(
+            tdict, kernels_f, np.asarray(front_d, dtype=np.float64),
+            front_transmission=Tm_f, front_transmission_nominal_disc=Tm_nom_f,
+            front_pixel_pitch_um=np.full((R, F), pitch_mm * 1e3),
+            front_build=front_build)
+        try:                                  # build-side run of the v2 schema rules (§1 E10: "loader and build")
+            rk.validate_v2(tdict2)
+            v2val_msg, v2val_ok = "ok", True
+        except Exception as e:  # noqa: BLE001
+            v2val_msg, v2val_ok = f"validate_v2: {e}", False
+        rk.save_tensor(out, tdict2)
+    else:
+        rk.save_tensor(out, tdict)
     kernels32 = tdict["kernels"]
     ksha = hashlib.sha256(kernels32.tobytes()).hexdigest()
     fsha = sha256_file(out)
@@ -584,11 +1061,20 @@ def main():
     gt = (l1err <= 1e-6 and not np.isnan(kernels32).any() and kernels32.min() >= 0 and d0_exact)
     load_msg = "not run"
     try:
-        code = ("import sys;sys.path.insert(0,%r);from summicron.render.convolve import load_tensor;"
-                "t=load_tensor(%r);print(t['kernels'].shape)" % (str(ROOT), str(out)))
+        if a.schema == 2:
+            # the A1 loader validates the full v2 schema inside load_tensor
+            code = ("import sys;sys.path.insert(0,%r);from summicron.render.convolve import load_tensor;"
+                    "t=load_tensor(%r);print(t['kernels'].shape);print(t['front']['kernels'].shape)"
+                    % (str(ROOT), str(out)))
+            want_shape_lines = 2
+        else:
+            code = ("import sys;sys.path.insert(0,%r);from summicron.render.convolve import load_tensor;"
+                    "t=load_tensor(%r);print(t['kernels'].shape)" % (str(ROOT), str(out)))
+            want_shape_lines = 1
         gt_cmd = shlex.split(a.gt_python) if a.gt_python else [sys.executable]
         pr = subprocess.run([*gt_cmd, "-c", code], capture_output=True, text=True, timeout=300)
-        load_ok = pr.returncode == 0 and "(" in pr.stdout
+        shape_lines = [ln for ln in pr.stdout.strip().splitlines() if "(" in ln]
+        load_ok = pr.returncode == 0 and len(shape_lines) >= want_shape_lines
         load_msg = pr.stdout.strip().splitlines()[-1] if load_ok else (pr.stderr or pr.stdout)[-300:]
         gt = gt and load_ok
     except Exception as e:  # noqa: BLE001
@@ -613,6 +1099,211 @@ def main():
 
     # G-D
     gates["G-D"] = bool(gd_ok)
+
+    # ---- front gates (schema 2; NEW loops over kernels_front indexed 0..F-1;
+    # the v1 loops above are untouched. locked-spec-s35.md §2 Builder) --------
+    gs_rows_f, gs_f_ok = [], True
+    ge_f_ok, gt_f, gd_f_consistent = True, True, True
+    gd_f_bad = []
+    gn_f = None
+    gp_rows, gp_ok = [], True
+    gz_ok = True
+    gx_ok = True
+    gx_min_rel = np.zeros(F)
+    inbox_f_min = ring_f_max = l1err_f = float("nan")
+    n2048_f = 0
+    kf32 = None
+    node_counts = {}
+    rim_rows = []
+    if a.schema == 2:
+        kf32 = np.asarray(tdict2["kernels_front"])
+        # real node-total enforcement (§2 Builder, Skeptic 6): the stored block
+        # and the resolved list must have R x F front nodes BEFORE any front
+        # loop runs, else the build fails (a short kernels_front cannot pass)
+        if (int(kf32.shape[0]) != R or int(kf32.shape[1]) != F
+                or int(np.asarray(tdict2["front_signed_diopters"]).size) != F
+                or int(np.asarray(kernels_f).shape[0]) != R
+                or int(np.asarray(kernels_f).shape[1]) != F):
+            raise SystemExit(f"FAIL: front node totals wrong before gating: "
+                             f"kernels_front {kf32.shape[:2]}, kernels_f "
+                             f"{np.asarray(kernels_f).shape[:2]}, F={F}, R={R} "
+                             f"(expected (R, F) = ({R}, {F}))")
+        n_ge_eval = n_gn_eval = n_gt_eval = n_gd_eval = 0
+
+        # G-S front: rows {1,3,5,F} that exist (gs_rows); binding rule gs_binding_rows
+        o3f, tab3f, _, epl3f, _ = make_traced_optic(a.lens, sd, bfd)
+        ni3f = len(tab3f)
+        for k in gates_mod.gs_rows(F):
+            od_f = float(front_od[k - 1])
+            lc.set_object(o3f, od_f * 1000.0, epl3f)
+            o3f.set_thickness(bfd, ni3f)
+            x, y, ok = lc.trace_xy(o3f, 0.0, gpx, gpy)
+            rr = np.hypot(x[ok] - x[ok].mean(), y[ok] - y[ok].mean())
+            dia = 2e3 * np.percentile(rr, 99.9)
+            thin = 1e3 * thin_lens_diameter(epd, efl, s0, od_f * 1000.0)
+            marg, marg_edge = marginal_disc_um(o3f, ni3f)
+            gs_rows_f.append((k, od_f, float(dia), float(thin), float(marg), float(marg_edge)))
+        binding_f = set(gates_mod.gs_binding_rows(F))
+        gs_f_ok = all(gates_mod.gs_ratio_ok(row[2], row[4]) for row in gs_rows_f if row[0] in binding_f)
+        gates["G-S"] = bool(gates["G-S"]) and gs_f_ok
+
+        # G-E / G-N / G-T / G-D / G-Z front: the predicates live in the shared
+        # front_*_problems functions, which the mutation self-test also runs --
+        # the gate verdicts below and the self-test verdicts come from the SAME code
+        if outside_f.shape != (R, F):
+            raise SystemExit(f"FAIL: outside_f shape {outside_f.shape} != (R, F) = {(R, F)}")
+        ge_probs, n_ge_eval, ge_metrics = front_ge_problems(outside_f, kf32, R, F)
+        inbox_f_min = float(ge_metrics["inbox_min"])
+        ring_f_max = float(ge_metrics["ring_max"])
+        ge_f_ok = not ge_probs
+        gates["G-E"] = bool(gates["G-E"]) and ge_f_ok
+
+        # G-N front: split-half rel L2 at 2048 <= 3%
+        half2048_f = int(np.ceil(half_need_f * 2048 / CORPUS_REF)) + 3
+        n2048_f = max(31, 2 * half2048_f + 1)
+        gn_f, gn_probs, n_gn_eval, gn_bad = front_gn_problems(cache, rk, R, F, n2048_f,
+                                                               pitch2048_mm)
+        gates["G-N"] = bool(gates["G-N"]) and bool(not gn_probs)
+
+        # G-T front: L1 (the v1 G-T tolerance 1e-6), NaN, min >= 0, no delta in the front block
+        if kf32.shape[2] != kf32.shape[3] or kf32.shape[2] != n_fbox:
+            raise SystemExit(f"FAIL: kernels_front box {kf32.shape[2:]} != ({n_fbox}, {n_fbox})")
+        gt_probs, n_gt_eval, gt_metrics = front_gt_problems(kf32, rk)
+        l1err_f = float(gt_metrics["l1_max"])
+        front_has_delta = bool(gt_metrics["has_delta"])
+        gt_f = not gt_probs
+        gates["G-T"] = bool(gates["G-T"]) and gt_f
+
+        # G-D front: re-traced picks from the separate rng above, plus the
+        # stored-kernel-vs-cached-rays consistency of every front node
+        gd_probs, n_gd_eval, gd_f_bad = front_gd_problems(kf32, cache, rk, R, F,
+                                                          n_fbox, pitch_mm)
+        gd_f_consistent = not gd_probs
+        gates["G-D"] = bool(gates["G-D"]) and bool(gd_f_ok) and gd_f_consistent
+
+        # G-B (hard, E9/§2): the assembled back kernels equal the v1 pin; a miss is a STOP
+        gates["G-B"] = bool(gb_ok)
+
+        # the build-side validate_v2 run is a gate, not a note (§1 E10: "loader and
+        # build"); a byte-equal front/back pair is rejected HERE, not only via gt-python
+        gates["V2-validate"] = bool(v2val_ok)
+
+        # G-P (E10 physics): on-axis pupil parity binding (front negative, back d>=1
+        # positive); off-axis parity is report-only (research A §4.2)
+        o_g, tab_g, _, epl_g, _ = make_traced_optic(a.lens, sd, bfd)
+        ni_g = len(tab_g)
+        back_idx = [d for d in range(D) if d > 0]
+        r_50 = int(np.argmin(np.abs(np.asarray(rcent) - 0.5)))
+        r_90 = int(np.argmin(np.abs(np.asarray(rcent) - 0.9)))
+        for (r_idx, hy) in ((0, 0.0), (r_50, float(rcent[r_50])), (r_90, float(rcent[r_90]))):
+            for d in back_idx:
+                p = node_parity_um(o_g, ni_g, epl_g, bfd, hy, float(dists[d]))
+                gp_rows.append((int(r_idx), "back", int(d), p))
+                if r_idx == 0 and not gates_mod.gp_parity_ok(p, False):
+                    gp_ok = False
+            for k in range(F):
+                p = node_parity_um(o_g, ni_g, epl_g, bfd, hy, float(front_od[k]))
+                gp_rows.append((int(r_idx), "front", int(k), p))
+                if r_idx == 0 and not gates_mod.gp_parity_ok(p, True):
+                    gp_ok = False
+        gates["G-P"] = bool(gp_ok)
+
+        # G-Z (E10 physics): each front node's object distance, read back from the
+        # traced optic, is < focus and matches 1/(1/focus + delta_d) to 1e-9 m
+        od_read = {(r_, k_): float(fstats[(r_, k_)]["od_readback_m"])
+                   for r_ in range(R) for k_ in range(F)}
+        gz_ok = not front_gz_problems(od_read, focus_m, front_d, R, F)
+        gates["G-Z"] = bool(gz_ok)
+
+        # E10 rim ratio (report only, per node, on axis): outer 0.8-0.97 R vs
+        # core < 0.5 R (research-A §4.2: 35 front 0.06 vs back 0.88 at +-0.3 D)
+        for d in [x for x in range(D) if x > 0]:
+            rim_rows.append(("back", int(d),
+                             gates_mod.rim_ratio(kernels32[0, d].astype(np.float64))))
+        for k in range(F):
+            rim_rows.append(("front", int(k),
+                             gates_mod.rim_ratio(kf32[0, k].astype(np.float64))))
+
+        # G-X (E10 physics): on axis, rel L2 between every front node and every
+        # back node in its four orientations, at the same 2048 scale as G-N, must
+        # exceed m x the node's own G-N split-half rel L2. All ratios are computed
+        # and printed before any verdict (the A2 smoke records the measured m).
+        kb2048 = []
+        for d in range(D):
+            if d:
+                dout, dtan = load_node(cache, 0, d)
+                kb2048.append(rk.rays_to_kernel(dout, dtan, pitch2048_mm, size=n2048))
+            else:
+                kb2048.append(rk.make_delta(n2048))
+        n_common = min(int(n2048), int(n2048_f))
+
+        def _crop_common(arr):
+            n_ = int(arr.shape[0])
+            s_ = (n_ - n_common) // 2
+            return arr[s_:s_ + n_common, s_:s_ + n_common]
+
+        def _outside_mass(arr):
+            # E10: "nonzero mass outside the crop" decided by an EXACT nonzero test,
+            # summed directly over the outside-crop entries (all values >= 0, so no
+            # float cancellation from subtracting two independently rounded sums)
+            arr = np.asarray(arr, dtype=np.float64)
+            n_ = int(arr.shape[0])
+            if n_ == n_common:
+                return 0.0
+            s_ = (n_ - n_common) // 2
+            m_ = np.ones((n_, n_), dtype=bool)
+            m_[s_:s_ + n_common, s_:s_ + n_common] = False
+            return float(np.abs(arr[m_]).sum())
+
+        orients = (lambda arr: arr, lambda arr: arr[::-1, :],
+                   lambda arr: arr[:, ::-1], lambda arr: arr[::-1, ::-1])
+        for k in range(F):
+            ffull = rk.rays_to_kernel(*(load_node_front(cache, 0, k)), pitch2048_mm, size=n2048_f)
+            if _outside_mass(ffull) > 0.0:
+                gx_min_rel[k] = float("inf")   # front mass outside the crop: pair not equal
+                continue
+            fcrop = _crop_common(ffull) if n2048_f > n_common else ffull
+            best = float("inf")
+            for kb in kb2048:
+                if _outside_mass(kb) > 0.0:
+                    continue                   # back mass outside the crop: pair not equal
+                bcrop = _crop_common(kb) if n2048 > n_common else kb
+                for ori in orients:
+                    best = min(best, gates_mod.rel_l2(fcrop, ori(bcrop)))
+            gx_min_rel[k] = best
+            if not gates_mod.gx_distinct_ok(best, gn_f[0, k], a.gx_m):
+                gx_ok = False
+        gates["G-X"] = bool(gx_ok)
+
+        # node counts (Skeptic 6): the totals must be R x (D-1) back spread nodes
+        # (plus R deltas) and R x F front nodes, and every full-sweep front gate
+        # must have actually evaluated all R x F of them, or the build fails
+        n_back_spread = len(nonzero)
+        n_back_block = int(kernels32.shape[0] * kernels32.shape[1])
+        n_front_nodes = int(kf32.shape[0] * kf32.shape[1])
+        if (n_back_spread != R * (D - 1) or n_back_block != R * D
+                or n_front_nodes != R * F):
+            raise SystemExit(f"FAIL: gate node totals wrong: back spread={n_back_spread} "
+                             f"(want {R * (D - 1)}), back block={n_back_block} "
+                             f"(want {R * D}), front block nodes={n_front_nodes} "
+                             f"(want {R * F})")
+        for gname, cnt in (("G-E", n_ge_eval), ("G-N", n_gn_eval),
+                           ("G-T", n_gt_eval), ("G-D", n_gd_eval)):
+            if cnt != R * F:
+                raise SystemExit(f"FAIL: front gate {gname} evaluated {cnt} front nodes; "
+                                 f"expected R x F = {R * F}")
+        node_counts = {
+            "G-S": {"back": 4, "front": len(gs_rows_f)},
+            "G-E": {"back": n_back_spread, "front": n_front_nodes},
+            "G-N": {"back": n_back_spread, "front": n_front_nodes},
+            "G-T": {"back": R * D, "front": n_front_nodes},
+            "G-D": {"back": a.verify_nodes, "front": a.verify_nodes,
+                    "front_consistency": n_front_nodes},
+            "G-B": {"back": 1, "front": 1},
+            "G-P": {"back": len(back_idx), "front": F},
+            "G-Z": {"back": 0, "front": n_front_nodes},
+            "G-X": {"back": D, "front": F},
+        }
 
     # A4: in-focus r99 vs 249 um
     a4 = [(r, float(rcent[r]), r99[r, 0] * pitch_mm * 1e3) for r in range(R) if rcent[r] <= 0.7]
@@ -674,6 +1365,83 @@ def main():
           f"{'PASS' if gates['G-N'] else 'FAIL'} (<=3%)")
     print(f"G-D identical ray hashes on {a.verify_nodes} re-traced nodes: {gd_msgs} -> "
           f"{'PASS' if gates['G-D'] else 'FAIL'}; kernels sha256 {ksha[:16]}")
+    if a.schema == 2:
+        # front report (A2 proof): resolved list, front box, per-gate node counts
+        # split back/front, G-S/G-E/G-N per front row, G-P per node, G-B sha
+        binding_f = set(gates_mod.gs_binding_rows(F))
+        print(f"front block: schema 2, F={F}, box {n_fbox} x {n_fbox} (own box, L-sep), "
+              f"resolved front diopters {front_d}")
+        print("G-S front rows (rows {1,3,5,F} that exist; binding per gs_binding_rows):")
+        for (k_, od_f, dia, thin, marg, medge) in gs_rows_f:
+            ok_ = (k_ not in binding_f) or gates_mod.gs_ratio_ok(dia, marg)
+            print(f"    f{k_:<2d} {od_f:6.3f} m traced {dia:8.1f} um | scan {marg:8.1f} "
+                  f"{dia / marg:6.3f} | thin {thin:8.1f} {dia / thin:6.3f}   "
+                  f"[{'binding' if k_ in binding_f else 'report-only'} "
+                  f"{'PASS' if ok_ else 'FAIL'}; stop-edge marginal {medge:.1f}]")
+        print(f"  G-S front {'PASS' if gs_f_ok else 'FAIL'}; node counts: back=4 rows, "
+              f"front={len(gs_rows_f)} rows (binding: {sorted(binding_f)})")
+        print("G-E front per row (in-box from the rays at the block box, ring of the "
+              "stored kernel; verdicts come from front_ge_problems):")
+        for k in range(F):
+            ib_ = 100 * (1 - float(outside_f[:, k].max()))
+            rg_ = max(ring_energy(kf32[r_, k].astype(np.float64)) for r_ in range(R))
+            print(f"    f{k + 1:<2d} (deltaD={front_d[k]:.4f} D) in-box {ib_:7.3f}% | "
+                  f"ring {rg_:.2e}")
+        print(f"G-E front in-box min {100 * inbox_f_min:.3f}% (>=99.5%), outer-2px ring max "
+              f"{ring_f_max:.2e} (<1e-3), 99.5%-half-extent {half_need_f:.1f} px -> "
+              f"{'PASS' if ge_f_ok else 'FAIL'}; node counts: back={len(nonzero)}, front={R * F}")
+        print(f"G-N front split-half rel L2 @2048 (box {n2048_f}) per row (max over r):")
+        gn_bad_set = set(gn_bad)
+        for k in range(F):
+            row_ok = all((r_, k) not in gn_bad_set for r_ in range(R))
+            print(f"    f{k + 1:<2d} (deltaD={front_d[k]:.4f} D) max {gn_f[:, k].max():.4f} at "
+                  f"r{int(np.argmax(gn_f[:, k])):02d} -> {'PASS' if row_ok else 'FAIL'}")
+        print(f"  G-N front {'PASS' if not gn_probs else 'FAIL'} (<=3%); node counts: "
+              f"back={len(nonzero)}, front={R * F}")
+        print(f"G-T front L1 max err {l1err_f:.2e} (<=1e-6, the v1 G-T tolerance); "
+              f"NaN {bool(np.isnan(kf32).any())}; min {kf32.min():.2e}; delta in front block "
+              f"{front_has_delta} -> {'PASS' if gt_f else 'FAIL'}; node counts: "
+              f"back={R * D}, front={R * F}")
+        print(f"G-D front re-traced picks (rng 8): {gd_f_msgs}; stored-vs-cache consistency: "
+              f"{'all match' if gd_f_consistent else 'MISMATCH ' + str(gd_f_bad[:8])} -> "
+              f"{'PASS' if (gd_f_ok and gd_f_consistent) else 'FAIL'}; node counts: "
+              f"back={a.verify_nodes}, front={a.verify_nodes}")
+        print(f"G-B back kernels sha256 {ksha} vs v1 pin (lens {gb_lens}) {gb_sha} -> "
+              f"{'PASS' if gates['G-B'] else 'FAIL (STOP: a miss is a STOP for the user, never a re-pin)'}; "
+              f"node counts: back=1 block, front=1 block")
+        print(f"G-Z od read-back from the traced optic vs 1/(1/{focus_m}+deltaD) to 1e-9 m, "
+              f"all {R * F} front nodes -> {'PASS' if gates['G-Z'] else 'FAIL'}; node counts: "
+              f"back=0, front={R * F}")
+        print("G-P pupil parity (um per unit meridional pupil coordinate; on-axis binding: "
+              "front < 0 < back d>=1; off-axis report-only, research A §4.2):")
+        for (r_i, kind_, idx_, p_) in gp_rows:
+            okp = gates_mod.gp_parity_ok(p_, kind_ == "front")
+            tag = "binding" if r_i == 0 else "report-only"
+            print(f"    r{r_i:02d} {kind_}{idx_:02d} parity {p_:+9.1f} um  [{tag} "
+                  f"{'PASS' if (r_i != 0 or okp) else 'FAIL'}]")
+        n_gp_back_ax = len([row for row in gp_rows if row[0] == 0 and row[1] == "back"])
+        print(f"  G-P {'PASS' if gates['G-P'] else 'FAIL'}; on-axis node counts: "
+              f"back={n_gp_back_ax}, front={F}")
+        print("Rim ratio (E10, report only; on axis, r index 0; outer 0.8-0.97 R vs core "
+              "< 0.5 R; > 1 rim-bright / soap bubble, < 1 centre-bright with halo; "
+              "research-A §4.2 reference 35: front 0.06 vs back 0.88 at +-0.3 D):")
+        for (kind_, idx_, v_) in rim_rows:
+            print(f"    r00 {kind_}{idx_:02d} rim ratio {v_:8.3f}")
+        print(f"G-X distinctness (m={a.gx_m}, same 2048 scale as G-N, on axis):")
+        for k in range(F):
+            ratio_ = (gx_min_rel[k] / gn_f[0, k]) if gn_f[0, k] > 0 else float("inf")
+            print(f"    f{k + 1:<2d} (deltaD={front_d[k]:.4f} D) min rel L2 vs back x4-orient "
+                  f"{gx_min_rel[k]:9.4f}; own split-half {gn_f[0, k]:.4f}; ratio {ratio_:9.1f} "
+                  f"(need > {a.gx_m}) -> "
+                  f"{'PASS' if gates_mod.gx_distinct_ok(gx_min_rel[k], gn_f[0, k], a.gx_m) else 'FAIL'}")
+        print(f"  G-X {'PASS' if gates['G-X'] else 'FAIL (STOP for the user, never a lower m)'}; "
+              f"node counts: back={D}, front={F}")
+        print(f"  validate_v2 build-side (§1 E10, 'loader and build'): {v2val_msg}")
+        print("  node counts per gate:", json.dumps(node_counts))
+    else:
+        print(f"node counts: G-E back={len(nonzero)} front=0; G-N back={len(nonzero)} front=0; "
+              f"G-T back={R * D} front=0; G-D back={a.verify_nodes} front=0 "
+              f"(schema 1: no front block)")
     d1_ax = gs_rows[0][2]
     print(f"A4 in-focus r99 (d0) at fields <= 0.7 vs on-axis d1 traced disc {d1_ax:.0f} um "
           f"(spec reference 249 um): thin-lens d1 = {gs_rows[0][3]:.0f} um")
@@ -698,6 +1466,136 @@ def main():
     timings["total_s"] = time.time() - t_all
     print("timings:", {k: round(v, 1) for k, v in timings.items()})
 
+    # ---- mutation self-test (schema 2; §2 Builder): plant each defect into a
+    # copy of the built front block (loaded from the written npz + the ray
+    # cache; NO new traces, no rebuild) and require each to fail, naming its
+    # gate. The verdicts come from the SAME front_*_problems functions the gate
+    # path above uses, so a gate-side bug (wrong constant, skipped node) cannot
+    # hide behind a duplicated predicate.
+    st_results = []
+    if a.schema == 2 and a.self_test_front:
+        with np.load(out, allow_pickle=False) as zst:
+            kf_st = np.array(zst["kernels_front"])
+            kb_st = np.array(zst["kernels"])
+        if kf_st.shape != (R, F, n_fbox, n_fbox):
+            raise SystemExit(f"FAIL: self-test loaded kernels_front shape {kf_st.shape}, "
+                             f"expected {(R, F, n_fbox, n_fbox)}")
+
+        def _pad_to_fbox(k_back):
+            kp = np.zeros((n_fbox, n_fbox), dtype=np.float32)
+            h_ = min(int(k_back.shape[0]), n_fbox) // 2
+            c_ = n_fbox // 2
+            kp[c_ - h_:c_ + h_ + 1, c_ - h_:c_ + h_ + 1] = k_back[:2 * h_ + 1, :2 * h_ + 1]
+            return kp
+
+        def _probs_e10(kfs):
+            mutated = dict(tdict2)
+            kf_mut = np.ascontiguousarray(np.asarray(kfs, dtype=np.float32))
+            mutated["kernels_front"] = kf_mut
+            mutated["kernels_front_sha256"] = np.array(rk.array_sha256(kf_mut))
+            try:
+                rk.validate_v2(mutated)
+                return []
+            except ValueError as e:
+                return [f"E10/validate_v2: {e}"]
+
+        od_st = {(r, k): float(fstats[(r, k)]["od_readback_m"])
+                 for r in range(R) for k in range(F)}
+
+        def attempt(desc, designated, probs):
+            caught = any(designated in m for m in probs)
+            names = sorted({("E10" if "E10" in m else m.split(" ")[0]) for m in probs})
+            print(f"[{name}] self-test[{desc}]: planted; failing check(s): {names or 'NONE'}; "
+                  f"designated gate {designated} -> {'CAUGHT' if caught else 'ESCAPED'}")
+            if probs:
+                print(f"[{name}]     first message: {probs[0][:220]}")
+            st_results.append({"defect": desc, "gate": designated,
+                               "verdict": "caught" if caught else "escaped",
+                               "failing": names})
+
+        # defect 1: a node cropped to 183 (lens 35) -- the box-driving node re-splatted at 183
+        rk_max = np.unravel_index(int(np.argmax(p995_f)), p995_f.shape)
+        r_star, k_star = int(rk_max[0]), int(rk_max[1])
+        if n_fbox > 183:
+            dout, dtan = load_node_front(cache, r_star, k_star)
+            # plant the crop at box 183 (the spec's defect); if that node's tail is
+            # still inside 183, step the crop box down until the in-box rule breaks
+            b_crop = 183
+            k_b, outf_b = rk.rays_to_kernel(dout, dtan, pitch_mm, size=b_crop, return_outside=True)
+            while 1 - outf_b >= 0.995 and b_crop > 21:
+                b_crop -= 2
+                k_b, outf_b = rk.rays_to_kernel(dout, dtan, pitch_mm, size=b_crop,
+                                                return_outside=True)
+            if 1 - outf_b >= 0.995:
+                raise SystemExit("FAIL: self-test could not plant a cropped node that breaks "
+                                 "the G-E in-box rule; a node with no tail outside any box "
+                                 "cannot simulate a cropped PSF (STOP for the user)")
+            outs_mut = np.array(outside_f)
+            outs_mut[r_star, k_star] = outf_b
+            kfs_mut = np.array(kf_st)
+            kfs_mut[r_star, k_star] = _pad_to_fbox((k_b / k_b.sum()).astype(np.float32))
+            attempt(f"node cropped to box {b_crop} (spec defect 'cropped to 183') at "
+                    f"{gates_mod.front_cache_name(r_star, k_star)}",
+                    "G-E", front_ge_problems(outs_mut, kfs_mut, R, F)[0])
+        else:
+            reason = ("the front box is already 183 on this lens; the spec names this defect "
+                      "'(lens 35)' because only its front PSF needs a larger box")
+            print(f"[{name}] self-test[node cropped to 183]: not applicable -- {reason}")
+            st_results.append({"defect": "node cropped to 183", "gate": "G-E",
+                               "verdict": "not-applicable", "failing": [reason]})
+
+        # defect 2: a node shifted by 1 px
+        kfs_mut = np.array(kf_st)
+        kfs_mut[0, 0] = np.roll(kf_st[0, 0], 1, axis=0)
+        attempt(f"node shifted by 1 px at {gates_mod.front_cache_name(0, 0)}",
+                "G-D", front_gd_problems(kfs_mut, cache, rk, R, F, n_fbox, pitch_mm)[0])
+
+        # defect 3: a node copied from a back node (centre-padded into the front box)
+        kfs_mut = np.array(kf_st)
+        kfs_mut[0, 0] = _pad_to_fbox(kb_st[0, 1].astype(np.float32))
+        attempt(f"node copied from a back node at {gates_mod.front_cache_name(0, 0)}",
+                "E10", _probs_e10(kfs_mut))
+
+        # defect 4: a node that is a rot180 back node
+        kfs_mut = np.array(kf_st)
+        kfs_mut[0, 0] = _pad_to_fbox(kb_st[0, 1].astype(np.float32)[::-1, ::-1])
+        attempt(f"node that is a rot180 back node at {gates_mod.front_cache_name(0, 0)}",
+                "E10", _probs_e10(kfs_mut))
+
+        # defect 5: a front node traced at 1/(1/0.7 - deltaD) (wrong sign; from the
+        # cache at the mirrored back distance, no new trace)
+        k5 = F - 1
+        mirror = 1.0 / (1.0 / focus_m - front_d[k5]) if front_d[k5] < 1.0 / focus_m else None
+        od_mut = dict(od_st)
+        od_mut[(0, k5)] = float(mirror) if (mirror is not None and mirror > 0.0) else float("nan")
+        probs5 = front_gz_problems(od_mut, focus_m, front_d, R, F)
+        if mirror is not None and mirror > 0.0:
+            d_m = min((d for d in range(D) if d > 0),
+                      key=lambda d: abs(float(dists[d]) - mirror))
+            dout, dtan = load_node(cache, 0, d_m)
+            kfs_mut = np.array(kf_st)
+            kfs_mut[0, k5] = rk.rays_to_kernel(dout, dtan, pitch_mm,
+                                               size=n_fbox).astype(np.float32)
+            # the planted kernel also breaks the real G-D consistency sweep
+            probs5 += front_gd_problems(kfs_mut, cache, rk, R, F, n_fbox, pitch_mm)[0]
+        attempt(f"front node traced at 1/(1/{focus_m} - deltaD) (wrong sign) at "
+                f"{gates_mod.front_cache_name(0, k5)}", "G-Z", probs5)
+
+        # defect 6: a delta in the front block (the same make_delta the real
+        # front_gt_problems detector compares against)
+        kfs_mut = np.array(kf_st)
+        kfs_mut[0, 0] = rk.make_delta(n_fbox).astype(np.float32)
+        attempt(f"delta in the front block at {gates_mod.front_cache_name(0, 0)}",
+                "G-T", front_gt_problems(kfs_mut, rk)[0])
+
+        escaped = [row for row in st_results if row["verdict"] == "escaped"]
+        not_app = [row for row in st_results if row["verdict"] == "not-applicable"]
+        planted = len(st_results) - len(not_app)
+        gates["SELFTEST-FRONT"] = bool(not escaped)
+        print(f"self-test-front: {planted} defects planted, "
+              f"{planted - len(escaped)} named their gate, {len(escaped)} ESCAPED, "
+              f"{len(not_app)} not applicable -> {'PASS' if gates['SELFTEST-FRONT'] else 'FAIL'}")
+
     manifest_path = out.parent / "manifest.json"
     man = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"tensors": {}}
     man["tensors"][name] = dict(
@@ -712,6 +1610,31 @@ def main():
         gap_rows=gap_rows, g_d=gd_msgs, unphysical_frac_max=maxback,
         node_stats={f"{k[0]},{k[1]}": v for k, v in stats.items()},
     )
+    if a.schema == 2:
+        man["tensors"][name].update(dict(
+            schema=2,
+            front_diopters=[float(v) for v in front_d],
+            front_object_distances_m=[float(v) for v in front_od],
+            front_object_distances_readback_m={
+                f"{r_},{k_}": float(fstats[(r_, k_)]["od_readback_m"])
+                for r_ in range(R) for k_ in range(F)},
+            front_box=int(n_fbox),
+            front_grid=front_grid_used, back_reused_cache=bool(a.reuse_cache),
+            kernels_front_sha256=str(tdict2["kernels_front_sha256"]),
+            front_build=str(tdict2["front_build"]),
+            gb_lens=gb_lens, gb_expected_sha=gb_sha,
+            node_counts=node_counts,
+            gx_m=float(a.gx_m),
+            gx_min_rel_l2=[float(v) for v in gx_min_rel],
+            gx_split_half_on_axis=[float(gn_f[0, k_]) for k_ in range(F)],
+            gp_parity=[{"r": int(rw[0]), "kind": rw[1], "index": int(rw[2]),
+                        "parity_um": float(rw[3])} for rw in gp_rows],
+            front_validate=v2val_msg,
+            gs_rows_front=[list(map(float, rw)) for rw in gs_rows_f],
+            rim_ratio_on_axis=[{"kind": rw[0], "index": int(rw[1]), "ratio": float(rw[2])}
+                               for rw in rim_rows],
+            self_test_front=st_results,
+        ))
     manifest_path.write_text(json.dumps(man, indent=1))
     print("manifest:", manifest_path)
     sys.exit(0 if all(gates.values()) else 3)

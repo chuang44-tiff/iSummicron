@@ -107,7 +107,8 @@ def test_artifacts_load_and_schema(lens):
     assert np.array_equal(t["defocus_ratios"], rk.DEFOCUS_RATIOS)
     assert np.array_equal(t["object_distances_m"], rk.OBJECT_DISTANCES_M)
     with np.load(_artifacts.default_tensor_path(lens), allow_pickle=False) as z:
-        assert str(z["schema_version"]) == "1.0"
+        assert str(z["schema_version"]) == "2.0"
+        assert "kernels_front" in z.files
         assert float(z["focus_distance_m"]) == 0.7
 
 

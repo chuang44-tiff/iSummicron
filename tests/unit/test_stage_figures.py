@@ -163,7 +163,7 @@ def test_publish_helper_runs_the_verify_step():
 
 def test_pin_file_is_the_reviewed_page_hash_and_verify_rechecks_it(tmp_path, figdir, page):
     real = (REL / "page.sha256").read_text().strip()
-    assert real == "90ace410d4cb9eb19dbaa7fc6760ff19e8e7a29823e8748fd7f1e37738143bdc"
+    assert real == "13210555708fffe4a259c1e5c9736063efecf637818eced1a56e1550089f3032"
     p, sha = page
     out = tmp_path / "assets"
     assert _run("0.5.0", str(figdir), str(out), "--page", str(p)).returncode == 0

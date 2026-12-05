@@ -13,6 +13,13 @@ from summicron.render.convolve import load_tensor
 def test_delta_guard_schema_legacy_npz(tmp_path: Path):
     data = dict(np.load(str(default_tensor_path("35")), allow_pickle=False))
     assert bool(data["delta_guard_applied"]) is True  # shipped artifact carries the guard
+    # the shipped file is schema 2.0 (s35); the legacy case is a v1 file: strip the front block
+    for k in ("kernels_front", "front_signed_diopters", "front_object_distances_m",
+              "front_defocus_ratios", "front_kernel_box", "signed_diopters", "focus_index",
+              "kernels_front_sha256", "front_transmission", "front_transmission_nominal_disc",
+              "front_pixel_pitch_um", "front_build"):
+        data.pop(k, None)
+    data["schema_version"] = np.array("1.0")
     data.pop("delta_guard_applied", None)
     legacy = tmp_path / "legacy.npz"
     np.savez(str(legacy), **data)

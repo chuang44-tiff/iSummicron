@@ -8,7 +8,7 @@ the run-time-safe helpers that describe and assemble that tensor.
 
 | File | Purpose |
 |------|---------|
-| `ray_kernel.py` | Tensor schema constants (object distances, radial edges, focus distance) and `assemble_tensor`, which packs traced per-(radius, distance) PSFs into the `(R=12, D=11, H, W)` render tensor with the single-pixel delta at `kernels[r, 0]`. |
+| `ray_kernel.py` | Tensor schema constants (object distances, radial edges, focus distance) and `assemble_tensor`, which packs traced per-(radius, distance) PSFs into the `(R=12, D=11, H, W)` render tensor with the single-pixel delta at `kernels[r, 0]`. Schema 2.0 (0.5.3) adds `assemble_front_block` (the front-of-focus block), `validate_v2` (numpy-only checks of the whole file) and `signed_view` (the signed index map over the back and front blocks). |
 
 ## Shipped tensors
 
@@ -18,7 +18,21 @@ Two tensors ship in `../_artifacts/` (selected with `--lens 35|50`):
   US patent 3,006,249, Example II, using optiland (default).
 - `psf_lens50_doublegauss_fu0.4.npz` -- 50 mm f/2 double-Gauss from the optiland sample prescription.
 
-Rebuild: `scripts/build_psf/build_raytrace_tensor.py` (the module docstring lists the exact command per lens).
+Both files are schema 2.0 since 0.5.3: the v1 back block `(12, 11, 183, 183)` plus a front block `kernels_front` `(12, 12, Hf, Hf)` with 12 traced nodes at 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8 and 2.0 diopters in front of the 0.7 m focus (Hf = 251 for lens 35, 243 for lens 50). The files are 4.7 MB (lens 35) and 7.0 MB (lens 50). `kernels_sha256` and `kernels_front_sha256` are stored in the file.
+
+Rebuild: `scripts/build_psf/build_raytrace_tensor.py` (the module docstring lists the exact command per lens). The v1 command, unchanged, still builds a schema 1.0 file. For the shipped schema 2.0 file, add the front flags to the same command (lens 35 shown; for lens 50 keep its environment variables and `--patent-lens`):
+
+```bash
+conda run -n optiland python scripts/build_psf/build_raytrace_tensor.py \
+    --patent-lens scripts/build_psf/lenses/us3006249_ex2.json \
+    --fu 0.4 --rays-grid 1600 --seed 24 \
+    --schema 2 --front-diopters 0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0 \
+    --self-test-front \
+    --gt-python "conda run -n isummicron python" \
+    --out <DIR>/psf_lens35_us3006249_fu0.4.npz
+```
+
+The front diopters must be positive and strictly increasing. The build checks the back block against the v1 hash (it must not change), then runs the front gates and, with `--self-test-front`, plants known defects to prove the gates catch them. The shipped files were built with grid 1600, seed 24 and optiland 0.6.3.
 
 ## Shelved measured-PSF pipeline
 

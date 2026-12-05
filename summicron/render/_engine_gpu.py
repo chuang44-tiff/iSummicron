@@ -26,6 +26,7 @@ Spec: doc/plan/phase2/section33_speed-052/locked-spec-S33-gpu.md.
 """
 from __future__ import annotations
 
+import contextvars
 import os
 import threading
 import time
@@ -38,6 +39,15 @@ import numpy as np
 from summicron.render import _engine_tiled as et
 from summicron.render import _tile_schedule as ts
 from summicron.render import convolve as _cv
+
+# C7b: set only by ``gpu_front_call`` around its gather — the front calls zero
+# every pixel outside their read region themselves, so the gather's holes
+# donors (~14 full planes at native) are never built for them. A ContextVar
+# (not a signature change) avoids a signature edit; the holes-skip lines
+# themselves WERE added inside the 0.5.2 gather ``_gather_body`` (two
+# ``_SKIP_HOLES.get()`` branches; departure DC-17, ACCEPTED BY USER
+# 2026-12-01). The body runs in the caller's thread, so the value is always visible.
+_SKIP_HOLES = contextvars.ContextVar("_gpu_skip_holes", default=False)
 
 # Fixed batching constants, a pure function of N (spec 2.4). Provisional cache
 # limits (spec 2.6, ruling R-C2).
@@ -491,6 +501,8 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
     if ny * nx != nt:
         raise RuntimeError("gpu engine: tile grid mismatch (internal error)")
     holes_predicted = ts.predict_holes(slab_w, _cv._EMPTY_SKIP_THRESH)
+    if _SKIP_HOLES.get():
+        holes_predicted = False  # C7b: front call, donors never read
 
     argmax_d_full = HUGE = best_dist = best_d = best_b = None
     if holes_predicted:
@@ -777,6 +789,12 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
             f"holes={int((acc_alpha < 0.02).sum())} pixels"
         )
 
+    if _SKIP_HOLES.get():
+        return (
+            (output, output_bright, weight_sum, delta_weight_sum, acc_alpha),
+            n_waves,
+        )
+
     holes = acc_alpha < 0.02
     if holes.any():
         if not holes_predicted:
@@ -796,3 +814,139 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
         acc_alpha = np.where(holes & ~has_valid, np.float32(1.0), acc_alpha)
 
     return (output, output_bright, weight_sum, delta_weight_sum, acc_alpha), n_waves
+
+
+# ---------------------------------------------------------------------------
+# s35 Tier C, package C3 (locked-spec-s35-engines.md §2.1 Route A, §3 C3):
+# the gpu front call. Everything below is an addition. Inside the 0.5.2
+# function ``_gather_body`` the only edit is the C7b ``_SKIP_HOLES`` ContextVar
+# holes-skip (two branches; departure DC-17, ACCEPTED BY USER 2026-12-01); the
+# 0.5.2 gather and every helper above are otherwise REUSED UNCHANGED here. This function reaches the front convolution through
+# ``gpu_layered_gather`` alone and calls no reference convolution entry
+# point (fact 5: never ``_apply_kernel``,
+# ``_scatter_one_slab_fixed_d_basis``, ``_layered_gather_diffuse``,
+# ``_build_image_fft_state``, ``_fftconvolve_hoisted``, ``_irfft2_rows`` or
+# ``_kernel_rfft2_staged``). mlx stays a lazy import (spec: "mlx is
+# imported only inside functions"): the package imports and the reference
+# path renders without it, and the front call inherits the gather's own
+# ``import mlx.core`` — the batch constants and the re-entrant cache-limit
+# guard of 0.5.2 (``_config_for(N)`` at the resolved front N, ``_CACHE_LOCK``
+# inside ``gpu_layered_gather``) apply unchanged to every front gather,
+# because this function calls that gather EXACTLY as it is (fact 6: the
+# front pass may run at a different N than the back pass in one render; the
+# configuration switches per gather exactly as in 0.5.2).
+# ---------------------------------------------------------------------------
+
+def gpu_front_call(
+    *,
+    kf_all, j, kind,
+    img_diffuse_pad, img_bright_pad, img_full_pad,
+    region,
+    radial_frac_map, r_centers, wedge_idx,
+    front_scaled, front_pad, pix_scale, H, W,
+    bright_stamp_gain=None,
+    cancel=None,
+    threads=None,
+    _tile_n=None,
+):
+    """One front call of the gpu engine (Route A, locked-spec-s35-engines.md
+    §2.1 / §3 C3): the UNCHANGED 0.5.2 :func:`gpu_layered_gather` driven
+    with a ONE-ROW indicator weight stack and the kernel slice
+    ``kf_all[:, j:j+1]`` — the gpu mirror of
+    :func:`summicron.render._engine_tiled.tiled_front_call`.
+
+    ``kind`` is a test-spy label only — one of ``"colour"``, ``"coverage"``,
+    ``"inpaint_colour"``, ``"inpaint_coverage"``; the arithmetic is identical
+    for all four (the gather's own bank labels stay
+    ``(0, ri, a | "delta", "diffuse" | "bright")`` and
+    ``_gpu_kernel_spectra`` is not patched in production).
+
+    Route A facts (spec §0, facts 3-5):
+
+    * ``slab_w`` is the read-region indicator (float32 1.0 inside
+      ``region``, 0.0 outside), shape ``(1, H, W)``: inside the region the
+      gather's ``out * sw_tile`` multiply is by exactly 1.0, so the tile
+      output equals the reference's ``Σ w_ang·conv / max(Σ w_ang, 1e-8)``
+      up to FFT round-off. The joint-support flags ``(w_ang > 0) & (sw != 0)``
+      then cannot clip spill (fact 3); the exact V2c output-side skip comes
+      free (fact 5, §2.2). No per-tile threshold, never a slab weight other
+      than the indicator (§2.2 forbidden list).
+    * ``kf_all[:, j:j+1]`` is a VIEW, never a copy of a different row and
+      never a mirrored/flipped/reused back kernel: slab index 0 carries no
+      special meaning (fact 4) — the shared bank's basis builder with ``use_idx=True``
+      reads ``kernels[ri, 0] == kf_all[ri, j]``, and the S2 delta / is_delta
+      branches are keyed on content, so row 0 (``_make_delta(Hf)``) still
+      maps to the exact ``_make_delta(front_scaled)`` delta unit. The kernel
+      bank is the reference bank by construction (both stamp transforms go
+      through the same ``ts.slab_bank`` lines; gpu spectra are the ruled
+      float32 transforms computed on the GPU, ``_gpu_kernel_spectra``).
+    * Front geometry only: ``K = front_scaled``, ``pad = front_pad``, its
+      own N from ``tile_n_for_ksize`` and its own tile plan — never the
+      back pass's K/pf/pb/pad or tile plan (fact 6, §2.3).
+    * Outside the read region the gather's holes path writes a donor or
+      ``img_lin`` (fact 5): ALL returned arrays — ``D``, ``Bt`` AND the
+      closed-form ``W_j`` — are ZEROED there (``np.where(region, x, 0)``,
+      by branch, never the holes donor or ``img_lin``) before returning,
+      as the §2.1 "Executor output contract" requires for ``D_j``,
+      ``Bt_j`` "(and ``W_j``)". The gather's closed-form sum inside the
+      region is returned unchanged; the §2.3 pair byte-equality gate
+      compares the two calls of one pair (same region, same unit set), so
+      zeroing outside the shared region preserves it exactly — both sides
+      are 0.0 outside.
+
+    Returns ``(D, Bt, W_j)``: the diffuse result and the separate bright-stamp
+    result of the one gather, each already ``max(wsum, 1e-8)``-divided by
+    the gather itself (the executor must NOT divide again), and the
+    closed-form ``weight_sum`` (zeroed outside the read region per §2.1)
+    for the §2.3 checks. ``threads`` / ``_tile_n`` are the gather's
+    test-only hooks, passed through.
+    """
+    region = np.asarray(region, dtype=bool)
+    slab_w = region.astype(np.float32)[None]            # (1, H, W) indicator
+    kernels = kf_all[:, j:j + 1]                        # VIEW, row j at index 0
+    Hf = int(kf_all.shape[-1])
+    img_lin = img_full_pad[front_pad:front_pad + H, front_pad:front_pad + W]
+    _tok = _SKIP_HOLES.set(True)
+    try:
+        output, output_bright, weight_sum, _delta_weight_sum, _acc_alpha = (
+            gpu_layered_gather(
+                depth_m=np.zeros((H, W), dtype=np.float32),
+                slab_w=slab_w,
+                img_lin=img_lin,
+                img_padded=img_full_pad,
+                img_diffuse_padded=img_diffuse_pad,
+                img_bright_padded=img_bright_pad,
+                kernels=kernels,
+                defocus_ratios=np.zeros(1),
+                radial_frac_map=radial_frac_map,
+                r_centers=r_centers,
+                wedge_idx=wedge_idx,
+                kH=Hf, kW=Hf,
+                pad=front_pad,
+                pix_scale=pix_scale,
+                scaled_ksize=front_scaled,
+                H=H, W=W,
+                fft_state=None,
+                slab_batch_size=None,
+                on_progress=None,
+                cancel=cancel,
+                emit_log=False,
+                bright_stamp_gain=bright_stamp_gain,
+                active_slab_cap=None,
+                threads=threads,
+                _tile_n=_tile_n,
+            )
+        )
+    finally:
+        _SKIP_HOLES.reset(_tok)
+    # Zero outside the read region (§2.1; never the holes-path donor or
+    # img_lin). Inside, the ×1.0 indicator multiply is exact (fact 3).
+    # C7b: ``np.where`` already yields float32 (no second copy); the gather
+    # outputs die as soon as they are zeroed.
+    D = np.where(region[..., None], output, 0).astype(np.float32, copy=False)
+    del output
+    Bt = np.where(region[..., None], output_bright, 0).astype(
+        np.float32, copy=False)
+    del output_bright
+    W = np.where(region, weight_sum, 0).astype(np.float32)
+    return D, Bt, W

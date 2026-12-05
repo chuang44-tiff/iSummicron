@@ -59,12 +59,20 @@ def test_convolve_and_cli_render_flags_identical():
 
 
 def test_render_dests_match_render_options_fields():
-    """(ii) parser dests == fields(RenderOptions) - {return_linear}, mod alias."""
+    """(ii) parser dests == fields(RenderOptions) - API-only fields, mod alias.
+
+    s35 A5 contract update (flagged to the auditor): the exclusion set gains
+    the API-only ``front_focus`` field beside ``return_linear`` and ``save``
+    (locked-spec-s35.md §3 A5: fixed front switch, API only, NO CLI flag —
+    RULINGS Q6). The test still pins dest-set equality; it is not weakened.
+    """
     from summicron.render.api import RenderOptions
 
     # hidden 0.5.0 tombstone dests (removed flags) never reach RenderOptions
     dests = {_ALIAS.get(d, d) for d in _spec(_convolve_parser()) if not d.startswith("_removed_")}
-    names = {f.name for f in dataclasses.fields(RenderOptions)} - {"return_linear", "save"}
+    names = {f.name for f in dataclasses.fields(RenderOptions)} - {
+        "return_linear", "save", "front_focus",
+    }
     assert dests == names
 
 

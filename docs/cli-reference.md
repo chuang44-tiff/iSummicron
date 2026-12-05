@@ -152,7 +152,7 @@ Default: `1.0`.
 ### `--bright-stamp {auto|peak|l1}`
 
 Default: `auto`. Choices: `auto`, `peak`, `l1`.
-Experimental. Bright-pass stamp: `auto` is `l1`; `peak` is the peak-normalized kernel; `l1` is the L1-normalized kernel times `--bright-stamp-gain`.
+Experimental. Bright-pass stamp: `auto` is `l1`; `peak` is the peak-normalized kernel; `l1` is the L1-normalized kernel times `--bright-stamp-gain`. `peak` is refused (exit 2) on a scene with pixels in front of the focus point, because it does not keep a front light's energy.
 
 ### `--bright-stamp-gain VALUE`
 

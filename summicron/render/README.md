@@ -19,10 +19,11 @@ Output lands in `runs/render/` as both JPEG (q95) and PNG.
 
 1. **Tensor build** (`scripts/build_psf/`, offline, optiland)
    -- ray-traces per-distance, per-radius PSFs into the
-   `(R=12, D=11, H, W)` render tensors shipped in `../_artifacts/`.
+   `(R=12, D=11, H, W)` back block of the render tensors shipped in `../_artifacts/`. Since 0.5.3 the same files also carry a front-of-focus block `(R=12, F=12, Hf, Wf)` (schema 2.0, own box: 251 px for lens 35, 243 px for lens 50).
 2. **Render** (`convolve.py`) -- loads the tensor and an input image, builds
-   a defocus map (synthetic radial quadratic, depth-map, or `depth_m` in
-   meters from LiDAR/DA model), partitions the image into 8 defocus bins x
+   a defocus map from `depth_m` in meters (LiDAR or the depth model),
+   partitions the image into 11 back defocus slots (1 in focus plus 10
+   blurred, plus 12 front slots since 0.5.3) x
    12 radial slabs x 8 angular wedges, FFT-convolves each partition with a
    rotated kernel (P1.0), composites via cos^2 slab taper with partition-of-unity
    normalization (P1.1), and applies mask weights after convolution to avoid
@@ -102,17 +103,33 @@ on output) and uses `scipy.signal.fftconvolve` per depth slab.
   (optiland). The blur is not a
   uniform Gaussian; it carries the asymmetric coma character of the traced lens,
   with tails pointing radially outward (P1.0 kernel rotation).
-- Transitions are smooth thanks to triangular-weight blending across 8 defocus
-  bins combined with cos^2 slab taper across 12 radial slabs (P1.1), both with
+- Transitions are smooth thanks to triangular-weight blending across the defocus
+  slots (11 back, plus 12 front since 0.5.3) combined with cos^2 slab taper across 12 radial slabs (P1.1), both with
   partition-of-unity normalization.
 
 ## Tensor evolution
 
-**Current (0.5.0):** ray-traced (optiland) PSF tensors, shape
-`kernels(R, D, H, W)` = `(12, 11, 183, 183)` float32 at iPhone pixel pitch
-(6.30 µm/px, `corpus_ref_long_edge=5712`). RAW (not OTF-normalized);
-center `(r=0, d=0)` is an exact single-pixel delta. Single focus
-distance (0.70 m). Tap-to-focus uses a wrap-around hack for near-focus.
+**Current (0.5.3):** ray-traced (optiland) PSF tensors, schema 2.0. The back
+block is `kernels(R, D, H, W)` = `(12, 11, 183, 183)` float32 at iPhone pixel
+pitch (`corpus_ref_long_edge=5712`). RAW (not OTF-normalized); center
+`(r=0, d=0)` is an exact single-pixel delta, shared as the focus node. The front
+block is `kernels_front` = `(12, 12, Hf, Wf)`, one node per front diopter
+0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0 D in front of the
+0.70 m focus, with its own box. The two blocks are read through a signed index
+map (`ray_kernel.signed_view`, 23 signed diopters, `focus_index` 10). Single
+trace focus distance (0.70 m).
+
+**Tap-to-focus and the wrap (Q5).** Under `--depth-mapping linear`
+the tap moves the anchor with `depth/estimate.py::signed_tap_focus_shift`,
+which keeps the sign of the offset. Under `diopter` the anchor comes from
+`apply_tap_focus_shift` and the side is then decided by
+`depth/diopter.py::signed_equivalent_depth`. Either way, for both depth
+sources, pixels nearer than the anchor go to front nodes and nothing wraps or
+folds. The old
+wrap-around (near pixels folded onto the far side) remains only on the folded
+path, which runs with a schema 1.0 tensor or with `front_focus=False`. Offsets
+beyond the nearest front node (2.0 D) clamp to it and a `note:` line prints the
+fraction.
 
 **Note:** an earlier measured-PSF tensor `(6, 4, 129, 129)` came from the
 removed measured-PSF pipeline (recoverable from tag `shelved-corpus-pipeline-v1`).
@@ -120,7 +137,8 @@ The live tensors are the two optiland ones in `_artifacts/`.
 
 **Future — multi-focus-distance bank (P1.6):** 5 tensors at different
 focus distances (0.7 m, 1.5 m, 3 m, 5 m, infinity). Tap-to-focus picks the
-nearest tensor; wrap-around hack goes away. Each tensor is
+nearest tensor. The wrap-around is already gone on the default path (0.5.3);
+folding remains only for schema 1.0 tensors or `front_focus=False`. Each tensor is
 `(12, 11, 183, 183)` at ship pitch. See (dev-only planning doc, not shipped)
 for the iPhone on-device plan (~125 MB bank at fp16).
 (Note: P1.3 is the FFT convolve-then-blend fix, not this item. Multi-distance

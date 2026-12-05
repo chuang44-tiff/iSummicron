@@ -336,7 +336,8 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         help="Bright-pass stamp. 'auto' (default) = 'l1'. 'peak' = "
              "peak-normalised kernel (area-times bloom); 'l1' = the "
              "L1-normalised kernel times --bright-stamp-gain "
-             "(energy-honest).",
+             "(energy-honest). 'peak' is refused when the front pass "
+             "runs.",
     )
     parser.add_argument(
         "--bright-stamp-gain",

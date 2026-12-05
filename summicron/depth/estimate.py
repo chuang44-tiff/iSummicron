@@ -454,6 +454,46 @@ def apply_tap_focus_shift(
     return shifted, float(anchor_m)
 
 
+def signed_tap_focus_shift(
+    depth_m: np.ndarray,
+    tap_xy_norm: tuple[float, float] | None,
+    focus_target_m: float = 0.7,
+    fallback_percentile: float = 2.0,
+    front_nodes_dp=None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Signed sibling of :func:`apply_tap_focus_shift` (s35, linear mapping, Q5).
+
+    Returns ``(z_t, front, beyond, anchor_m)``.
+
+    * Back pixels (and NaN) are tobytes-equal to ``apply_tap_focus_shift``.
+    * ``front`` marks pixels the shift puts nearer than ``focus_target_m``
+      (``shifted < focus_target_m`` before the wrap; finite only).  They keep
+      today's wrapped magnitude ``|dD| = 1/f - 1/clip(f + d, f, 1e3)`` (up to
+      1.4276 D for f = 0.7) but take the FRONT side: ``z_t = 1/(1/f + |dD|)``,
+      float32, an object nearer than ``focus_target_m``.
+    * ``beyond`` = ``front & (|dD| > max(front_nodes_dp))`` (all False when
+      ``front_nodes_dp`` is None).  Nothing is clamped here.
+    """
+    shifted, anchor_m = apply_tap_focus_shift(
+        depth_m, tap_xy_norm, focus_target_m, fallback_percentile
+    )
+    f = float(focus_target_m)
+    raw = (np.asarray(depth_m, dtype=np.float32) + (f - anchor_m)).astype(np.float32)
+    with np.errstate(invalid="ignore"):
+        front = np.isfinite(raw) & (raw < f)
+    if not front.any():
+        return shifted, front, np.zeros_like(front), float(anchor_m)
+    mag = 1.0 / f - 1.0 / shifted.astype(np.float64)
+    mag = np.where(front, np.maximum(mag, 0.0), 0.0)
+    z_front = (1.0 / (1.0 / f + mag)).astype(np.float32)
+    z_t = np.where(front, z_front, shifted).astype(np.float32)
+    if front_nodes_dp is None or np.asarray(front_nodes_dp).size == 0:
+        beyond = np.zeros_like(front)
+    else:
+        beyond = front & (mag > float(np.max(front_nodes_dp)))
+    return z_t, front, beyond, float(anchor_m)
+
+
 # ---------------------------------------------------------------------------
 # S7: Convenience wrapper
 # ---------------------------------------------------------------------------

@@ -2,6 +2,42 @@
 
 All notable changes to **iSummicron** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.5.3] — 2026-12-05
+
+Front-of-focus blur. Things nearer than your subject now get their own ray-traced blur shapes, and their blur is laid over the subject behind them. This is on by default.
+
+### Added
+
+- **Front-of-focus shapes for both lenses.** Each bundled lens table now also holds shapes traced for objects nearer than the focus: 12 rings by 12 distances, at 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8 and 2.0 diopters in front of the 0.7 m focus (0.654 m to 0.292 m). They sit in a larger box than the behind-focus shapes: 251 × 251 px for the 35 mm and 243 × 243 px for the 50 mm, against 183 × 183 px. The behind-focus shapes are byte-identical to 0.5.2.
+- **The side of focus counts.** The renderer keeps the sign of each pixel's diopter distance from the focus point. Nearer pixels use the front shapes; pixels at or behind focus use the behind-focus shapes exactly as before. This applies to depth-sensor and estimated depth. A pixel more than 2.0 D in front gets the 2.0 D shape, and the render prints a `note:` line with the fraction of front pixels that this applied to.
+- **Foreground blur goes over the subject.** The front blur is spread out and laid over the sharp subject behind it, the way an out-of-focus foreground veils what is behind it, instead of stopping at its own outline. Foreground colour is kept out of the background blur, and the background hidden behind a foreground edge is filled in from nearby background.
+- All three engines run the front pass. `tiled` and `gpu` stay within their 0.5.2 accuracy limits against `reference` and do not fall back to it. With `--occlusion-compositing on`, the reference engine runs and prints a `note:` line, as before.
+- `RenderOptions(front_focus=...)` in the Python API, default `True`. There is no command-line flag. The low-level `render()` function keeps `front_focus=False` as its own default.
+- The table build in `scripts/build_psf/` takes `--schema 2 --front-diopters LIST` to trace the front shapes, and `--self-test-front` to check that its front gates catch planted defects.
+
+### Changed
+
+- **Renders with content in front of the focus point change.** Without `--focus-xy`, the nearest 2% of the frame sets the focus, so that 2% is in front by definition and nearly every untapped render changes. On the sample photo at the quick-start focus (`--focus-xy 0.40 0.39`), 2.7% of the frame is in front of focus, all within 0.055 D of it, and the render changes little.
+- **`--bright-stamp peak` is refused** when the front pass runs and the scene has pixels in front of focus: the peak stamp does not keep a front light's energy. The render stops with one `render:` line and exit 2. Use `--bright-stamp l1` (the default). From Python, `RenderOptions(front_focus=False)` also avoids it.
+- The lens table files are now schema 2.0 and larger: the 35 mm grew from 1.2 MB to 4.7 MB, the 50 mm from 3.3 MB to 7.0 MB. The file names are unchanged.
+- **Speed.** The front pass costs time, and the cost grows with the area in front of focus. Sample photo, default 35 mm lens, `reference` engine, Apple M4 Max: at `--downres 2048`, about 10 s becomes about 33 s at the quick-start focus (2.7% in front) and about 87 s with the focus on the far room (`--focus-xy 0.90 0.60`, 99.3% in front). At full size with the far-room focus, about 97 s becomes about 1200 to 1290 s. The fast engines are the way to go there: at full size, far-room focus, both lenses, `--engine tiled` took 89 to 107 s and `--engine gpu` 95 to 115 s. The fast engines were not timed at 2048 with the front pass.
+- **Memory.** At full size with the front pass, every engine stays under the unchanged 12 GiB budget. With the far-room focus and the 50 mm lens the reference engine peaked at 10.5 GiB. The reference engine comes closest to the budget on the heaviest test photos but stays under it.
+
+### Known limits of the front pass
+
+- All front layers add together as one group, so a nearer foreground does not hide a farther one.
+- With `--occlusion-compositing on`, foreground colour can leak into the background blur.
+
+### Migrating to 0.5.3
+
+| If you used | Now |
+|---|---|
+| Any render with content in front of the focus point (nearly every render without `--focus-xy`) | The output changes. From Python, `RenderOptions(front_focus=False)` gives the 0.5.2 behaviour, with front and back folded together. There is no command-line switch. |
+| `--bright-stamp peak` | Refused (exit 2) on a scene with pixels in front of focus. Use `--bright-stamp l1`, the default. |
+| `--tensor` with a table built by 0.5.2 or earlier (schema 1.0) | Still loads, and front and back are folded together as before. Only schema 2.0 tables get the front pass. |
+| The new 0.5.3 table files in 0.5.2 or earlier | Rejected. Do not copy them into an older install. |
+| Rebuilding a table with `scripts/build_psf/` | Add `--schema 2 --front-diopters 0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0` to the build command for a table with front shapes. Without it the build makes a schema 1.0 table. |
+
 ## [0.5.2.1] — 2026-11-15
 
 ### Fixed
@@ -178,6 +214,7 @@ JPG output is bit-exact at md5 level across 0.1.0 ↔ 0.2.0 on the canonical ben
 - Bring-your-own-tensor format documented in README.
 - Memory guard rejects pathological renders with actionable `--downres N` suggestion.
 
+[0.5.3]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.2.1...v0.5.3
 [0.5.2.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.2...v0.5.2.1
 [0.5.2]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.0...v0.5.1
