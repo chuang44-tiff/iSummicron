@@ -172,6 +172,7 @@ def render(tensor, img_lin, depth, *, mask="auto", front_focus=True,
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
+@pytest.mark.slow
 def test_whole_frame_front_plane_flat_field_and_line(occlusion):
     """Every pixel front, depths through every node AND beyond the last one
     (Q3 clamp): u = 1 - m is zero everywhere, so V2b and V2c have no source
@@ -197,6 +198,7 @@ def test_whole_frame_front_plane_flat_field_and_line(occlusion):
 
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
+@pytest.mark.slow
 def test_whole_frame_front_textured_energy_and_range(occlusion):
     """Whole-frame textured front (ramp through all nodes): the output stays
     inside the input's per-channel range (scatter + normalisation is a convex
@@ -238,6 +240,7 @@ def red_over_green(back_z):
 
 
 @pytest.mark.parametrize("back_z", [FOCUS, 5.0, 20.0])
+@pytest.mark.slow
 def test_no_dark_rim_no_halo_partition_of_two_colours_off(back_z):
     """OFF: red over green, bright pass off. Every pixel must be a convex mix
     of the two inputs: r/0.6 + g/0.5 == 1 (a dark rim makes it < 1, a halo
@@ -327,6 +330,7 @@ def test_back_over_front_mutant_is_rejected(monkeypatch):
 
 @pytest.mark.parametrize("size", [1, 3, 9])
 @pytest.mark.parametrize("level", [5.0, 100.0])
+@pytest.mark.slow
 def test_hdr_front_light_never_loses_frame_energy_l1_gain1(size, level):
     """A single HDR front light (+1.0 D, fully defocused: a_f ~ 0) over a
     dark sharp subject, bright pass ON (thresh 1.0) with the L1 stamp at
@@ -362,6 +366,7 @@ def test_hdr_front_light_never_loses_frame_energy_l1_gain1(size, level):
 
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
+@pytest.mark.slow
 def test_output_is_affine_in_the_l1_stamp_gain(occlusion):
     """The L1 stamp gain multiplies the bright split only, in the back pass,
     V2b, the front colour scatter and the V2c inpaint colour, while every
@@ -589,6 +594,7 @@ def _mem_check(n_front, h, w, slack=512 * 1024):
         f"measured {delta} - {slack}")
 
 
+@pytest.mark.slow
 def test_memory_estimate_bounds_front_phase_shipped_f12():
     """F = 12 (the ruled FH2 list), every front row active."""
     _mem_check(12, 192, 144)

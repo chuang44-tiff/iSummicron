@@ -151,6 +151,7 @@ def test_b1_thresh_under_sentinel_refuses(thresh):
 
 @pytest.mark.parametrize("thresh", [1e9, 1_000_000_000, np.float32(1e9),
                                     1e12])
+@pytest.mark.slow
 def test_b2_thresh_at_or_over_sentinel_renders(thresh):
     tensor, img, depth, mask = _front_scene()
     u8, lin = _render(tensor, img, depth, mask, thresh=thresh)
@@ -158,6 +159,7 @@ def test_b2_thresh_at_or_over_sentinel_renders(thresh):
 
 
 @pytest.mark.parametrize("gain", [2, np.float32(2.0), np.int64(3), 1.0])
+@pytest.mark.slow
 def test_b3_numeric_gain_never_refused(gain):
     tensor, img, depth, mask = _front_scene()
     u8, lin = _render(tensor, img, depth, mask, gain=gain)

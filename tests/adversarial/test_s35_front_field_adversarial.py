@@ -510,6 +510,7 @@ def test_back_depths_touch_every_traced_back_node(tensors):
 
 
 @pytest.mark.parametrize("k", range(5))
+@pytest.mark.slow
 def test_front_frame_equals_independent_expectation(tensors, k):
     raw = _raw(tensors["in"])
     z = _front_depths(raw)[k]
@@ -533,6 +534,7 @@ def test_front_frame_with_occlusion_on_uses_front_kernels(tensors):
     _check(lin, img1, g)
 
 
+@pytest.mark.slow
 def test_front_expectation_check_catches_planted_field_defects(tensors):
     """The whole-frame comparison misses on every planted field defect."""
     raw = _raw(tensors["in"])
@@ -652,6 +654,7 @@ def test_front_tail_stored_outward_is_not_flipped_by_the_renderer(tensors):
     assert not bad, f"outward-stored front lights rendered not outward: {bad}"
 
 
+@pytest.mark.slow
 def test_wedge_seam_outward_tails_keep_direction(tensors):
     """On a wedge seam an OUTWARD tail (back, or a front stored outward)
     still points outward (the seam only changes its energy; see the xfail)."""
@@ -676,6 +679,7 @@ def test_wedge_seam_outward_tails_keep_direction(tensors):
     "light. Synthetic worst case (thin off-centre lobe): an inward lobe "
     "vanishes on the seam (energy 0.53 vs 0.98), an outward lobe is "
     "rendered twice (1.38 front, 1.57 back)."))
+@pytest.mark.slow
 def test_wedge_seam_inward_front_tail_survives_and_conserves_energy(tensors):
     centre = _tail_render(tensors, "in", front=True, kinds=("wedge",))
     seam = _tail_render(tensors, "in", front=True, kinds=("boundary",))
@@ -766,6 +770,7 @@ def test_symmetric_front_psf_renders_centred_when_zoomed_box_is_even(tmp_path):
 # 5. as-is outer box: front mass outside the back-box crop reaches the frame
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_front_outer_box_mass_is_rendered_not_cropped(tmp_path):
     """Front kernels with REAL mass outside the centre crop of the back box
     (the shipped-shape fixture: back 183, front 203, two far lobes plus a

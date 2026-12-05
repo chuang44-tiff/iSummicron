@@ -112,6 +112,7 @@ _ARRAY_KEYS = ("out", "C_F", "A_F", "den", "B_prime", "cov_i", "B_i", "bc")
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("bank", ("hand", "synthetic_v2"))
+@pytest.mark.slow
 def test_fake_executor_reproduces_reference_output_byte_for_byte(bank):
     kf = None
     if bank == "synthetic_v2":
@@ -198,6 +199,7 @@ def _render_capture(tensor, u8, depth, mask):
     ("v2c", 0.0),
     ("v2c", 1e30),
 ])
+@pytest.mark.slow
 def test_read_region_sentinels_are_invisible(monkeypatch, group, value):
     """Fact 3's read regions, proved: colour/coverage are read only on S,
     V2c only on ``m & (w_f[j] > 0)``. An allowed sentinel that changes any

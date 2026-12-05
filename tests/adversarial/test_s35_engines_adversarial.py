@@ -268,6 +268,7 @@ _SEAM_BUILDS = {
 
 
 @pytest.mark.parametrize("name", sorted(_SEAM_BUILDS))
+@pytest.mark.slow
 def test_seam_silhouette_within_tiled_ceilings(name):
     _, ref, til = _pair(name, _SEAM_BUILDS[name], **LDR_KW)
     for r in (ref, til):
@@ -278,6 +279,7 @@ def test_seam_silhouette_within_tiled_ceilings(name):
 
 
 @pytest.mark.parametrize("name", sorted(_SEAM_BUILDS))
+@pytest.mark.slow
 def test_seam_coverage_stats_are_per_frame(name):
     """The per-frame composite statistics: integer counts equal, convolved
     values within rtol 1e-5 (an engine that normalised coverage per TILE
@@ -291,6 +293,7 @@ def test_seam_coverage_stats_are_per_frame(name):
         assert abs(a - b) <= 1e-5 * max(1.0, abs(a)), (k, a, b)
 
 
+@pytest.mark.slow
 def test_seam_progress_lines_parity():
     """on_progress: same line sequence (labels), non-convolved lines
     text-identical; front calls add no sink line (§2.4)."""
@@ -303,6 +306,7 @@ def test_seam_progress_lines_parity():
             assert a == b
 
 
+@pytest.mark.slow
 def test_tile_corner_light_local_error_in_all_four_quadrants():
     """The light sits ON the tile corner (294, 294): each of the four
     quadrant windows around it (each in a different tile) carries real
@@ -354,6 +358,7 @@ def _check_ring(engine, box, n, corpus_ref, tier):
 # 2048 scale: corpus_ref 892 at n = 320 -> pix_scale 0.35874; front K 91
 # (251: round 90, |1 -> the even-zoom paste) / 87 (243), N 324, T 234 / 238.
 @pytest.mark.parametrize("box", [251, 243])
+@pytest.mark.slow
 def test_largest_front_box_halo_at_2048_scale(box):
     _check_ring("tiled", box, 320, 892, "B")
 
@@ -394,6 +399,7 @@ def _spy_plan(monkeypatch):
     return plans
 
 
+@pytest.mark.slow
 def test_sparse_rows_order_and_rank_tiled(monkeypatch):
     scene = sparse_rows_scene()
     plans = _spy_plan(monkeypatch)
@@ -411,6 +417,7 @@ def test_sparse_rows_order_and_rank_tiled(monkeypatch):
     assert res["ok"], tolerance.summary(res)
 
 
+@pytest.mark.slow
 def test_planted_row_swap_is_detected(monkeypatch):
     """Sensitivity: an engine that fed row 9's kernel to row 5 (and back)
     must FAIL the ceilings, so a rank error cannot hide as round-off."""
@@ -465,6 +472,7 @@ def _forbid_reference(monkeypatch):
                         boom("reference_executor"))
 
 
+@pytest.mark.slow
 def test_exact_call_counts_and_no_partial_fallback_tiled(monkeypatch):
     scene = sparse_rows_scene()
     ref = _render("reference", scene, **LDR_KW)
@@ -523,6 +531,7 @@ def _simulate_gpu(monkeypatch, *, fail_at=None):
     return rec
 
 
+@pytest.mark.slow
 def test_gpu_executor_routes_every_front_call_simulated(monkeypatch):
     scene = sparse_rows_scene()
     ref = _render("reference", scene, **LDR_KW)
@@ -629,6 +638,7 @@ def test_memory_estimate_monotone_and_front_free_unchanged():
 
 
 @pytest.mark.parametrize("engine", ["reference", "tiled"])
+@pytest.mark.slow
 def test_front_box_metadata_mismatch_raises_or_is_ignored(engine):
     scene = sparse_rows_scene()
     good = _render(engine, scene, **LDR_KW)
@@ -942,6 +952,7 @@ def _check_intermediates(ri, gi, cap):
     return out
 
 
+@pytest.mark.slow
 def test_per_frame_accumulators_across_seams_tiled(monkeypatch):
     """A_F, the transmission, C_F and the V2c col_i/cov_i are PER-FRAME
     sums: compared per pixel across the tile seams through the silhouette
@@ -1021,6 +1032,7 @@ def _field_edge_check(engine, tier, cap, monkeypatch):
         assert float(e.max()) <= cap, (ys, xs, float(e.max()))
 
 
+@pytest.mark.slow
 def test_field_edge_tile_corner_front_lights_tiled(monkeypatch):
     _field_edge_check("tiled", "B", 1e-5, monkeypatch)
 
@@ -1073,6 +1085,7 @@ _DEGENERATE = {
 
 
 @pytest.mark.parametrize("name", sorted(_DEGENERATE))
+@pytest.mark.slow
 def test_degenerate_front_slabs_tiled(name, monkeypatch):
     scene = _DEGENERATE[name]()
     plans = _spy_plan(monkeypatch)
@@ -1119,6 +1132,7 @@ def _simulate_gpu_real_front(monkeypatch, *, fail_kind=None):
     return gmod, rec
 
 
+@pytest.mark.slow
 def test_gpu_skip_holes_is_scoped_to_front_calls_simulated(monkeypatch):
     """The C7b ContextVar is True inside every front gather and False for
     the back and V2b gathers (a leak into the back pass would drop its
@@ -1175,6 +1189,7 @@ def test_gpu_skip_holes_resets_after_cancel(monkeypatch):
 
 # --- the reference V2c spectra cap does not move the engine comparison -----
 
+@pytest.mark.slow
 def test_reference_v2c_cap_crossing_keeps_tiled_inside_ceilings(monkeypatch):
     """C7b: above ``_V2C_SPECTRA_CACHE_BYTES`` the reference rebuilds the
     V2c spectra per call. Forced below the cap the reference must agree
@@ -1238,6 +1253,7 @@ def test_memory_guard_env_budget_is_engine_agnostic(monkeypatch):
     _assert_live(_render("tiled", scene, **LDR_KW))
 
 
+@pytest.mark.slow
 def test_planted_per_tile_coverage_is_caught(monkeypatch):
     """Sensitivity of the per-frame accumulator check: a coverage call
     whose output is rescaled by 1e-3 inside ONE front tile (a per-tile
@@ -1272,6 +1288,7 @@ def _ring_bank_scene(box, k):
 
 
 @pytest.mark.parametrize("box,k", [(251, 91), (243, 87)])
+@pytest.mark.slow
 def test_ring_bank_hashes_equal_reference_at_2048_k_tiled(box, k):
     """G-C4 with the HALO kernel (mass on a ring reaching the box edge,
     where an even-zoom paste or a crop would bite first): every front label
@@ -1404,6 +1421,7 @@ def _count_relief(monkeypatch, *, raise_it=False):
 
 
 @pytest.mark.parametrize("engine", ["reference", "tiled", "gpu"])
+@pytest.mark.slow
 def test_pressure_relief_runs_on_the_front_path_only(engine, monkeypatch):
     """RULINGS 2026-12-01 (DC-17 item 2): the relief call is 'front path
     only'. Switch OFF and switch ON on a FRONT-FREE v2 scene call it zero
@@ -1425,6 +1443,7 @@ def test_pressure_relief_runs_on_the_front_path_only(engine, monkeypatch):
 
 
 @pytest.mark.parametrize("engine", ["reference", "tiled"])
+@pytest.mark.slow
 def test_pressure_relief_failure_never_changes_the_render(engine,
                                                           monkeypatch):
     scene = sparse_rows_scene()
@@ -1500,6 +1519,7 @@ def test_gpu_skip_holes_contextvar_isolated_across_threads(monkeypatch):
 
 # --- concurrent front renders --------------------------------------------------
 
+@pytest.mark.slow
 def test_concurrent_front_renders_match_serial():
     """Module state (the lazy plan, the V2c spectra cache, the relief
     lookup, the tiled pools) shared across concurrent renders must not
@@ -1573,6 +1593,7 @@ def _small_check(engine, tier, name, monkeypatch):
 
 
 @pytest.mark.parametrize("name", sorted(_SMALL))
+@pytest.mark.slow
 def test_frame_smaller_than_front_kernel_tiled(name, monkeypatch):
     _small_check("tiled", "B", name, monkeypatch)
 
@@ -1603,6 +1624,7 @@ def _ps_check(engine, tier, name):
 
 
 @pytest.mark.parametrize("name", sorted(_PS))
+@pytest.mark.slow
 def test_front_zoom_boundary_tiled(name):
     _ps_check("tiled", "B", name)
 
@@ -1618,6 +1640,7 @@ def test_front_zoom_boundary_gpu(name):
 
 @pytest.mark.parametrize("val", [np.inf, 0.0, -1.0, 1e-6])
 @pytest.mark.parametrize("engine", ["tiled", "gpu"])
+@pytest.mark.slow
 def test_extreme_depth_values_engine_parity(engine, val, monkeypatch):
     """z = 0 / negative / 1e-6 m (beyond every front node: Q3 clamp) and
     +inf (behind) next to a real front patch: the engine matches the
@@ -1658,6 +1681,7 @@ _SEAM_R3 = {
 
 
 @pytest.mark.parametrize("name", sorted(_SEAM_R3))
+@pytest.mark.slow
 def test_seam_tall_and_one_px_tile_tiled(name, monkeypatch):
     scene = _SEAM_R3[name]()
     H, W = scene[2].shape

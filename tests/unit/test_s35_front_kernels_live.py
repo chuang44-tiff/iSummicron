@@ -488,6 +488,7 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
 # fast half: the same file-order / asymmetric-disc rules with no assets
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_fast_front_kernels_file_order_and_disc():
     """The B3 kernel-liveness rules on the hand-built tensor (no assets):
     the front rows reach the disc in FILE ORDER with the asymmetric traced

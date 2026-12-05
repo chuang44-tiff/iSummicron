@@ -423,6 +423,7 @@ def _compare_back_hashes(tiled, ref):
     return n
 
 
+@pytest.mark.slow
 def test_front_bank_matches_reference_per_label():
     """G-C4: for every recorded front call and every kernel the tiled engine
     transforms, the hash equals the reference's for the same
@@ -432,6 +433,7 @@ def test_front_bank_matches_reference_per_label():
     assert _compare_front_hashes(tiled, ref) > 20
 
 
+@pytest.mark.slow
 def test_back_and_v2b_labels_match_reference():
     """G-C4 for the back gather and the two V2b gathers (back labels): every
     (d, ri, a, stamp) the tiled engine transforms equals the reference's."""
@@ -440,12 +442,14 @@ def test_back_and_v2b_labels_match_reference():
     assert _compare_back_hashes(tiled, ref) > 10
 
 
+@pytest.mark.slow
 def test_all_12_radial_bins_present():
     tiled, _ref = _sweep_captures()
     ris = {lab[1] for (_j, _k, recs) in tiled["front"] for (lab, _, _) in recs}
     assert ris == set(range(fes.R)), ris
 
 
+@pytest.mark.slow
 def test_wedges_within_eight_dense_block_reaches_eight():
     tiled, _ref = _sweep_captures()
     per = {}
@@ -464,6 +468,7 @@ def test_wedges_within_eight_dense_block_reaches_eight():
     assert max(len(v) for v in dper.values()) == fx.N_ANG, dper
 
 
+@pytest.mark.slow
 def test_row0_is_the_delta_unit():
     """Row 0 of the shared plan is ``_make_delta(Hf)`` (D-B10): every unit of
     its calls is the is_delta unit at the scaled front K."""
@@ -477,6 +482,7 @@ def test_row0_is_the_delta_unit():
             assert sha == want, f"row-0 kernel is not the delta at K: {lab}"
 
 
+@pytest.mark.slow
 def test_rows_are_front_kernels_file_order(tmp_path):
     """Rows 1..F are ``kernels_front[:, j-1]`` in file order (never a
     mirrored, flipped or reused back kernel): the source row the tiled engine
@@ -605,6 +611,7 @@ def _gpu_dense_capture():
 
 
 @pytest.mark.gpu
+@pytest.mark.slow
 def test_gpu_front_bank_matches_reference_per_label():
     """G-C4 gpu: for every recorded front call and every kernel the gpu
     engine transforms, the hash equals the reference's for the same
@@ -615,6 +622,7 @@ def test_gpu_front_bank_matches_reference_per_label():
 
 
 @pytest.mark.gpu
+@pytest.mark.slow
 def test_gpu_back_and_v2b_labels_match_reference():
     """G-C4 for the gpu back gather and the two gpu V2b gathers (back
     labels): every (d, ri, a, stamp) equals the reference's."""
@@ -624,6 +632,7 @@ def test_gpu_back_and_v2b_labels_match_reference():
 
 
 @pytest.mark.gpu
+@pytest.mark.slow
 def test_gpu_all_12_radial_bins_present():
     gpu, _ref = _gpu_sweep_captures()
     ris = {lab[1] for (_j, _k, recs) in gpu["front"] for (lab, _, _) in recs}
@@ -631,6 +640,7 @@ def test_gpu_all_12_radial_bins_present():
 
 
 @pytest.mark.gpu
+@pytest.mark.slow
 def test_gpu_wedges_within_eight_dense_block_reaches_eight():
     gpu, _ref = _gpu_sweep_captures()
     per = {}
@@ -650,6 +660,7 @@ def test_gpu_wedges_within_eight_dense_block_reaches_eight():
 
 
 @pytest.mark.gpu
+@pytest.mark.slow
 def test_gpu_row0_is_the_delta_unit():
     """Row 0 of the shared plan is ``_make_delta(Hf)`` (D-B10): every unit
     of its gpu calls is the is_delta unit at the scaled front K."""
@@ -664,6 +675,7 @@ def test_gpu_row0_is_the_delta_unit():
 
 
 @pytest.mark.gpu
+@pytest.mark.slow
 def test_gpu_rows_are_front_kernels_file_order(tmp_path):
     """Rows 1..F are ``kernels_front[:, j-1]`` in file order (never a
     mirrored, flipped or reused back kernel), verified for the gpu engine

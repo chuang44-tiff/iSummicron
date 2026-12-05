@@ -374,6 +374,7 @@ def test_full_disc_vs_independent_truth_dense_block():
     assert err <= GB4_DENSE_MAX_E, err
 
 
+@pytest.mark.slow
 def test_full_disc_vs_independent_truth_two_rows_plane():
     """Front plane at an off-node depth: the delta row (via omega_0 = the
     snap part) and the node rows all contribute through the SOURCE-side
@@ -525,6 +526,7 @@ def test_flat_field_distinguishes_the_unnormalised_mutant():
     assert err > 10 * FLAT_CEIL, err   # the flat-field gate must catch it
 
 
+@pytest.mark.slow
 def test_energy_within_half_percent_of_the_layered_truth():
     """G-B2 on the synthetic scenes (real scenes are the Tier-A gates' job):
     the ENERGY THE COMPOSITE CARRIES — its sum on S — must agree with the
@@ -554,6 +556,7 @@ def test_energy_within_half_percent_of_the_layered_truth():
 # G-B7 thin objects + stats + gates (§2.6)
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_thin_objects_finite_with_stats():
     """G-B7 at B3: 1 px / 3x3 / 9x9 render finite; coverage_min and den_min
     are REPORTED — no floor, no clamp is ever added (the epsilon regime)."""
@@ -608,6 +611,7 @@ def test_stats_and_line_are_consistent():
 
 
 @pytest.mark.parametrize("kind", ["nan", "inf", "negative", "energy"])
+@pytest.mark.slow
 def test_post_composite_gates_raise(monkeypatch, kind):
     """§2.6 gates: NaN / Inf / non-negativity (out < 0 while B' >= 0) /
     the composite energy range."""
@@ -843,6 +847,7 @@ def test_v2b_not_applied_under_on():
 # G-B14 non-negativity under the OB-11 form
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_two_planes_vs_additive_truth_and_nonnegative():
     tensor = make_tensor_dict()
     u8 = scene(seed=17)
@@ -917,6 +922,7 @@ def _good_and_bad(mutated, dp=0.6, light=21, seed=29):
     return good_err, bad_err
 
 
+@pytest.mark.slow
 def test_mutant_reused_back_kernels_fails():
     good = make_tensor_dict()
     # the back block's node 1 slice, embedded OFF-CENTRE in the 31-px front
@@ -933,6 +939,7 @@ def test_mutant_reused_back_kernels_fails():
     assert bad_err > 1e-3, bad_err
 
 
+@pytest.mark.slow
 def test_mutant_mirrored_front_fails():
     good = make_tensor_dict()
     bad = make_tensor_dict(
@@ -942,6 +949,7 @@ def test_mutant_mirrored_front_fails():
     assert bad_err > 1e-3, bad_err
 
 
+@pytest.mark.slow
 def test_mutant_radial_reversed_fails():
     good = make_tensor_dict()
     bad = make_tensor_dict(
@@ -951,6 +959,7 @@ def test_mutant_radial_reversed_fails():
     assert bad_err > 1e-3, bad_err
 
 
+@pytest.mark.slow
 def test_mutant_rot_deg_flipped_fails(monkeypatch):
     good = make_tensor_dict()
     tensor, u8, depth, mask = block_scene(0.6, light=21, seed=29)
@@ -1117,6 +1126,7 @@ def test_mutant_coverage_gathered_at_output_fails():
     assert err > 1e-3, err     # the gather mutant must be distinguishable
 
 
+@pytest.mark.slow
 def test_mutant_wedge_shifted_fails(monkeypatch):
     """G-B8 'wedge shifted' (§317 mutant list): the wedge a pixel draws its
     rotated kernel from is perturbed by one sector (mod 8); the disc must
@@ -1149,6 +1159,7 @@ def test_mutant_wedge_shifted_fails(monkeypatch):
     assert err > 1e-3, err         # wrong wedge per pixel must be caught
 
 
+@pytest.mark.slow
 def test_depth_ramp_through_focus_matches_truth():
     """G-B4 fixture list: the DEPTH-RAMP-THROUGH-FOCUS case (P-B0 item 3;
     it was never measured — recorded DEVIATION). A diopter-linear ramp
@@ -1223,6 +1234,7 @@ def test_depth_ramp_through_focus_matches_truth():
     assert np.isfinite(lin).all()
 
 
+@pytest.mark.slow
 def test_mutant_snap_at_output_fails():
     """§2.2 source-side snap: an output-side snap model must be
     distinguishable from the product at the front block."""

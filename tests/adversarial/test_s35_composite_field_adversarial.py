@@ -402,6 +402,7 @@ def _chebyshev_masks(lights, r):
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
 @pytest.mark.parametrize("subject", ["black", "texture"])
+@pytest.mark.slow
 def test_corner_front_lights_spill_equals_output_side_field_expectation(
         tensors, subject, occlusion):
     """12 front lights at radial_frac >= 0.9 on 12 azimuths, over a sharp
@@ -431,6 +432,7 @@ def test_corner_front_lights_spill_equals_output_side_field_expectation(
     assert lum[far].sum() >= 0.03 * lum.sum(), (lum[far].sum(), lum.sum())
 
 
+@pytest.mark.slow
 def test_corner_spill_over_back_band_under_on_equals_field_expectation(tensors):
     """Under --occlusion-compositing on, with a REAL back-of-focus band (the
     right half of the frame at 5 m) behind two of the corner groups, so the
@@ -475,6 +477,7 @@ def test_corner_spill_over_back_band_under_on_equals_field_expectation(tensors):
     assert err <= TOL, f"ON spill over a back band vs field expectation: {err:.3e}"
 
 
+@pytest.mark.slow
 def test_corner_spill_expectation_rejects_field_flattening_mutants(tensors):
     """The comparison above MISSES (> 50x the tolerance) on every planted
     field defect: the check can fail."""
@@ -512,6 +515,7 @@ def test_corner_spill_expectation_rejects_field_flattening_mutants(tensors):
     assert not bad, f"mutant expectation matched the composite: {bad} (all {errs})"
 
 
+@pytest.mark.slow
 def test_corner_spill_check_fails_on_a_live_mirrored_front_kernel(tensors, monkeypatch):
     """Live mutant: the renderer's own ``_apply_kernel`` receives every
     front-box kernel mirrored (the pupil-inversion shortcut the rules ban).
@@ -570,6 +574,7 @@ def _unit_kernels(path, occlusion, subject):
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
 @pytest.mark.parametrize("subject", ["grey", "texture"])
+@pytest.mark.slow
 def test_isolated_corner_light_renders_its_traced_per_unit_kernel(
         tensors, occlusion, subject):
     """(out - lin) / (L - lin) around each isolated corner light (rf 0.93)
@@ -607,6 +612,7 @@ def _centroid_cos(kmeas, m, p, origin):
 
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
+@pytest.mark.slow
 def test_corner_front_tail_orientation_survives_compositing(tensors, occlusion):
     """Front comets stored INWARD render inward at all four corners after
     the composite (over a textured sharp subject); stored OUTWARD render
@@ -674,6 +680,7 @@ SEAM_TOL = 1e-5   # measured 6.7e-7 (float32 FFT); comets 0.50, iso_r 0.051
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
 @pytest.mark.parametrize("node", [1, NODE])
+@pytest.mark.slow
 def test_isotropic_front_edge_has_no_wedge_or_bin_seam(tensors, occlusion, node):
     """Rotation-invariant, bin-independent front kernels: the front-over
     composite (C_F, A_F, V2b, V2c inpaint) of a straight vertical silhouette
@@ -719,6 +726,7 @@ def _seam_scene_ps05(path, occlusion, node):
     "(test_even_box_seam_is_the_reproduced_paste_quirk). The lens-35 front "
     "box 251 is even at the kitchen 2048 scale (-> 90)."))
 @pytest.mark.parametrize("node", [1, NODE])
+@pytest.mark.slow
 def test_isotropic_front_edge_has_no_wedge_seam_at_even_zoomed_box(tensors, node):
     lin, lin_in, _m, _r = _seam_scene_ps05(tensors["iso"], "off", node)
     step = float(np.max(np.abs(lin_in[0, 0] - lin_in[0, -1])))
@@ -749,6 +757,7 @@ def test_even_box_seam_is_the_reproduced_paste_quirk(tensors):
     assert abs(v_ren / v_exp - 1.0) <= 1e-3, (v_ren, v_exp)
 
 
+@pytest.mark.slow
 def test_seam_metric_detects_wedge_dependent_kernels(tensors):
     """Discriminator: the comet kernels (one orientation per wedge) make the
     same columns vary by far more than the isotropic ceiling; bin-dependent
@@ -760,6 +769,7 @@ def test_seam_metric_detects_wedge_dependent_kernels(tensors):
 
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
+@pytest.mark.slow
 def test_bin_dependent_front_edge_has_no_step_at_wedge_seams(tensors, occlusion):
     """Bin-dependent isotropic widths: down the silhouette the composite
     varies with radial_frac only, so the row-to-row change across a wedge
@@ -803,6 +813,7 @@ def _mixed_scene(raw):
 
 
 @pytest.mark.filterwarnings("ignore:layered_gather. exceeded _MAX_ACTIVE_SLABS")
+@pytest.mark.slow
 def test_composite_feeds_every_front_and_back_node_bin_and_wedge(tensors, monkeypatch):
     """Spy on the live ``_apply_kernel`` / ``ndimage_rotate`` during one
     mixed render (OFF): every traced front node x every radial bin reaches

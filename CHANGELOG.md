@@ -2,6 +2,12 @@
 
 All notable changes to **iSummicron** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.5.3.1] — 2026-12-05
+
+### Fixed
+
+- The public CI was cancelled by its time limit: the 0.5.3 test suite is larger and GitHub's macOS CI machines are about twice as slow as the development machine. The slowest front-of-focus tests moved to the slow set, which the CI does not run, and the CI time limit rose from 45 to 60 minutes, so the CI finishes. Tests and CI configuration only: no change to rendering, same outputs, tensors and checksums as 0.5.3.
+
 ## [0.5.3] — 2026-12-05
 
 Front-of-focus blur. Things nearer than your subject now get their own ray-traced blur shapes, and their blur is laid over the subject behind them. This is on by default.
@@ -214,6 +220,7 @@ JPG output is bit-exact at md5 level across 0.1.0 ↔ 0.2.0 on the canonical ben
 - Bring-your-own-tensor format documented in README.
 - Memory guard rejects pathological renders with actionable `--downres N` suggestion.
 
+[0.5.3.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.3...v0.5.3.1
 [0.5.3]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.2.1...v0.5.3
 [0.5.2.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.2...v0.5.2.1
 [0.5.2]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.1...v0.5.2

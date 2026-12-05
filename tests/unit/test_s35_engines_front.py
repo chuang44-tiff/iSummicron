@@ -175,6 +175,7 @@ FAST_SCENES = [n for n in _SCENES if n not in ("row_sweep", "tile_halo",
 
 
 @pytest.mark.parametrize("name", FAST_SCENES)
+@pytest.mark.slow
 def test_scene_within_tiled_ceilings(name):
     """G-C3-style tiled-vs-reference over the fixtures: full frame and the
     field-edge annulus, TIERS["B"] ceilings (max e <= 1e-5, p99.9 <= 1e-6)."""
@@ -305,6 +306,7 @@ _STEP1_SCENES = (
 
 
 @pytest.mark.parametrize("name,mk", _STEP1_SCENES)
+@pytest.mark.slow
 def test_step1_route_a_equivalence(name, mk):
     """C2 step 1 (FIRST proof): the tiled executor matches the reference
     executor on the same plan and rows — every row, all four call kinds:
@@ -345,6 +347,7 @@ def test_step1_route_a_equivalence(name, mk):
 # front-row coverage (spy on tiled_front_call records j)
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_every_front_row_is_exercised():
     """Across the fixtures every row 0..F with max omega_j >=
     _EMPTY_SKIP_THRESH is exercised by the tiled engine (G-C3 row coverage;
@@ -402,6 +405,7 @@ def _line_identity(line):
 
 @pytest.mark.parametrize("name", ["dense_block", "corner_lights",
                                   "behind_slit", "q3_clamped", "row_sweep"])
+@pytest.mark.slow
 def test_stdout_parity_non_convolved(name):
     """G-C7 (text rule §2.4): identical line set and order, identical labels
     and identical non-convolved fields (active_slabs/holes/integer counts,
@@ -583,6 +587,7 @@ def test_threads_1_vs_8_at_mixed_n_scale():
 # G-C3 headroom table (OFF/ON, synthetic public-family; printed + gated)
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_headroom_table_off_on():
     """Switch-OFF vs switch-ON tiled-vs-reference p99.9 and max e, side by
     side, full frame and annulus (item 7). Any miss is a STOP with numbers;

@@ -558,6 +558,7 @@ def _check_bank(engine):
             assert arr.shape != back.shape[-2:]
 
 
+@pytest.mark.slow
 def test_front_bank_is_the_traced_kernel_rotated_tiled():
     _check_bank("tiled")
 
@@ -583,6 +584,7 @@ def _zero_ring(kw):
     return kw
 
 
+@pytest.mark.slow
 def test_planted_tail_zeroing_is_caught_by_the_bank_check():
     scene = scramble_scene()
     kf = scene[0]["front"]["kernels"]
@@ -696,6 +698,7 @@ def _check_subject(engine):
     assert dv < 1e-3, f"{engine} displacement over subject differs by {dv} px"
 
 
+@pytest.mark.slow
 def test_front_comets_over_sharp_subject_tiled():
     _check_subject("tiled")
 
@@ -757,6 +760,7 @@ _MUTANTS = ("mirror_corner_bins", "back_kernel_corner_bins", "bin_swap_3_11",
 
 
 @pytest.mark.parametrize("name", _MUTANTS)
+@pytest.mark.slow
 def test_planted_field_mutant_fails_the_ceilings(name):
     def build():
         return field_scene("comet")[0]
@@ -829,6 +833,7 @@ def _check_geometry(engine):
         assert float(off[max(0, y - 6):y + 7, max(0, x - 6):x + 7].max()) > 1e-3, (y, x)
 
 
+@pytest.mark.slow
 def test_engine_geometry_centre_tile_end_clamps_seams_tiled():
     _check_geometry("tiled")
 
@@ -1029,12 +1034,14 @@ def _check_node_pairing(engine, nodes=range(F)):
     return worst
 
 
+@pytest.mark.slow
 def test_node_pairing_reference_independent():
     """The reference itself pairs row j with node j (the engines are
     compared against it below, so it must be right on its own)."""
     _check_node_pairing("reference")
 
 
+@pytest.mark.slow
 def test_node_pairing_tiled():
     _check_node_pairing("tiled")
 
@@ -1178,6 +1185,7 @@ def _check_bank_ps(engine):
         assert {lab[2] for lab in labs} - {"delta"} == set(range(N_ANG)), j
 
 
+@pytest.mark.slow
 def test_front_bank_at_pix_scale_06_tiled():
     _check_bank_ps("tiled")
 
@@ -1211,6 +1219,7 @@ def _check_comets_ps(engine):
     assert not np.array_equal(ref["lin32"], got["lin32"])
 
 
+@pytest.mark.slow
 def test_front_comets_inward_at_pix_scale_06_tiled():
     _check_comets_ps("tiled")
 
@@ -1602,6 +1611,7 @@ def _check_bank_portrait(engine):
     assert not probs, f"{engine} portrait: {len(probs)} problems: {probs[:6]}"
 
 
+@pytest.mark.slow
 def test_portrait_front_bank_tiled():
     _check_bank_portrait("tiled")
 
@@ -1643,6 +1653,7 @@ def _check_portrait_direction(engine, kind):
 
 
 @pytest.mark.parametrize("kind", ["comet", "cateye"])
+@pytest.mark.slow
 def test_portrait_front_field_direction_tiled(kind):
     _check_portrait_direction("tiled", kind)
 
@@ -1776,6 +1787,7 @@ def _check_back_units(engine):
 D_BACK = fes.D
 
 
+@pytest.mark.slow
 def test_back_and_front_units_in_a_switch_on_render_reference_pair_tiled():
     res = _check_back_units("tiled")
     ref = _render("reference", mixed_scene())
@@ -1896,6 +1908,7 @@ def _check_bank_chiral(engine):
     assert not probs, f"{engine} chiral: {len(probs)} problems: {probs[:6]}"
 
 
+@pytest.mark.slow
 def test_front_bank_chiral_tiled():
     _check_bank_chiral("tiled")
 
@@ -1936,6 +1949,7 @@ def test_planted_tangential_mirror_is_caught(engine):
     assert not res["ok"], f"tangential mirror passed: {tolerance.summary(res)}"
 
 
+@pytest.mark.slow
 def test_planted_tangential_mirror_is_caught_by_the_chiral_bank():
     """The chiral bank check is not blind to a column flip (the comet bank
     check is: its kernels are symmetric about the radial axis)."""

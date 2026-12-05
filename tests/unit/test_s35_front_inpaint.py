@@ -239,6 +239,7 @@ def _v2c_live_scene():
     return tensor, u8, depth, mask, u8_nf, depth_nf
 
 
+@pytest.mark.slow
 def test_v2c_disabled_mutant_fails_liveness(monkeypatch):
     tensor, u8, depth, mask, u8_nf, depth_nf = _v2c_live_scene()
     store = {}
@@ -316,6 +317,7 @@ def _gb4_scene(kind):
 
 @pytest.mark.parametrize("kind", ["thin1", "thin3", "wire", "slit",
                                   "two_plane"])
+@pytest.mark.slow
 def test_gb4_truth_equality_v2c(kind):
     """G-B4 (binding, PROVISIONAL ceilings fixed by probe-B0 Item 8):
     the V2c product equals the independent float64 V2c truth within

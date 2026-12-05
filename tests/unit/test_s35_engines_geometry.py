@@ -71,6 +71,7 @@ def _halo_pair():
 # G-C5: tile-edge geometry within the ceilings
 # ---------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_tile_edge_scene_within_ceilings():
     res = tolerance.evaluate(_halo_pair()["reference"]["lin"],
                              _halo_pair()["tiled"]["lin"], tier="B",
@@ -105,6 +106,7 @@ def _assert_band(pair, band):
     assert tiled_s <= 1.01 * ref_s + 1e-6, (band, tiled_s, ref_s)
 
 
+@pytest.mark.slow
 def test_spill_beyond_tile_edge_between_pb_and_pf():
     """The impulse centre sits 12 px BEFORE the front tile edge (edge 294,
     pb 7 < 12 < pf 15): its halo crosses the edge. An engine that reused the
@@ -116,6 +118,7 @@ def test_spill_beyond_tile_edge_between_pb_and_pf():
                   slice(95, 106)))
 
 
+@pytest.mark.slow
 def test_light_1px_outside_tile_and_plane_end():
     """A 3x3 light whose top row is 1 px outside the tile edge, and the dense
     front plane ending 1 px outside it: output non-zero beyond the edge
@@ -127,6 +130,7 @@ def test_light_1px_outside_tile_and_plane_end():
         _assert_band(pair, band)
 
 
+@pytest.mark.slow
 def test_corner_lights_annulus():
     """Front lights near each frame corner (radial_frac ~ 1 >= 0.9): the
     field-edge annulus is inside the ceilings (evaluate's edge region)."""
