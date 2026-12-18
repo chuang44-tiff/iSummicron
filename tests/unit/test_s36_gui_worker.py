@@ -7,7 +7,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-import psutil
 import pytest
 
 from summicron.gui.worker import RenderPool
@@ -39,10 +38,12 @@ def _no_leftovers(tmp_path: Path, keep: set[str] = frozenset()) -> None:
 
 
 def _children(pid: int) -> list[int]:
+    psutil = pytest.importorskip("psutil")  # dev-only; the public CI install does not carry it
     return [c.pid for c in psutil.Process(os.getpid()).children(recursive=True) if c.pid == pid]
 
 
 def _gone(pid: int, timeout: float = 30) -> bool:
+    psutil = pytest.importorskip("psutil")
     t0 = time.monotonic()
     while time.monotonic() - t0 < timeout:
         try:
@@ -157,6 +158,7 @@ def test_recycle_after_n_jobs_changes_pid(tmp_path):
 
 
 def test_close_idempotent_no_zombie_no_temp(tmp_path):
+    psutil = pytest.importorskip("psutil")
     pool = _pool(recycle_every=1)
     pool.run(_req(tmp_path), lambda s: None)  # recycles: old child is reaped off-thread
     pids = [pool.pid]
