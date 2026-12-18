@@ -120,11 +120,16 @@ def check_lens_gates(lens, path):
         raise SystemExit(f"refusing lens {path}: optimiser gates not all true: {bad}")
 
 
-def shipped_axes():
+def shipped_axes(back_d=None):
     """Schema axes (``ray_kernel`` constants): edges, bin centres, object distances (m)."""
     rk = import_ray_kernel()
     edges = rk.RADIAL_EDGES.astype(np.float64)
     dist = rk.OBJECT_DISTANCES_M.astype(np.float64)
+    if back_d is not None:
+        dist = gates_mod.back_axes_from_diopters(back_d, float(dist[0]), float(dist[-1]))
+        if len(dist) != len(rk.OBJECT_DISTANCES_M):
+            raise SystemExit(f"FAIL: --back-diopters must give {len(rk.OBJECT_DISTANCES_M) - 1} nodes "
+                             f"(schema D = {len(rk.OBJECT_DISTANCES_M)}); got {len(dist) - 1}")
     return edges, 0.5 * (edges[:-1] + edges[1:]), dist
 
 
@@ -486,6 +491,22 @@ def front_gz_problems(od_map, focus_m, front_d, R, F):
 GB_LENS_EFL = (35.0, 50.0)          # the shipped lenses the v1 pins exist for
 
 
+def read_artifact_pins(name):
+    """AST-read the module-level dict ``name`` from ``summicron/render/_artifacts.py`` (the
+    optiland env never imports ``summicron.render``); STOP if absent."""
+    import ast
+    src = (ROOT / "summicron" / "render" / "_artifacts.py").read_text()
+    pins = None
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+            tgts = n.targets if isinstance(n, ast.Assign) else [n.target]
+            if name in [t.id for t in tgts if isinstance(t, ast.Name)]:
+                pins = ast.literal_eval(n.value)
+    if not pins:
+        raise SystemExit(f"FAIL: G-B STOP: could not read {name} from summicron/render/_artifacts.py")
+    return pins
+
+
 def gb_expected_sha(efl_mm):
     """G-B (locked-spec-s35.md §2): the v1 pin that the assembled back ``kernels``
     must match (a miss is a STOP).
@@ -494,24 +515,26 @@ def gb_expected_sha(efl_mm):
     parsing (the optiland env never imports ``summicron.render``); the lens is
     the nearest shipped EFL within 0.5 mm, otherwise STOP.
     """
-    import ast
-    src = (ROOT / "summicron" / "render" / "_artifacts.py").read_text()
-    pins = None
-    for n in ast.walk(ast.parse(src)):
-        if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
-            tgts = n.targets if isinstance(n, ast.Assign) else [n.target]
-            names_ = [t.id for t in tgts if isinstance(t, ast.Name)]
-            if "KERNELS_SHA256" in names_:
-                pins = ast.literal_eval(n.value)
-    if not pins:
-        raise SystemExit("FAIL: G-B STOP: could not read KERNELS_SHA256 from "
-                         "summicron/render/_artifacts.py")
+    pins = read_artifact_pins("KERNELS_SHA256")
     key = min(GB_LENS_EFL, key=lambda e: abs(e - float(efl_mm)))
     if abs(key - float(efl_mm)) > 0.5:
         raise SystemExit(f"FAIL: G-B STOP: no v1 kernels_sha256 pin for EFL {efl_mm} mm "
                          f"(pins exist only for {GB_LENS_EFL})")
     lens_key = str(int(key))
     return str(pins[lens_key]), lens_key
+
+
+def shipped_back_diopters(lens_key):
+    """``back_diopters`` stored in the shipped file for ``lens_key`` (None if the file or key is
+    absent, as for every 0.5.3 file): the only way a custom back list can become a real G-B."""
+    table = read_artifact_pins("LENS_ARTIFACTS")     # the pinned lens -> file target
+    if str(lens_key) not in table:
+        return None
+    path = ROOT / "summicron" / "_artifacts" / table[str(lens_key)]
+    if not path.is_file():
+        return None
+    with np.load(path, allow_pickle=False) as z:
+        return [float(v) for v in z["back_diopters"]] if "back_diopters" in z.files else None
 
 
 def need_half_px(dout, dtan, pitch_mm):
@@ -602,6 +625,11 @@ def main():
     ap.add_argument("--front-diopters", default=None,
                     help="comma-separated front diopters (D), strictly increasing and positive; "
                          "required with --schema 2; the resolved list is stored and printed")
+    ap.add_argument("--back-diopters", default=None,
+                    help="s37: comma list of the 10 traced BACK nodes in diopters behind the 0.7 m focus, "
+                         "strictly increasing; the token 'cap' = the 20 m far end (1.3786 D). Default: "
+                         "the shipped geometric-in-metres list (reproduces the 0.5.3 back block). "
+                         "Every node is a real trace; G-B (v1 byte pin) is reported N/A for a custom list, and G-B-FAR / G-B-FRONT gate the far node and the front block instead. Requires --schema 2")
     ap.add_argument("--self-test-front", action="store_true",
                     help="schema 2 only: plant each mutation-self-test defect into a copy of the "
                          "built front block (§2 Builder; npz + ray cache, no new trace) and require "
@@ -641,6 +669,15 @@ def main():
                          f"m = {gates_mod.G_X_M_DEFAULT}; the G-X ceiling is never lowered "
                          "(a real front node failing it is a STOP for the user)")
 
+    back_d = None
+    if a.back_diopters is not None:            # is-not-None: '' / '  ' must refuse, not fall through
+        if a.schema != 2:
+            raise SystemExit("FAIL: --back-diopters requires --schema 2")
+        _rk0 = import_ray_kernel()
+        back_d = gates_mod.parse_back_diopters(
+            a.back_diopters, float(_rk0.OBJECT_DISTANCES_M[0]), float(_rk0.OBJECT_DISTANCES_M[-1]),
+            n=len(_rk0.OBJECT_DISTANCES_M) - 1)
+
     t_all = time.time()
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -652,7 +689,7 @@ def main():
     lens = lc.load_lens(a.lens)
     check_lens_gates(lens, a.lens)
     variant = lens.get("prescription_variant") or ("mod1" if lens.get("modified_from_patent") else "patent")
-    edges, rcent, dists = shipped_axes()
+    edges, rcent, dists = shipped_axes(back_d)
     R, D = len(rcent), len(dists)
     timings = {}
 
@@ -741,6 +778,7 @@ def main():
     # ---- trace
     t0 = time.time()
     stats = {}
+    back_ctx = gates_mod.back_cache_context(dists, seed, a.rays_grid, Path(str(a.lens)).stem)
     if not a.reuse_cache:
         jobs = [(a.lens, sd, r, float(rcent[r]), bfd, [float(x) for x in dists], a.rays_grid,
                  str(cache), a.fu, seed) for r in range(R)]
@@ -751,10 +789,19 @@ def main():
                     stats[(st["r"], st["d"])] = st
                 print(f"[{name}] r-bin {res[0]['r']:2d} done "
                       f"({sum(x['seconds'] for x in res):.0f} s node-time)", flush=True)
-        json.dump({f"{k[0]},{k[1]}": v for k, v in stats.items()}, open(cache / "stats.json", "w"))
+        json.dump({"context": back_ctx,
+                   "nodes": {f"{k[0]},{k[1]}": v for k, v in stats.items()}},
+                  open(cache / "stats.json", "w"))
     else:
         raw = json.load(open(cache / "stats.json"))
-        stats = {tuple(int(i) for i in k.split(",")): v for k, v in raw.items()}
+        if not isinstance(raw, dict) or "context" not in raw or "nodes" not in raw:
+            raise SystemExit(f"FAIL: --reuse-cache: {cache / 'stats.json'} has no context block "
+                             "(written by an older builder); its back object distances, seed, grid "
+                             "and lens cannot be verified. Re-trace into a fresh cache directory")
+        if not gates_mod.back_cache_context_ok(raw["context"], back_ctx):
+            raise SystemExit(f"FAIL: --reuse-cache: the cached back trace context {raw['context']} "
+                             f"does not match this build {back_ctx}; use a fresh cache directory")
+        stats = {tuple(int(i) for i in k.split(",")): v for k, v in raw["nodes"].items()}
     timings["trace_s"] = time.time() - t0
 
     # ---- front trace (schema 2; NEW loop, 0..F-1, E9 keys/names) ------------
@@ -970,10 +1017,13 @@ def main():
         rays_grid=np.array(a.rays_grid, dtype=np.int64), rng_seed=np.array(seed, dtype=np.int64),
         sensor_bfd_mm=np.array(bfd),
     )
+    if back_d is not None:
+        meta["object_distances_m"] = dists          # s37: the retraced back list
+        meta["back_diopters"] = np.asarray([1.0 / dists[0] - 1.0 / z for z in dists[1:]])
     tdict = rk.assemble_tensor(kernels, meta)
     tdict2 = None
     gb_sha = gb_lens = None
-    gb_ok = True
+    gb_sha_ok = True
     v2val_ok = True
     v2val_msg = "not run (schema 1)"
     if a.schema == 2:
@@ -981,7 +1031,7 @@ def main():
         # miss is a STOP for the user (recorded in gates; the exit code below is
         # non-zero) -- never a re-pin, never a relaxed comparison.
         gb_sha, gb_lens = gb_expected_sha(efl)
-        gb_ok = hashlib.sha256(tdict["kernels"].tobytes()).hexdigest() == gb_sha
+        gb_sha_ok = hashlib.sha256(tdict["kernels"].tobytes()).hexdigest() == gb_sha
         try:
             optiver = importlib.metadata.version("optiland")
         except importlib.metadata.PackageNotFoundError:
@@ -1182,7 +1232,15 @@ def main():
         gates["G-D"] = bool(gates["G-D"]) and bool(gd_f_ok) and gd_f_consistent
 
         # G-B (hard, E9/§2): the assembled back kernels equal the v1 pin; a miss is a STOP
-        gates["G-B"] = bool(gb_ok)
+        # s37: G-B is tri-state (N/A for a custom back list, never PASS); G-B-FAR / G-B-FRONT
+        # gate the far node and the front block explicitly. One pure helper assembles all three.
+        gates.update(gates_mod.assemble_gb_gates(
+            None if back_d is None else [float(v) for v in meta["back_diopters"]],
+            gb_sha_ok, shipped_back_diopters(gb_lens),
+            hashlib.sha256(np.ascontiguousarray(tdict["kernels"][:, -1], dtype=np.float32).tobytes()).hexdigest(),
+            hashlib.sha256(np.ascontiguousarray(tdict["kernels"][:, 0], dtype=np.float32).tobytes()).hexdigest(),
+            str(tdict2["kernels_front_sha256"]), gb_lens,
+            read_artifact_pins("KERNELS_FRONT_SHA256")))
 
         # the build-side validate_v2 run is a gate, not a note (§1 E10: "loader and
         # build"); a byte-equal front/back pair is rejected HERE, not only via gt-python
@@ -1300,6 +1358,8 @@ def main():
             "G-D": {"back": a.verify_nodes, "front": a.verify_nodes,
                     "front_consistency": n_front_nodes},
             "G-B": {"back": 1, "front": 1},
+            **({"G-B-FAR": {"back": 2, "front": 0}, "G-B-FRONT": {"back": 0, "front": 1}}
+               if back_d is not None else {}),
             "G-P": {"back": len(back_idx), "front": F},
             "G-Z": {"back": 0, "front": n_front_nodes},
             "G-X": {"back": D, "front": F},
@@ -1352,7 +1412,8 @@ def main():
     for d, s_m, dia, thin, rel, par, dmax, xp, marg, medge in gs_rows:
         print(f"    d{d:<2d} {s_m:6.2f} m {dia:8.1f}  {thin:8.1f} {dia / thin:6.3f} ({100 * rel:+5.1f}%) | "
               f"{par:8.1f} {dia / par:6.3f} | {xp:8.1f} {dia / xp:6.3f} | {marg:8.1f} {dia / marg:6.3f}   [2*rmax {dmax:.1f}; stop-edge marginal ray {medge:.1f}]")
-    print(f"  G-S {'PASS' if gates['G-S'] else 'FAIL'} vs real-ray meridional-scan disc (incl. stop-edge marginal ray) at d3/d5/d10 "
+    print(f"  G-S {'PASS' if gates['G-S'] else 'FAIL'} vs real-ray meridional-scan disc (incl. stop-edge marginal ray) at d3/d5/d10"
+          f"{' (0.3 D, 0.5 D and the cap for the R1 back list)' if back_d is not None else ''} "
           f"(|dev| <= {100 * gates_mod.G_S_TOL:.0f}%; d1, ref1, ref2, ref3 report-only)")
     print(f"G-E in-box min {100 * inbox_min:.3f}% (>=99.5%), outer-2px ring max {ring_max:.2e} (<1e-3), "
           f"max r99 {ge_reach:.1f} px (half box {n_box // 2}), max r99.9 {p999.max():.1f} px, "
@@ -1407,8 +1468,13 @@ def main():
               f"{'PASS' if (gd_f_ok and gd_f_consistent) else 'FAIL'}; node counts: "
               f"back={a.verify_nodes}, front={a.verify_nodes}")
         print(f"G-B back kernels sha256 {ksha} vs v1 pin (lens {gb_lens}) {gb_sha} -> "
-              f"{'PASS' if gates['G-B'] else 'FAIL (STOP: a miss is a STOP for the user, never a re-pin)'}; "
+              f"{gates_mod.gate_label(gates['G-B']) + (' (s37 custom --back-diopters; see G-B-FAR / G-B-FRONT)' if gates['G-B'] == 'N/A' else '') if gates['G-B'] is True or gates['G-B'] == 'N/A' else 'FAIL (STOP: a miss is a STOP for the user, never a re-pin)'}; "
               f"node counts: back=1 block, front=1 block")
+        if back_d is not None:
+            print(f"G-B-FAR far node kernels[:, -1] sha vs the 0.5.3 far sha (lens {gb_lens}) and d0 strict "
+                  f"delta sha -> {gates_mod.gate_label(gates['G-B-FAR'])}")
+            print(f"G-B-FRONT kernels_front_sha256 vs KERNELS_FRONT_SHA256[{gb_lens}] -> "
+                  f"{gates_mod.gate_label(gates['G-B-FRONT'])}")
         print(f"G-Z od read-back from the traced optic vs 1/(1/{focus_m}+deltaD) to 1e-9 m, "
               f"all {R * F} front nodes -> {'PASS' if gates['G-Z'] else 'FAIL'}; node counts: "
               f"back=0, front={R * F}")
@@ -1444,7 +1510,7 @@ def main():
               f"(schema 1: no front block)")
     d1_ax = gs_rows[0][2]
     print(f"A4 in-focus r99 (d0) at fields <= 0.7 vs on-axis d1 traced disc {d1_ax:.0f} um "
-          f"(spec reference 249 um): thin-lens d1 = {gs_rows[0][3]:.0f} um")
+          f"(thin-lens d1 = {gs_rows[0][3]:.0f} um, object {gs_rows[0][1]:.3f} m)")
     for r, rc, v in a4:
         print(f"    r{r:02d} ({rc:.3f}) r99 {v:7.1f} um = {v / (pitch2048_mm * 1e3):6.1f} px@2048 "
               f"= {v / (pitch_mm * 1e3):6.1f} px@5712")
@@ -1605,7 +1671,7 @@ def main():
         grid=a.rays_grid, seed=seed, fu=a.fu, variant=variant, lens=str(a.lens),
         sd_mm=sd, sd_mm_fu_rule=sd_fu, sd_reductions=sd_red, sd_capped=sdinfo["capped"], sd_clamped_on_target=[list(c) for c in clamped],
         efl_mm=efl, epd_mm=epd, bfd_mm=bfd, box=n_box, pitch_um_5712=pitch_mm * 1e3,
-        gates={k: bool(v) for k, v in gates.items()}, timings=timings,
+        gates={k: (v if isinstance(v, str) else bool(v)) for k, v in gates.items()}, timings=timings,
         gs_rows=[list(map(float, r_)) for r_ in gs_rows], epd_collimated_mm=epd_coll, t_rescale=t_fac,
         gap_rows=gap_rows, g_d=gd_msgs, unphysical_frac_max=maxback,
         node_stats={f"{k[0]},{k[1]}": v for k, v in stats.items()},
@@ -1637,7 +1703,7 @@ def main():
         ))
     manifest_path.write_text(json.dumps(man, indent=1))
     print("manifest:", manifest_path)
-    sys.exit(0 if all(gates.values()) else 3)
+    sys.exit(0 if gates_mod.gates_pass(gates) else 3)
 
 
 if __name__ == "__main__":

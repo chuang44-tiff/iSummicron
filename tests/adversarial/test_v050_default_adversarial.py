@@ -495,7 +495,7 @@ def _render_md5(opts, out: Path):
 def _stripped_copy(src: Path, dst: Path) -> Path:
     keep = ("kernels", "radial_edges", "defocus_ratios", "object_distances_m",
             "focus_distance_m", "corpus_ref_long_edge", "delta_guard_applied",
-            "schema_version",
+            "schema_version", "efl_mm", "pixel_pitch_um",
             # schema 2.0 (s35): the signed front block and its axes
             "kernels_front", "front_signed_diopters", "front_object_distances_m",
             "front_defocus_ratios", "front_kernel_box", "signed_diopters",

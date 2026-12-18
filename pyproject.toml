@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "isummicron"
-version = "0.5.3.1"
+version = "0.5.4"
 description = "Spatially varying bokeh for iPhone Portrait photos from ray-traced lens PSFs"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -32,6 +32,14 @@ depth        = ["torch>=2.4,<3", "transformers>=4.45,<6"]
 hdr-macos    = ["pyobjc-framework-Quartz; sys_platform == 'darwin'"]
 eval-quality = ["scikit-image>=0.22"]
 gpu          = ["mlx==0.32.4; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+# s36 desktop app (`isummicron gui`, macOS): pywebview pinned to the version the GUI is
+# tested on (env isummicron-gui); the HEIC reader and the macOS HDR loader come from the
+# existing extras. pillow-heif (GPL libheif/x265 dylibs) leaves at C1; the Phase P gate
+# forbids it in the .app.
+gui          = [
+    "isummicron[heic,hdr-macos]",
+    "pywebview==6.2.1; sys_platform == 'darwin'",
+]
 dev          = ["pytest>=8", "ruff==0.15.15", "pyyaml>=6"]
 
 [project.scripts]
@@ -39,6 +47,9 @@ isummicron = "summicron.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["summicron"]
+# s36: the desktop app's page, summicron/gui/web/** (html, js, css, fonts), ships as package
+# data through `packages` (git-tracked, not ignored). Do not force-include it as well: hatchling
+# refuses a second file at the same path. tests/unit/test_s36_cli_gui.py checks the wheel.
 
 # The two ray-traced PSF tensors live at summicron/_artifacts/. hatchling's
 # default file discovery includes .npz under packaged dirs, but we

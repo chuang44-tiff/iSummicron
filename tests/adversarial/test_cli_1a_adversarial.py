@@ -438,8 +438,9 @@ class TestImportFootprint:
             if isinstance(node, ast.Import):
                 mods |= {a.name.split(".")[0] for a in node.names}
             elif isinstance(node, ast.ImportFrom) and node.module:
-                mods.add(node.module.split(".")[0])
-        assert mods <= {"__future__", "argparse", "pathlib"}, mods
+                mods.add(node.module)
+        # s39: the stdlib-only registry module is the one allowed repo import
+        assert mods <= {"__future__", "argparse", "pathlib", "summicron.render._artifacts"}, mods
 
     def test_eval_intercept_before_parse(self, monkeypatch):
         """Flags before any positional still reach eval's main."""

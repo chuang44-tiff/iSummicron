@@ -50,7 +50,8 @@ def test_default_equals_explicit(tmp_path, scene, lens):
     explicit = replace(
         base, lens=None, tensor_path=default_tensor_path(lens),
         depth_mapping="diopter", depth_gain=1.0,
-        bright_stamp="l1", front_focus=True, out_path=out_e, return_linear=True,
+        bright_stamp="l1", front_focus=True,
+        back_blend="tent", box_parity="odd", out_path=out_e, return_linear=True,
     )
     r_d = render_image(default, on_progress=lambda m: None)
     r_e = render_image(explicit, on_progress=lambda m: None)
@@ -77,3 +78,38 @@ def test_front_focus_false_differs_from_default_on_front_scene(tmp_path):
     r_off = render_image(replace(base, front_focus=False), on_progress=lambda m: None)
     assert float(np.abs(r_on.output_linear - r_off.output_linear).max()) > 0.0
     assert not np.array_equal(r_on.output_u8, r_off.output_u8)
+
+
+def test_flip_defaults_are_tent_and_odd():
+    """s37 REPIN: RenderOptions flips both switches; render() keeps legacy (R11.5 O-7b)."""
+    import inspect
+
+    from summicron.render.api import RenderOptions
+    from summicron.render.convolve import render
+
+    ro = RenderOptions(image_path=ROOT / KITCHEN, focus_xy=KITCHEN_XY)
+    assert ro.back_blend == "tent"
+    assert ro.box_parity == "odd"
+    sig = inspect.signature(render).parameters
+    assert sig["back_blend"].default == "legacy"
+    assert sig["box_parity"].default == "legacy"
+
+
+@pytest.mark.parametrize("switch", ["back_blend", "box_parity"])
+def test_legacy_switch_differs_from_default(tmp_path, switch):
+    """s37 REPIN negative control (one per switch): the default is tent + odd, so passing
+    the legacy value of either switch must change the render on the kitchen image
+    (tap 0.40 0.39, lens 35, 2048 px)."""
+    if sys.platform != "darwin":
+        pytest.skip("needs macOS (HDR loader)")
+    img = ROOT / KITCHEN
+    if not img.exists():
+        pytest.skip("sample images not shipped")
+    from summicron.render.api import RenderOptions, render_image
+
+    base = RenderOptions(image_path=img, focus_xy=KITCHEN_XY, lens="35", downres=2048,
+                         return_linear=True, save=False)
+    r_def = render_image(base, on_progress=lambda m: None)
+    r_leg = render_image(replace(base, **{switch: "legacy"}), on_progress=lambda m: None)
+    assert float(np.abs(r_def.output_linear - r_leg.output_linear).max()) > 0.0
+    assert not np.array_equal(r_def.output_u8, r_leg.output_u8)

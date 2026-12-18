@@ -7,6 +7,7 @@ explicit-old-flags strictness, and demo pin hygiene. Real renders are SLOW.
 """
 from __future__ import annotations
 
+import re
 import dataclasses
 import hashlib
 import io
@@ -20,6 +21,8 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+
+from tests.fixtures.synthetic_tensor_v2 import U2_NOTE
 from PIL import Image
 
 from summicron.render import _bench
@@ -36,6 +39,15 @@ def _opts(tmp_path, img=None, **kw):
     kw.setdefault("focus_xy", (0.5, 0.5))
     return RenderOptions(image_path=img, tensor_path=ten,
                          out_dir=tmp_path / "o", **kw)
+
+
+_TAG_RE = r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}"
+
+
+def _untag(s):
+    """s39: every tensor_path render carries one identity tag; strip it."""
+    assert re.search(_TAG_RE, s), s
+    return re.sub(_TAG_RE, "", s)
 
 
 def _fakes(depth=None, *, lidar=True, mono_exc=None, hdr=None):
@@ -330,9 +342,10 @@ def test_explicit_old_flags_no_resolution_chatter_and_old_call_shape(tmp_path):
               depth_mapping="linear", tonemap="ci", bright_pass_thresh=1.0,
               hdr_source="none")
     res, out = _run(o, ps)
-    assert "Resolved:" not in out and "note:" not in out
+    assert "Resolved:" not in out
+    assert out.count("note:") == out.count(U2_NOTE) == 1
     assert cap["lidar_calls"] == [{}], "old path must not pass depth_guided"
-    assert cap["saved"]["name_suffix"] == ""
+    assert _untag(cap["saved"]["name_suffix"]) == ""
     d = cap["render"]["depth_m"]
     assert float(np.nanmax(d)) > 5.0  # 10x metres, not diopter-capped
     assert cap["render"]["bright_thresh"] == 1.0
@@ -368,6 +381,8 @@ def test_resolved_dict_is_all_str_and_has_fixed_keys(tmp_path):
     cap, ps = _fakes()
     res, _ = _run(_opts(tmp_path), ps)
     r = dict(res.diagnostics.resolved)
+    for k in ("tensor_name", "tensor_sha256", "tensor_schema", "tensor_kernels_sha256"):
+        r.pop(k, None)  # s39 item 8: identity keys on every tensor_path render
     assert set(r) == {"hdr_source", "depth_source", "depth_guided", "depth_mapping",
                       "tonemap", "bright_pass_thresh",
                       "lens", "bright_stamp", "bright_stamp_gain"}  # 0.5.0: l1 stamp default

@@ -16,7 +16,9 @@ _spec.loader.exec_module(M)
 
 # Re-pinned in 0.5.0 on the shipped 35 mm optiland tensor (the old vector was the removed
 # legacy tensor's, a different and ~2x smaller blur); measured with M.r90_vector, 2-dp rounding.
-EXPECT_R90 = [0.71, 4.84, 7.89, 10.16, 11.85, 13.06, 13.96, 14.56, 14.92, 15.4, 15.57]
+# s37 REPIN (0.5.4): re-pinned on the v3 retrace tensor (back nodes on the diopter list); the far node is
+# byte-identical to 0.5.3, so the last value is unchanged.
+EXPECT_R90 = [0.71, 1.65, 2.76, 3.77, 4.8, 5.75, 6.92, 9.1, 11.27, 13.52, 15.57]
 BRIGHT_LINE = (
     "  bright-pass: thresh=1, region_size=15, floor=0.050, norm_pct=99.50, "
     "bright_pixels_pct=12.173%, bright_energy_ratio=4.0560"

@@ -184,6 +184,7 @@ def _over_scatter_slab(
     *, d_idx, premult_pad, matte_pad, basis_w, wedge_idx,
     kernels, defocus_ratios, kH, kW, pad, pix_scale, scaled_ksize,
     H, W, fft_state, conv_c, conv_a, cancel,
+    box_parity="legacy",
 ):
     """Q-e: fused colour+matte OVER scatter for ONE slab (the only OVER scatter).
 
@@ -215,7 +216,9 @@ def _over_scatter_slab(
     from scipy.ndimage import rotate as ndimage_rotate
 
     from summicron.render.api import CancelledError
-    from summicron.render.convolve import N_ANG, _build_basis_kernel
+    from summicron.render.convolve import (
+        N_ANG, _basis_is_delta, _build_basis_kernel,
+    )
 
     fshape = fft_state["fshape"]
     sy = fft_state["slice_y"]
@@ -277,8 +280,13 @@ def _over_scatter_slab(
         kernel_base = _build_basis_kernel(
             ri, d_idx, True, defocus_ratios, kernels,
             kH, kW, pix_scale, scaled_ksize,
+            **({"box_parity": box_parity} if box_parity != "legacy" else {}),
         )
-        if kernel_base.max() > 0.5 * kernel_base.sum():  # is_delta
+        if (
+            kernel_base.max() > 0.5 * kernel_base.sum()  # is_delta
+            if box_parity == "legacy"
+            else _basis_is_delta(kernels, ri, d_idx, kernel_base, box_parity)
+        ):
             if w.max() < 0.01:
                 continue
             # ON_MD5: named local, never an inline rfft2 operand.
@@ -329,6 +337,7 @@ def _layered_composite(
     on_progress=None,
     bright_stamp_gain: float | None = None,
     active_slab_cap: int | None = None,
+    box_parity: str = "legacy",
 ):
     """Layered occlusion-aware diffuse compositor — owns the ON branch.
 
@@ -385,6 +394,7 @@ def _layered_composite(
         on_progress=on_progress, cancel=cancel,
         emit_log=False, bright_stamp_gain=bright_stamp_gain,
         active_slab_cap=active_slab_cap,
+        **({"box_parity": box_parity} if box_parity != "legacy" else {}),
     )
 
     # R-native-mem item 3: drop the 9 image spectra (~1 GB at native) for the
@@ -544,6 +554,8 @@ def _layered_composite(
                 scaled_ksize=scaled_ksize, H=H, W=W,
                 fft_state=fft_state, conv_c=conv_c, conv_a=conv_a,
                 cancel=cancel,
+                **({"box_parity": box_parity}
+                   if box_parity != "legacy" else {}),
             )
         # The wsum_d radial renorm is IDENTICAL for color + matte (depends
         # only on (d_idx, basis_w, wedge_idx), not the convolved buffer), so

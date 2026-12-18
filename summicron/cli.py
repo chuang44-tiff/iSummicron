@@ -4,6 +4,7 @@ Currently implemented:
     isummicron render   --image INPUT --tensor TENSOR.npz [--output OUT] ...
     isummicron eval     --input INPUT.npz --rendered RENDERED.npz --output REPORT.json
                         [--metrics m1,m2,...]
+    isummicron gui      (the desktop app; needs the ``gui`` extra)
 """
 
 from __future__ import annotations
@@ -64,6 +65,43 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         return 2
 
 
+GUI_MISSING = "gui: pywebview is not installed; pip install 'isummicron[gui]'"
+GUI_PLATFORM = "gui: the desktop app needs macOS on Apple silicon"
+
+
+def _cmd_gui(args: argparse.Namespace) -> int:
+    """Open the desktop app on the real renderer (``python -m summicron.gui --real``).
+
+    s36 Phase X. Lazy imports: neither ``webview`` nor ``summicron.gui`` loads unless
+    this subcommand runs. Off macOS, or without pywebview, it is one stderr line and
+    exit 2. Run-time failures follow the render error contract: one ``gui: <msg>``
+    line and exit 2; ``NotImplementedError`` / ``RecursionError`` propagate, and so
+    does everything when ``ISUMMICRON_DEBUG`` is set (non-empty, not ``0``).
+    """
+    import os
+
+    if sys.platform != "darwin":
+        print(GUI_PLATFORM, file=sys.stderr)
+        return 2
+    try:
+        import webview  # noqa: F401
+    except ImportError:
+        print(GUI_MISSING, file=sys.stderr)
+        return 2
+    from summicron.gui.__main__ import main as gui_main
+
+    argv = ["--real"] + (["--debug"] if getattr(args, "debug", False) else [])
+    try:
+        return int(gui_main(argv))
+    except (NotImplementedError, RecursionError):
+        raise
+    except (ValueError, RuntimeError, OSError, ImportError) as e:
+        if os.environ.get("ISUMMICRON_DEBUG", "") not in ("", "0"):
+            raise
+        print(f"gui: {e}", file=sys.stderr)
+        return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="isummicron")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -91,6 +129,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Pass-through args; see `python -m summicron.eval --help`",
     )
     evl.set_defaults(func=_cmd_eval)
+
+    gui = sub.add_parser(
+        "gui",
+        help="Open the desktop app: tap to focus, pick a lens, preview and export (macOS)",
+        description="Open the desktop app on the renderer. Needs the gui extra (pywebview).",
+    )
+    gui.add_argument("--debug", action="store_true", help="Open the web inspector")
+    gui.set_defaults(func=_cmd_gui)
 
     return parser
 

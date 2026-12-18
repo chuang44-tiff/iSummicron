@@ -1,6 +1,7 @@
 """Run 6 default flip: ``auto`` resolver, defaults, validation, pipeline fakes."""
 from __future__ import annotations
 
+import re
 import argparse
 import io
 import subprocess
@@ -13,6 +14,8 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+
+from tests.fixtures.synthetic_tensor_v2 import U2_NOTE
 
 from summicron.render._resolve import MONOCULAR_NOTE, resolve_auto
 from summicron.render.api import RenderDiagnostics, RenderOptions, render_image
@@ -176,6 +179,15 @@ def _png(path: Path, hw=(64, 64)) -> Path:
     return path
 
 
+_TAG_RE = r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}"
+
+
+def _untag(s):
+    """s39: every tensor_path render carries one identity tag; strip it."""
+    assert re.search(_TAG_RE, s), s
+    return re.sub(_TAG_RE, "", s)
+
+
 def _drive(tmp_path, *, lidar=True, hdr_gain=None, **kw):
     """Run the real pipeline with fakes; returns captured calls + stdout."""
     img = _png(tmp_path / "t.png")
@@ -246,7 +258,8 @@ def test_pipeline_lidar_default_is_guided_diopter(tmp_path):
         "lidar", "on", "diopter", "ci")
     assert ("Resolved: hdr_source=none depth_source=lidar depth_guided=on "
             "depth_mapping=diopter tonemap=ci") in cap["out"]
-    assert cap["out"].count("note:") == 1  # hdr_source auto -> none (PNG)
+    assert cap["out"].count("note:") == 2  # hdr_source auto -> none (PNG) + U2 note
+    assert U2_NOTE in cap["out"]
     assert cap["saved"]["name_suffix"].startswith("_gd_dio")
 
 
@@ -257,14 +270,15 @@ def test_pipeline_no_lidar_falls_back_to_monocular_linear(tmp_path):
     r = cap["res"].diagnostics.resolved
     assert (r["depth_source"], r["depth_guided"], r["depth_mapping"]) == (
         "monocular", "off", "linear")
-    assert cap["saved"]["name_suffix"] == ""
+    assert _untag(cap["saved"]["name_suffix"]) == ""
 
 
 def test_pipeline_explicit_old_flags_have_no_resolution_noise(tmp_path):
     cap = _drive(tmp_path, depth_source="lidar", depth_guided="off",
                  depth_mapping="linear", tonemap="ci", hdr_source="none")
     assert cap["lidar"] == [{}]  # no guided kwarg
-    assert "Resolved:" not in cap["out"] and "note:" not in cap["out"]
+    assert "Resolved:" not in cap["out"]
+    assert cap["out"].count("note:") == cap["out"].count(U2_NOTE) == 1
 
 
 @darwin
@@ -272,7 +286,7 @@ def test_pipeline_hdr_headroom_selects_input_lut_with_second_load(tmp_path):
     cap = _drive(tmp_path, hdr_gain=3.0)
     assert cap["res"].diagnostics.resolved["tonemap"] == "input-lut"
     assert cap["loads"] == 1  # SDR base for the LUT fit
-    assert cap["saved"]["name_suffix"].endswith("_tlut")
+    assert _untag(cap["saved"]["name_suffix"]).endswith("_tlut")
 
 
 @darwin

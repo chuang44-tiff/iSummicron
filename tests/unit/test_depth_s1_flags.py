@@ -1,6 +1,7 @@
 """S1 plumbing: --depth-guided / --depth-mapping / --depth-gain (Run 5 part 1)."""
 from __future__ import annotations
 
+import re
 import math
 import subprocess
 import sys
@@ -11,8 +12,19 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from tests.fixtures.synthetic_tensor_v2 import fixture_scale_keys
+
 from summicron.render.api import RenderOptions, render_image
 
+
+
+_TAG_RE = r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}"
+
+
+def _untag(s):
+    """s39: every tensor_path render carries one identity tag; strip it."""
+    assert re.search(_TAG_RE, s), s
+    return re.sub(_TAG_RE, "", s)
 
 
 def _make_tensor_npz(path: Path, focus_distance_m: float = 0.7, n_defocus: int = 4) -> Path:
@@ -25,7 +37,7 @@ def _make_tensor_npz(path: Path, focus_distance_m: float = 0.7, n_defocus: int =
         defocus_ratios=np.linspace(0.0, 1.0, D),
         corpus_ref_long_edge=100, otf_norm_applied=True,
         object_distances_m=np.linspace(focus_distance_m, 5.0, D),
-        focus_distance_m=focus_distance_m,
+        focus_distance_m=focus_distance_m, **fixture_scale_keys(R, D, 100),
     )
     return path
 
@@ -194,7 +206,7 @@ def test_linear_branch_unscaled_untouched(tmp_path):
     cap = _run(tmp_path, scale=10.0)
     np.testing.assert_array_equal(cap["tap"][0], cap["depth"] * np.float32(10.0))
     assert cap["saved"]["depth_scale"] == 10.0
-    assert cap["saved"].get("name_suffix", "") == ""
+    assert _untag(cap["saved"].get("name_suffix", "")) == ""
     assert cap["res"].diagnostics.warnings == ()
 
 
@@ -209,7 +221,7 @@ def test_diopter_matches_leaf_functions(tmp_path):
     g = 1.0  # 0.5.0: `--depth-gain auto` under diopter is the fixed physical gain 1.0
     want = diopter_equivalent_depth(d, anchor, gain=g, z_focus=0.7, z_far=float(od[-1]))
     np.testing.assert_array_equal(cap["render"]["depth_m"], want)
-    assert cap["saved"]["name_suffix"] == f"_dio{g:.2f}"
+    assert _untag(cap["saved"]["name_suffix"]) == f"_dio{g:.2f}"
     assert cap["saved"]["depth_scale"] == 1.0
     np.testing.assert_array_equal(cap["tap"][0], d)  # unscaled
 
@@ -217,8 +229,8 @@ def test_diopter_matches_leaf_functions(tmp_path):
 def test_diopter_explicit_gain_verbatim_and_differs(tmp_path):
     a = _run(tmp_path, depth_mapping="diopter", depth_gain=1.0)
     b = _run(tmp_path, depth_mapping="diopter", depth_gain=2.0)
-    assert a["saved"]["name_suffix"] == "_dio1.00"
-    assert b["saved"]["name_suffix"] == "_dio2.00"
+    assert _untag(a["saved"]["name_suffix"]) == "_dio1.00"
+    assert _untag(b["saved"]["name_suffix"]) == "_dio2.00"
     assert not np.array_equal(a["render"]["depth_m"], b["render"]["depth_m"])
 
 
@@ -251,7 +263,7 @@ def test_diopter_output_independent_of_scale(tmp_path):
 
 def test_combo_suffix_order(tmp_path):
     cap = _run(tmp_path, depth_guided="on", depth_mapping="diopter", depth_gain=1.12)
-    assert cap["saved"]["name_suffix"] == "_gd_dio1.12"
+    assert _untag(cap["saved"]["name_suffix"]) == "_gd_dio1.12"
 
 
 def test_save_results_name_suffix(tmp_path):

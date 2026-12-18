@@ -194,14 +194,27 @@ def test_blended_d_t_gt0_does_not_fire(tensor, spy, d_t):
     assert len(spy) == NR
 
 
+# measured on the shipped v3 lens-35 tensor (0.1 D first node): nodes d >= 1
+# that zoom to one pixel, per long edge
+_SUBPIXEL_NODES_35 = {512: 1, 2048: 0, 2856: 0, 4096: 0}
+
+
 @pytest.mark.parametrize("size", [512, 2048, 2856, 4096])
 def test_d_ge1_untouched(tensor, spy, size):
     K = tensor["kernels"]
     ps, sk = _geom(183, size)
+    # R16.3: only nodes whose zoomed kernel MEASURES as a single pixel at this
+    # size are excluded (computed from the data, never by node index), and the
+    # exact excluded count is asserted so the exclusion cannot silently grow.
+    excluded = 0
     for ri in range(NR):
         for d in range(1, K.shape[1]):
             k = _build(K, ri, d, ps, sk)
+            if (k > 0).sum() <= 1:
+                excluded += 1
+                continue
             assert (k > 0).sum() > 1, (ri, d)
+    assert excluded == _SUBPIXEL_NODES_35[size], (size, excluded)
     assert spy == []
 
 

@@ -18,21 +18,22 @@ Two tensors ship in `../_artifacts/` (selected with `--lens 35|50`):
   US patent 3,006,249, Example II, using optiland (default).
 - `psf_lens50_doublegauss_fu0.4.npz` -- 50 mm f/2 double-Gauss from the optiland sample prescription.
 
-Both files are schema 2.0 since 0.5.3: the v1 back block `(12, 11, 183, 183)` plus a front block `kernels_front` `(12, 12, Hf, Hf)` with 12 traced nodes at 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8 and 2.0 diopters in front of the 0.7 m focus (Hf = 251 for lens 35, 243 for lens 50). The files are 4.7 MB (lens 35) and 7.0 MB (lens 50). `kernels_sha256` and `kernels_front_sha256` are stored in the file.
+Both files are schema 2.0 since 0.5.3: the back block `(12, 11, 183, 183)` (the focus delta plus 10 traced nodes; since 0.5.4 at 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2 and 1.3786 D behind the 0.7 m focus, stored as `back_diopters`, with `object_distances_m` 0.7, 0.7527, 0.8140, 0.8861, 0.9722, 1.0769, 1.2069, 1.5909, 2.3333, 4.375, 20.0 m; the 0.5.3 files had geometric metres) plus a front block `kernels_front` `(12, 12, Hf, Hf)` with 12 traced nodes at 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8 and 2.0 diopters in front of the 0.7 m focus (Hf = 251 for lens 35, 243 for lens 50). The files are 4.2 MB (lens 35) and 5.4 MB (lens 50). `kernels_sha256` and `kernels_front_sha256` are stored in the file.
 
-Rebuild: `scripts/build_psf/build_raytrace_tensor.py` (the module docstring lists the exact command per lens). The v1 command, unchanged, still builds a schema 1.0 file. For the shipped schema 2.0 file, add the front flags to the same command (lens 35 shown; for lens 50 keep its environment variables and `--patent-lens`):
+Rebuild: `scripts/build_psf/build_raytrace_tensor.py` (the module docstring lists the exact command per lens). The v1 command, unchanged, still builds a schema 1.0 file. For the shipped schema 2.0 file, add the front flags (and, for the 0.5.4 back grid, `--back-diopters 0.1,0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.2,cap`, where `cap` is the 20 m far end, 1.3786 D) to the same command (lens 35 shown; for lens 50 keep its environment variables and `--patent-lens`):
 
 ```bash
 conda run -n optiland python scripts/build_psf/build_raytrace_tensor.py \
     --patent-lens scripts/build_psf/lenses/us3006249_ex2.json \
     --fu 0.4 --rays-grid 1600 --seed 24 \
     --schema 2 --front-diopters 0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0 \
+    --back-diopters 0.1,0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.2,cap \
     --self-test-front \
     --gt-python "conda run -n isummicron python" \
     --out <DIR>/psf_lens35_us3006249_fu0.4.npz
 ```
 
-The front diopters must be positive and strictly increasing. The build checks the back block against the v1 hash (it must not change), then runs the front gates and, with `--self-test-front`, plants known defects to prove the gates catch them. The shipped files were built with grid 1600, seed 24 and optiland 0.6.3.
+The front diopters must be positive and strictly increasing. Without `--back-diopters` the build checks the back block against the v1 hash (it must not change); with a custom back list that byte pin does not apply (reported N/A) and the far node and the front block are checked byte for byte against the 0.5.3 files instead. It then runs the front gates and, with `--self-test-front`, plants known defects to prove the gates catch them. The shipped files were built with grid 1600, seed 24 and optiland 0.6.3.
 
 ## Shelved measured-PSF pipeline
 

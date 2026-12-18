@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bokeh Lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <aside id="rail">
+    <div class="group-label" data-s="S-LABEL-LENSES"></div>
+    <div id="rack"></div>
+
+    <div id="focusblock">
+      <div class="group-label" data-s="S-LABEL-FOCUS"></div>
+      <div id="fdist" class="n"></div>
+      <div id="fsub"></div>
+      <div id="fused"></div>
+      <button id="fset" class="btn" type="button" aria-pressed="false"><span data-s="S-SETFOCUS"></span><span class="k">A</span></button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <div id="export">
+      <div class="group-label" data-s="S-EXPORTS"></div>
+      <div id="xrows"></div>
+      <div id="xform" aria-hidden="true">
+        <div class="xin">
+          <div id="xsum" class="xline"></div>
+          <div class="xlab" data-s="S-X-SIZE"></div>
+          <div id="xseg" role="radiogroup"></div>
+          <div id="xedge" class="xline q"></div>
+          <div id="xheld" class="xline q"></div>
+          <div class="xbtns">
+            <button id="xcancel" class="btn" type="button"><span data-s="S-X-CANCEL"></span></button>
+            <button id="xgo" class="btn" type="button"><span data-s="S-EXPORT"></span></button>
+          </div>
+        </div>
+      </div>
+      <button id="xopen" class="btn wide" type="button"><span data-s="S-EXPORT"></span><span class="k n">⌘E</span></button>
+    </div>
+  </aside>
+
+  <main id="table">
+    <div id="photo">
+      <img id="pimg" alt="" draggable="false">
+      <canvas id="zv"></canvas>
+      <svg id="rings" aria-hidden="true"></svg>
+      <svg id="mark" viewBox="0 0 28 28" aria-hidden="true">
+        <g class="mk mk-under"><circle cx="14" cy="14" r="8"/><path d="M14 1v6M14 21v6M1 14h6M21 14h6"/></g>
+        <g class="mk mk-over"><circle cx="14" cy="14" r="8"/><path d="M14 1v6M14 21v6M1 14h6M21 14h6"/></g>
+      </svg>
+      <div id="empty"><div id="e1"></div><div id="e2"></div></div>
+      <div id="zoomctl">
+        <div id="zcap"></div>
+        <div id="znav"><img id="znavimg" alt="" draggable="false"><i id="zrect"></i></div>
+        <div id="zbar">
+          <button id="zout" type="button" class="zb"></button>
+          <button id="zlevel" type="button" class="n"></button>
+          <button id="zin" type="button" class="zb"></button>
+          <button id="zfit" type="button"></button>
+        </div>
+      </div>
+    </div>
+    <div id="keys" role="dialog" aria-hidden="true"></div>
+    <div id="tp" aria-hidden="true"></div>
+  </main>
+
+  <div id="drawer" aria-hidden="true"><div id="dlines"></div></div>
+
+  <footer id="status">
+    <div id="progress"><i></i></div>
+    <span id="grade"></span>
+    <span id="right">
+      <span id="demo"></span>
+      <span id="spin" aria-hidden="true"></span>
+      <span id="msg"></span>
+      <button id="notes" type="button"></button>
+    </span>
+  </footer>
+</div>
+<script src="strings.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

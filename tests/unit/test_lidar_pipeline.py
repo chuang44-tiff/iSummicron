@@ -17,6 +17,8 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
+from tests.fixtures.synthetic_tensor_v2 import fixture_scale_keys
+
 # ---------------------------------------------------------------------------
 # Helpers: synthetic tensors & images
 # ---------------------------------------------------------------------------
@@ -62,6 +64,7 @@ def _make_tensor_npz(path: Path, focus_distance_m: float = 0.7, n_defocus: int =
         radial_edges=radial_edges,
         defocus_ratios=defocus_ratios,
         corpus_ref_long_edge=100,
+        **fixture_scale_keys(R, D, 100),
         otf_norm_applied=True,
         object_distances_m=object_distances_m,
         focus_distance_m=focus_distance_m,

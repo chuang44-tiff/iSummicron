@@ -19,7 +19,7 @@ Output lands in `runs/render/` as both JPEG (q95) and PNG.
 
 1. **Tensor build** (`scripts/build_psf/`, offline, optiland)
    -- ray-traces per-distance, per-radius PSFs into the
-   `(R=12, D=11, H, W)` back block of the render tensors shipped in `../_artifacts/`. Since 0.5.3 the same files also carry a front-of-focus block `(R=12, F=12, Hf, Wf)` (schema 2.0, own box: 251 px for lens 35, 243 px for lens 50).
+   `(R=12, D=11, H, W)` back block of the render tensors shipped in `../_artifacts/`. Since 0.5.3 the same files also carry a front-of-focus block `(R=12, F=12, Hf, Wf)` (schema 2.0, own box: 251 px for lens 35, 243 px for lens 50). Since 0.5.4 the back nodes are diopter nodes (0.1 ... 1.3786 D behind the focus), not geometric metres.
 2. **Render** (`convolve.py`) -- loads the tensor and an input image, builds
    a defocus map from `depth_m` in meters (LiDAR or the depth model),
    partitions the image into 11 back defocus slots (1 in focus plus 10
@@ -109,10 +109,17 @@ on output) and uses `scipy.signal.fftconvolve` per depth slab.
 
 ## Tensor evolution
 
-**Current (0.5.3):** ray-traced (optiland) PSF tensors, schema 2.0. The back
+**Current (0.5.4):** ray-traced (optiland) PSF tensors, schema 2.0. The back
 block is `kernels(R, D, H, W)` = `(12, 11, 183, 183)` float32 at iPhone pixel
 pitch (`corpus_ref_long_edge=5712`). RAW (not OTF-normalized); center
-`(r=0, d=0)` is an exact single-pixel delta, shared as the focus node. The front
+`(r=0, d=0)` is an exact single-pixel delta, shared as the focus node. The 10
+traced back nodes are at 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2 and
+1.3786 D behind the focus (0.753 ... 20 m; 0.5.3 had geometric metres, 0.407 D
+for the first node). Slab weights are linear hats in diopters on the signed
+node list (`RenderOptions.back_blend`, default `"tent"`), and an even zoomed
+kernel side gets one affine resample into K = Z + 1
+(`RenderOptions.box_parity`, default `"odd"`). Both switches are API-only; the
+`"legacy"` values reproduce 0.5.3 on a 0.5.3 tensor. The front
 block is `kernels_front` = `(12, 12, Hf, Wf)`, one node per front diopter
 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0 D in front of the
 0.70 m focus, with its own box. The two blocks are read through a signed index
@@ -186,3 +193,78 @@ is derived dynamically from the scaled kernel rather than hardcoded.
   detected. Fix tracked as P0.1 follow-up F1.
 - **Memory guard.** Images above 36 MP (6000x6000) are rejected to keep
   RAM usage reasonable on the reference NumPy path.
+
+## Tensor export contract
+
+A `--tensor` / `tensor_path` file is an `.npz` written with `allow_pickle=False`.
+The renderer refuses (one `render:` line, exit 2) a file that breaks the checked
+rules below. The unchecked rules are just as binding: a file that breaks them
+renders without error, but with the lens character in the wrong place.
+
+### Required keys, every schema
+
+- `kernels`: float32 `(R, D, H, W)`, `H == W`, odd; every `(r, d)` slice sums to 1 (L1);
+  `kernels[:, 0]` is an exact centred single-pixel delta (the focus node).
+- `radial_edges`: `R + 1` values, increasing, `0 ... 1`.
+- `defocus_ratios`: exactly `linspace(0, 1, D)`, float64. It is a label, not a physical
+  scalar; `[0]` is the focus delta. `D_KNEE_LAYERED = 0.10` is a threshold on it.
+  (Checked only for finite and increasing.)
+- `object_distances_m`: `D` values, increasing, `[0] == focus_distance_m`.
+- `focus_distance_m`, `schema_version` (`"1.0"` or `"2.0"`),
+  `otf_norm_applied = False`, `delta_guard_applied = True`.
+- `corpus_ref_long_edge` (int). Kernels are scaled by `max(H, W) / corpus_ref_long_edge`
+  of the photo; the pitch is never read for rendering.
+- `efl_mm` (finite, > 0) and `pixel_pitch_um` (`(R, D)`), with
+  `pitch_um = efl_mm * 1000 * 1.4422 / corpus_ref_long_edge` on every element to rtol 1e-3.
+  1.4422 is the builder's iPhone 24 mm-equivalent framing factor
+  (`scripts/build_psf/build_raytrace_tensor.py` `PITCH_FACTOR`). A file without
+  `efl_mm` or `pixel_pitch_um` is refused.
+
+### Field radius (unchecked; get it right)
+
+- Row `r` is traced at field angle `tan(theta_r) = c_r * tan(half_field)`, where `c_r` is the
+  midpoint of `radial_edges[r]` and `radial_edges[r + 1]`, and
+  `half_field = atan(21.633 mm / efl_mm)` (the 24x36 half-diagonal at the lens EFL).
+- The reader puts `r = 1` at the photo corner: `radial_frac = hypot(y, x) / hypot(cy, cx)`.
+- Do NOT define `r = 1` as the frame half-diagonal at the stored pixel pitch
+  (an `h_max_mm` convention). Such a file passes every check and puts swirl and cat-eye at
+  the wrong radius.
+
+### Kernel orientation (unchecked; get it right)
+
+- Rows are meridional, columns tangential. Store the PSF for a field point straight above
+  the image centre: outward (away from the centre) is toward decreasing row,
+  `OUTWARD_ROW_SIGN = -1` (`summicron/psf_model/ray_kernel.py`).
+- Do not pre-rotate; the reader rotates per azimuth. The front block follows the same rule.
+- Kernels are monochrome.
+
+### Schema 2.0 adds
+
+- The full front block that `ray_kernel.validate_v2` checks, including
+  `front_pixel_pitch_um` (same pitch rule, checked), `kernels_sha256` and
+  `kernels_front_sha256`.
+- Until the back-node grid is relaxed, schema 2.0 requires `D = 11` with `focus_index = 10`.
+  Other grids ship as schema 1.0. With `front_focus` on, a 1.0 file prints a `note:` line
+  and nearer-than-focus pixels use the folded back kernels.
+
+### Optional
+
+- `kernels_sha256` on schema 1.0 (verified when present).
+- `lens_name` (0-d unicode; sanitised to `[A-Za-z0-9.-]`, 32 characters; else the file stem).
+- `framing_equiv_focal_mm` (informational, 24).
+- `back_diopters` (schema 2.0, 0.5.4): the `D - 1` traced back nodes in diopters behind
+  the focus, without the leading 0. When present, `validate_v2` checks that it is strictly
+  increasing, starts above 0 and equals `1/od[0] - 1/od[1:]` (to 1e-9 D), and it refuses
+  any traced back node that is a byte copy of another, in any rotation or mirror.
+  The back grid is read from `object_distances_m` either way; it need not be geometric.
+
+### Never in the file
+
+Inventor or assignee names, or any filesystem path.
+
+### Identity
+
+- Output filenames carry `_t-<name>-<first 8 hex of sha256 of the whole file>`.
+  Re-compressing the file changes the tag.
+- `resolved` carries `tensor_name`, `tensor_sha256`, `tensor_schema` and, when stored,
+  `tensor_kernels_sha256`.

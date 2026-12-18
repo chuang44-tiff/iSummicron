@@ -15,6 +15,7 @@ epsilon) are the G-B7 report-only case at B3 — they are never value-gated
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 
 import numpy as np
@@ -2012,6 +2013,8 @@ def _gb2_fixture_render(kind, lens, *, front_on, depth_override=None):
             depth_mapping="diopter", depth_gain=1.0, hdr_source="none")
         opts = C.tensor_opts(opts, "v2", lens)
         opts = C.apply_front(opts, front_on)
+        # s37 REPIN: the v2 fixture truth models the 0.5.3 (legacy) blend and box
+        opts = dataclasses.replace(opts, back_blend="legacy", box_parity="legacy")
     except C.Unavailable as e:
         pytest.skip(f"v2 tensor / front switch unavailable: {e}")
     depth = C.fixture_arrays(kind)[1]

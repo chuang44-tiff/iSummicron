@@ -374,6 +374,8 @@ def gpu_layered_gather(
     _tile_chunk=None,
     _host_acc=None,
     _cache_limit=None,
+    box_parity="legacy",
+    _bank_node=None,
 ):
     """MLX counterpart of ``convolve._layered_gather_diffuse``.
 
@@ -382,6 +384,19 @@ def gpu_layered_gather(
     ``(output, output_bright, weight_sum, delta_weight_sum, acc_alpha)``.
     The underscore keywords are test-only.
     """
+    # s37 C3: ``box_parity`` / ``_bank_node`` are validated here (same messages
+    # as ``ts.slab_bank``) and reach ``slab_bank`` ONLY under odd; under
+    # legacy every call list is the 0.5.3 one. The node keyword carries a
+    # leading underscore (a front-call-only hook, like ``_tile_n``) because
+    # the unedited E6 signature test requires every non-reference extra
+    # parameter of this gather to be ``threads`` or underscore-prefixed.
+    if not isinstance(box_parity, str) or box_parity not in ("legacy", "odd"):
+        raise ValueError("box_parity must be 'legacy' or 'odd'")
+    if _bank_node is not None and (
+        isinstance(_bank_node, bool)
+        or not isinstance(_bank_node, (int, np.integer)) or _bank_node < 0
+    ):
+        raise ValueError("bank_node must be None or a non-negative int")
     from summicron.render.api import CancelledError
 
     K = int(scaled_ksize)
@@ -465,6 +480,8 @@ def gpu_layered_gather(
                 scaled_ksize=scaled_ksize, H=H, W=W, on_progress=on_progress,
                 cancel=cancel, emit_log=emit_log,
                 bright_stamp_gain=bright_stamp_gain,
+                **({} if box_parity == "legacy" else
+                   {"box_parity": box_parity, "bank_node": _bank_node}),
             )
         _LAST_RUN.clear()
         _LAST_RUN.update({
@@ -489,7 +506,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                  img_diffuse_padded, img_bright_padded, kernels, defocus_ratios,
                  radial_frac_map, r_centers, wedge_idx, kH, kW, pix_scale,
                  scaled_ksize, H, W, on_progress, cancel, emit_log,
-                 bright_stamp_gain):
+                 bright_stamp_gain, box_parity="legacy", bank_node=None):
     """The gather proper. Returns ``(5-tuple, n_waves)``; every MLX array is
     local to this call, so it is released when it returns."""
     from summicron.render.api import CancelledError
@@ -591,6 +608,8 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                 bright_stamp_gain=bright_stamp_gain,
                 gmax_ri=stats.gmax_ri, gmax_ria=stats.gmax_ria,
                 bank_flags=bank_flags,
+                **({} if box_parity == "legacy" else
+                   {"box_parity": box_parity, "bank_node": bank_node}),
             )
         except ValueError as e:
             raise ValueError(_retag(str(e))) from None
@@ -848,6 +867,7 @@ def gpu_front_call(
     cancel=None,
     threads=None,
     _tile_n=None,
+    box_parity="legacy",
 ):
     """One front call of the gpu engine (Route A, locked-spec-s35-engines.md
     §2.1 / §3 C3): the UNCHANGED 0.5.2 :func:`gpu_layered_gather` driven
@@ -875,7 +895,8 @@ def gpu_front_call(
       never a mirrored/flipped/reused back kernel: slab index 0 carries no
       special meaning (fact 4) — the shared bank's basis builder with ``use_idx=True``
       reads ``kernels[ri, 0] == kf_all[ri, j]``, and the S2 delta / is_delta
-      branches are keyed on content, so row 0 (``_make_delta(Hf)``) still
+      branches are keyed on content under legacy and on the node index
+      ``j`` under odd (s37 C3), so row 0 (``_make_delta(Hf)``) still
       maps to the exact ``_make_delta(front_scaled)`` delta unit. The kernel
       bank is the reference bank by construction (both stamp transforms go
       through the same ``ts.slab_bank`` lines; gpu spectra are the ruled
@@ -935,6 +956,10 @@ def gpu_front_call(
                 active_slab_cap=None,
                 threads=threads,
                 _tile_n=_tile_n,
+                # s37 C3: under odd the call knows the node (kernels is a
+                # one-row view, so the gather always sees d = 0).
+                **({} if box_parity == "legacy" else
+                   {"box_parity": box_parity, "_bank_node": int(j)}),
             )
         )
     finally:

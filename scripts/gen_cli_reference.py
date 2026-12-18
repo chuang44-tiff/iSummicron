@@ -119,11 +119,19 @@ def _default(a: argparse.Action) -> str:
     return d if isinstance(d, str) else repr(d)
 
 
+def _choices(a: argparse.Action):
+    """``a.choices``, or the ``{a,b}`` metavar list when choices come from a registry."""
+    mv = a.metavar
+    if not a.choices and isinstance(mv, str) and mv.startswith("{") and mv.endswith("}"):
+        return mv[1:-1].split(",")
+    return a.choices
+
+
 def _value(a: argparse.Action) -> str:
     if a.nargs == 2:
         return " X Y"
-    if a.choices:
-        return " {" + "|".join(a.choices) + "}"
+    if _choices(a):
+        return " {" + "|".join(_choices(a)) + "}"
     if a.dest in ("image", "tensor", "output"):
         return " PATH"
     if a.dest == "out_dir":
@@ -166,8 +174,8 @@ def render() -> str:
                 facts.append("Required")
             else:
                 facts.append(f"Default: `{_default(a)}`")
-            if a.choices:
-                facts.append("Choices: " + ", ".join(f"`{c}`" for c in a.choices))
+            if _choices(a):
+                facts.append("Choices: " + ", ".join(f"`{c}`" for c in _choices(a)))
             out.append(". ".join(facts) + ".")
             out += [DESCRIPTIONS[a.dest], ""]
     out += ["## Removed in 0.5.0", "",

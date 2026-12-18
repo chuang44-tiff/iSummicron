@@ -8,6 +8,8 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from tests.fixtures.synthetic_tensor_v2 import fixture_scale_keys
+
 from summicron.io.tone_lut import (
     LUMA_W,
     apply_input_lut,
@@ -228,7 +230,7 @@ def _pipeline(tmp_path, **kw):
     np.savez(str(ten), kernels=ker, radial_edges=np.linspace(0, 1, 4),
              defocus_ratios=np.linspace(0, 1, D), corpus_ref_long_edge=100,
              otf_norm_applied=True, object_distances_m=np.linspace(0.7, 5.0, D),
-             focus_distance_m=0.7)
+             focus_distance_m=0.7, **fixture_scale_keys(3, D, 100))
     depth = np.linspace(0.7, 4.0, 64 * 64, dtype=np.float32).reshape(64, 64)
 
     def fake_render(image, tensor, **k):

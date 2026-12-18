@@ -14,6 +14,8 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+
+from tests.fixtures.synthetic_tensor_v2 import fixture_scale_keys
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +40,7 @@ def _make_minimal_tensor(path: Path) -> Path:
         radial_edges=radial_edges,
         defocus_ratios=defocus_ratios,
         corpus_ref_long_edge=8000,
+        **fixture_scale_keys(R, D, 8000),
         otf_norm_applied=True,
         object_distances_m=object_distances_m,
         focus_distance_m=np.float64(0.7),

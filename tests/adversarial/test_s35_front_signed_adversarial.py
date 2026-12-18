@@ -41,7 +41,13 @@ from summicron.psf_model import ray_kernel as rk
 from summicron.render import convolve
 from summicron.render.api import RenderOptions, render_image
 from summicron.render.convolve import TensorValidationError, load_tensor
-from tests.fixtures.synthetic_tensor_v2 import make_synthetic_v1_dict
+from tests.fixtures.synthetic_tensor_v2 import (
+    D_DEFAULT,
+    U2_NOTE,
+    fixture_pitch_um,
+    fixture_scale_keys,
+    make_synthetic_v1_dict,
+)
 
 FOCUS = 0.7
 Z_FAR = 20.0
@@ -73,6 +79,7 @@ def _ring(H: int, rho: float, sig: float = 0.5) -> np.ndarray:
 def _v1_base() -> dict:
     d = make_synthetic_v1_dict(R=R_S, H=HB)
     d["corpus_ref_long_edge"] = np.int64(NPIX)
+    d.update(fixture_scale_keys(R_S, D_DEFAULT, NPIX))
     return d
 
 
@@ -85,7 +92,7 @@ def _v2_items() -> tuple:
         _v1_base(), kf, np.asarray(FH2, dtype=np.float64),
         front_transmission=np.full((R_S, F), 0.98),
         front_transmission_nominal_disc=np.ones((R_S, F)),
-        front_pixel_pitch_um=np.full((R_S, F), 0.8),
+        front_pixel_pitch_um=np.full((R_S, F), fixture_pitch_um(NPIX)),
         front_build=np.array("optiland 0.6.3 seed=24 rays_grid=1600 git=adv35"),
     )
     return tuple(d.items())
@@ -590,6 +597,8 @@ def _drive(tmp_path, monkeypatch, tensor_path=None, *, front_focus, depth,
         hdr_source="none",
         tonemap="ci",
         front_focus=front_focus,
+        back_blend="legacy",      # s37 REPIN: the oracle below models the 0.5.3 (legacy) slab weights
+        box_parity="legacy",
         save=False,
         return_linear=True,
         out_dir=tmp_path / "out",
@@ -769,7 +778,8 @@ def test_linear_mapping_front_region_uses_front_rings(tmp_path, monkeypatch, v2_
 def _assert_same(a, b, sa, sb, wa, wb):
     assert a.output_linear.tobytes() == b.output_linear.tobytes()
     assert a.output_u8.tobytes() == b.output_u8.tobytes()
-    assert sa == sb
+    assert sa.count(U2_NOTE) == 1  # s39 U2: ON (sa) prints exactly one extra note line
+    assert sa.replace(U2_NOTE + "\n", "", 1) == sb
     assert wa == wb
 
 

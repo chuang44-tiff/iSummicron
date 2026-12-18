@@ -141,7 +141,7 @@ def _cmp_identity(a, sa, ea, wa, b, sb, eb, wb):
     # Q7 ruling keeps the FILE NAMES identical, so compare basenames there
     def norm(s):
         return "\n".join(
-            ("Loading tensor: " + Path(l.split(": ", 1)[1]).name)
+            ("Loading tensor: " + Path(l.split(": ", 1)[1].split(" (name=", 1)[0]).name)
             if l.startswith("Loading tensor:") else l
             for l in s.splitlines()
         )
@@ -248,23 +248,43 @@ def test_gate_exact_front_free_liveness_fg():
 
 
 def test_gate_exact_v1_mode():
-    """Common obligation 6 (v1 half): the frozen gate's ``--mode v1`` —
-    switch ON on the v1 tensors must equal the folded v1 goldens — must be
-    RUN (gate_exact.py:179-188 raises Unavailable until the switch is
-    wired, so this only passes with A5 present). Missing goldens SKIP with
-    the gate's own reason; a failing gate FAILS."""
-    import sys
-
+    """R5 (s39): v1 + switch ON vs the folded v1 goldens. Pixels byte-equal;
+    stdout equal after dropping exactly one U2 note and the TL1 identity tail.
+    The frozen harness is pinned to the s35 worktree, so this runs ONLY there
+    (Team Lead probe, spec §7); elsewhere it skips."""
+    import re
+    from tests.fixtures.synthetic_tensor_v2 import U2_NOTE
     C, ge = _load_s35_gate()
-    old = sys.argv
-    sys.argv = ["gate_exact", "--mode", "v1"]
+    if C.ROOT.resolve() != C.EXPECTED_ROOT.resolve():
+        pytest.skip(f"frozen s35 harness runs only in {C.EXPECTED_ROOT} (R5; spec §7)")
+    assert C.front_field_present(), "A5 regression: RenderOptions lost front_focus"
+    if not C.MANIFEST.is_file():
+        pytest.skip(f"golden manifest missing: {C.MANIFEST}")
+    C.assert_expected_root()
+    fatal, nonauth = C.authority_problems(C.MANIFEST, C.GOLDEN_DIR, False,
+                                          extra_frozen=("scripts/s33/_common.py",))
+    assert not fatal and not nonauth, (fatal, nonauth)
+    names = C.select_scenes(None)
     try:
-        rc = ge.main()
+        C.check_fixtures()
+        C.tensor_file("v1", "35"); C.tensor_file("v1", "50")
     except (C.Unavailable, FileNotFoundError) as exc:
-        pytest.skip(f"gate inputs unavailable (v1 build / goldens): {exc}")
-    finally:
-        sys.argv = old
-    assert rc == 0, f"gate_exact --mode v1 failed (rc={rc})"
+        pytest.skip(f"gate inputs unavailable: {exc}")
+    errs = C.verify_manifest("v1", names)
+    assert not errs, errs                      # goldens present but wrong = FAIL
+    tail = re.compile(r"^(Loading tensor: .*) \(name=[A-Za-z0-9.-]{1,32}, "
+                      r"sha256=[0-9a-f]{8}\)$", re.M)
+    bad = {}
+    for n in names:
+        got = C.render_scene(n, "v1", True)
+        ls = got["stdout"].splitlines(keepends=True)
+        k = [i for i, ln in enumerate(ls) if ln.rstrip("\n") == U2_NOTE]
+        assert len(k) == 1, (n, len(k))
+        del ls[k[0]]
+        got["stdout"] = tail.sub(r"\1", "".join(ls))
+        if e := ge.compare(C.load_golden("v1", n), got, False):
+            bad[n] = e
+    assert not bad, bad
 
 
 _NATIVE = [

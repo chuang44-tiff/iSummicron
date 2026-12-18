@@ -148,4 +148,4 @@ def test_cli_help_offers_no_legacy_source(capsys):
     for t in TOKENS:
         assert t.lower() not in help_text, t
     lens = next(a for a in p._actions if a.dest == "lens")
-    assert list(lens.choices) == ["35", "50"]
+    assert lens.metavar == "{35,50}"

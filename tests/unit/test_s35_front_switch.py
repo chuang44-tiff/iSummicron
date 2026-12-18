@@ -28,6 +28,7 @@ from summicron.render.api import RenderOptions, render_image
 from tests.fixtures import front_engine_scenes as fes
 from tests.fixtures.synthetic_tensor_v2 import (
     FRONT_DIOPTERS,
+    U2_NOTE,
     write_synthetic_tensor_v1,
     write_synthetic_tensor_v2,
 )
@@ -101,7 +102,7 @@ def _norm_stdout(s: str) -> str:
     use identical file names (Q7), so compare that line by basename only.
     Every other stdout line is compared byte-for-byte."""
     return "\n".join(
-        ("Loading tensor: " + Path(l.split(": ", 1)[1]).name)
+        ("Loading tensor: " + Path(l.split(": ", 1)[1].split(" (name=", 1)[0]).name)
         if l.startswith("Loading tensor:") else l
         for l in s.splitlines()
     )
@@ -131,12 +132,16 @@ def _pair(tmp_path):
 
 
 def test_v1_tensor_on_is_byte_identical_to_off(tmp_path, monkeypatch):
-    """v1 tensor, switch ON == switch OFF (pixels, u8, stdout, warnings)."""
+    """v1 tensor, switch ON vs OFF: pixels identical; stdout differs by exactly the U2 note."""
     v1 = write_synthetic_tensor_v1(tmp_path / "v1.npz")
     depth = _depth_front()
     on, so, eo, wo = _drive(tmp_path, monkeypatch, v1, front_focus=True, depth=depth)
     off, sf, ef, wf = _drive(tmp_path, monkeypatch, v1, front_focus=False, depth=depth)
-    _assert_identical(on, off, so, sf, eo, ef, wo, wf)
+    assert on.output_u8.tobytes() == off.output_u8.tobytes()
+    assert on.output_linear.tobytes() == off.output_linear.tobytes()
+    assert (eo, wo) == (ef, wf)
+    assert so.splitlines().count(U2_NOTE) == 1
+    assert _norm_stdout(so.replace(U2_NOTE + "\n", "", 1)) == _norm_stdout(sf)
     # and no front text leaked into the v1 stdout at all
     assert "front-focus" not in so and "front-pass" not in so
 

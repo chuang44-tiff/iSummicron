@@ -116,9 +116,12 @@ class TestCiWorkflow:
         extras = set(_pyproject()["project"]["optional-dependencies"])
         # 0.5.2: the ``gpu`` extra (mlx, Apple silicon) is deliberately NOT installed
         # in CI; its tests carry importorskip + the ``gpu`` marker and skip cleanly.
+        # 0.5.4 (s36): the ``gui`` extra (pywebview) is NOT installed either: FAST runs
+        # without pywebview (environment-gui.md); the gui tests monkeypatch the import.
         # Every other extra must be installed.
-        for name in extras - {"gpu"}:
+        for name in extras - {"gpu", "gui"}:
             assert name in runs, f"extra {name!r} not installed in CI"
         install = [s.get("run", "") for j in doc["jobs"].values() for s in j["steps"]
                    if "pip install" in s.get("run", "")]
         assert install and not any("gpu" in r or "mlx" in r for r in install), install
+        assert not any("gui" in r or "pywebview" in r for r in install), install

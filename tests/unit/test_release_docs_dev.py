@@ -104,7 +104,7 @@ def test_e_every_notes_file_has_a_changelog_section():
 def test_f_stamp_simulation_leaves_no_placeholder(tmp_path):
     cp = tmp_path / "ov"
     shutil.copytree(OVERLAY, cp)
-    for p in [cp / "README.md", *(cp / "docs").glob("*.md")]:
+    for p in [cp / "README.md", *(cp / "docs").rglob("*.md")]:
         p.write_text(p.read_text().replace("{{VERSION}}", CUR))
     for p in cp.rglob("*.md"):
         assert not re.search(r"\{\{[A-Z0-9_]+\}\}", p.read_text()), p

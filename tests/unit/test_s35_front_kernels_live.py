@@ -112,7 +112,10 @@ def _drive(tmp_path, monkeypatch, tensor_p, *, depth, front_focus, n=N,
         image_path=img, tensor_path=Path(tensor_p), focus_xy=(0.5, 0.5),
         depth_source="lidar", depth_guided="off", depth_mapping="diopter",
         depth_gain=1.0, hdr_source="none", tonemap="ci",
-        front_focus=front_focus, save=False, return_linear=True,
+        front_focus=front_focus,
+        back_blend="legacy",      # s37 REPIN: the oracle models the 0.5.3 (legacy) blend and box
+        box_parity="legacy",
+        save=False, return_linear=True,
         out_dir=tmp_path / "o",
     )
     buf = io.StringIO()

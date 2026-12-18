@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import argparse
 
+from summicron.render._artifacts import LENS_ARTIFACTS
+
 
 def _depth_gain_type(value: str):
     """argparse ``type=`` for ``--depth-gain``: ``'auto'`` or a float.
@@ -71,7 +73,7 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     )
     parser.add_argument(
         "--lens",
-        choices=["35", "50"],
+        metavar="{" + ",".join(LENS_ARTIFACTS) + "}",
         default=None,
         help="35 = 35 mm f/2 ray-traced from the expired US patent 3,006,249, "
              "Example II (default); 50 = 50 mm f/2 double-Gauss (optiland "

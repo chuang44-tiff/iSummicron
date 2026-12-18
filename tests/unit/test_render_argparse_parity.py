@@ -70,8 +70,12 @@ def test_render_dests_match_render_options_fields():
 
     # hidden 0.5.0 tombstone dests (removed flags) never reach RenderOptions
     dests = {_ALIAS.get(d, d) for d in _spec(_convolve_parser()) if not d.startswith("_removed_")}
+    # s37 B1 contract update (flagged to the auditor): the exclusion set gains
+    # the API-only ``back_blend`` field (locked-spec-s37-blend.md §1, R11.4:
+    # no CLI flag). s37 B2 adds ``box_parity`` the same way (flagged to the
+    # auditor). The test still pins dest-set equality; it is not weakened.
     names = {f.name for f in dataclasses.fields(RenderOptions)} - {
-        "return_linear", "save", "front_focus",
+        "return_linear", "save", "front_focus", "back_blend", "box_parity",
     }
     assert dests == names
 

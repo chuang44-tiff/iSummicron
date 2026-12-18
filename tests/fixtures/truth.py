@@ -142,3 +142,87 @@ def assert_stress(kw, ref5, got5, what, abs_max=False):
             f"{what}: {reg} absolute max e {v['til'][0]:.3g} > {ABS_MAX_CEILING}: "
             f"{format_ratio(res)}")
     return res
+
+
+# ---------------------------------------------------------------------------
+# s37 (R20): tent + odd-box truth. ``kw["slab_w"]`` already carries the tent
+# weights (the caller builds them); what is new is the box parity: the kernel
+# is built with ``box_parity="odd"`` and ``is_delta`` is the s37 B2 definition
+# (only the focus node 0 whose raw kernel is a strict centred delta).
+# ---------------------------------------------------------------------------
+
+def truth_gather_odd(kw):
+    """Like ``truth_gather`` but models ``box_parity="odd"``. Returns
+    (diffuse, bright) in float64."""
+    H, W, K = kw["H"], kw["W"], int(kw["scaled_ksize"])
+    ip = kw["img_padded"].astype(np.float64)
+    idf = kw["img_diffuse_padded"].astype(np.float64)
+    ibr = kw["img_bright_padded"].astype(np.float64)
+    hp, wp = ip.shape[:2]
+    sz = (sp_fft.next_fast_len(hp + K - 1), sp_fft.next_fast_len(wp + K - 1))
+    Sf = sp_fft.rfft2(ip, s=sz, axes=(0, 1))
+    Sd = sp_fft.rfft2(idf, s=sz, axes=(0, 1))
+    Sb = sp_fft.rfft2(ibr, s=sz, axes=(0, 1))
+
+    def conv(S, ker):
+        Kf = sp_fft.rfft2(ker.astype(np.float64), s=sz)
+        full = sp_fft.irfft2(S * Kf[..., None], s=sz, axes=(0, 1))
+        return full[K - 1:K - 1 + H, K - 1:K - 1 + W]
+
+    basis = cv._radial_basis_weights(kw["radial_frac_map"], kw["r_centers"])
+    wedge = kw["wedge_idx"]
+    nr = basis.shape[0]
+    out = np.zeros((H, W, 3))
+    out_b = np.zeros((H, W, 3))
+    for d in range(kw["slab_w"].shape[0]):
+        sw = kw["slab_w"][d]
+        if float(sw.max()) < cv._EMPTY_SKIP_THRESH:
+            continue
+        acc = np.zeros((3, H, W))
+        acc_b = np.zeros((3, H, W))
+        wsum = np.zeros((H, W), np.float32)
+        for ri in range(nr):
+            if basis[ri].max() < 0.01:
+                continue
+            kb = cv._build_basis_kernel(
+                ri, d, True, kw["defocus_ratios"], kw["kernels"],
+                kw["kH"], kw["kW"], kw["pix_scale"], kw["scaled_ksize"],
+                box_parity="odd")
+            if cv._basis_is_delta(kw["kernels"], ri, d, kb, "odd"):
+                w = basis[ri].astype(np.float32)
+                wsum += w
+                acc += np.moveaxis(conv(Sf, kb), -1, 0) * w
+                continue
+            for a in range(cv.N_ANG):
+                w = ts.wedge_weight(basis[ri], wedge, a)
+                if w.max() < 0.01:
+                    continue
+                wsum += w
+                theta_a = (a + 0.5) * (2 * np.pi / cv.N_ANG) - np.pi
+                rot = cv.ndimage_rotate(kb, -(theta_a * 180.0 / np.pi + 90.0),
+                                        reshape=False, order=1)
+                rot = np.maximum(rot, 0.0)
+                rot /= rot.sum() + 1e-12
+                rb = cv._bright_stamp(rot, kw["bright_stamp_gain"])
+                acc += np.moveaxis(conv(Sd, rot), -1, 0) * w
+                acc_b += np.moveaxis(conv(Sb, rb), -1, 0) * w
+        wsafe = np.maximum(wsum, 1e-8).astype(np.float64)
+        al = sw.astype(np.float64)
+        out += np.moveaxis(acc / wsafe, 0, -1) * al[..., None]
+        out_b += np.moveaxis(acc_b / wsafe, 0, -1) * al[..., None]
+    return out, out_b
+
+
+def stress_ratio_odd(kw, ref5, got5):
+    """``stress_ratio`` against ``truth_gather_odd`` (same return shape)."""
+    td, tb = truth_gather_odd(kw)
+    truth = td + tb
+    ref = (ref5[0] + ref5[1]).astype(np.float32)
+    til = (got5[0] + got5[1]).astype(np.float32)
+    h, w = truth.shape[:2]
+    out = {}
+    for reg, mask in (("full", None), ("edge", tol.annulus_mask(h, w))):
+        r = _err(ref, truth, mask)
+        t = _err(til, truth, mask)
+        out[reg] = dict(ref=r, til=t, ratio=tuple(t[i] / max(r[i], _FLOOR) for i in (0, 1)))
+    return out

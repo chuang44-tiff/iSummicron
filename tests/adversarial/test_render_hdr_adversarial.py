@@ -21,6 +21,8 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from tests.fixtures.synthetic_tensor_v2 import fixture_scale_keys
+
 from summicron.render.convolve import render
 from tests.fixtures.defocus import render_with_defocus
 
@@ -60,6 +62,7 @@ def _mini_tensor_npz(path: Path) -> Path:
         radial_edges=np.linspace(0.0, 1.0, R + 1).astype(np.float64),
         defocus_ratios=np.linspace(0.0, 1.0, D).astype(np.float64),
         corpus_ref_long_edge=8000,
+        **fixture_scale_keys(R, D, 8000),
         otf_norm_applied=True,
         object_distances_m=np.linspace(0.7, 5.0, D).astype(np.float64),
         focus_distance_m=np.float64(0.7),

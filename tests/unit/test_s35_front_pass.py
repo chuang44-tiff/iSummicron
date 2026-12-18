@@ -95,6 +95,8 @@ def _drive(tmp_path, monkeypatch, tensor_path, *, front_focus, depth,
         hdr_source="none",
         tonemap="ci",
         front_focus=front_focus,
+        back_blend="legacy",      # s37 REPIN: the oracle models the 0.5.3 (legacy) blend and box
+        box_parity="legacy",
         save=False,
         return_linear=True,
         out_dir=tmp_path / "out",

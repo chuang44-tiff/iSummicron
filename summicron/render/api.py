@@ -27,6 +27,8 @@ from typing import Any, Callable, Literal, Mapping
 
 import numpy as np
 
+from summicron.render._artifacts import LENS_ARTIFACTS
+
 # ---------------------------------------------------------------------------
 # Cancellation
 # ---------------------------------------------------------------------------
@@ -59,8 +61,8 @@ class RenderOptions:
     """
 
     image_path: Path
-    tensor_path: Path | None = None  # None → default_tensor_path(lens or "35")
-    lens: Literal["35", "50"] | None = None  # None → "35"; exclusive with tensor_path
+    tensor_path: Path | None = None  # None → default_tensor_path(lens or DEFAULT_LENS)
+    lens: str | None = None  # a key of LENS_ARTIFACTS; None → DEFAULT_LENS; exclusive with tensor_path
     out_path: Path | None = None
     out_dir: Path | None = None
     depth_source: Literal["auto", "lidar", "monocular"] = "auto"
@@ -97,6 +99,17 @@ class RenderOptions:
     # a v1 tensor every render is byte-identical to today, whatever the
     # switch. ``render()`` takes the same keyword.
     front_focus: bool = True
+    # s37 B1 FIXED SWITCH (locked-spec-s37-blend.md §1, R11.4): API-only (no
+    # CLI flag). "tent" = diopter tents on both sides plus the diopter-knee
+    # identity snap; "legacy" = the 0.5.3 metre smoothsteps. Default "tent"
+    # after the s37 REPIN flip (R15.1); ``render()`` takes the same keyword
+    # and keeps "legacy" (R11.5 O-7b).
+    back_blend: Literal["legacy", "tent"] = "tent"
+    # s37 B2 FIXED SWITCH (locked-spec-s37-blend.md §1, R11.4): API-only.
+    # "odd" = even zoomed sides get K = Z + 1 by one affine resample (R7) and
+    # is_delta is true only for the focus delta node; "legacy" = the 0.5.3 box.
+    # Default "odd" after the s37 REPIN flip (R15.1); ``render()`` keeps "legacy".
+    box_parity: Literal["legacy", "odd"] = "odd"
 
     def __post_init__(self) -> None:
         """CLI-1b C4: invariants formerly enforced only by ``_validate_args``.
@@ -110,6 +123,16 @@ class RenderOptions:
         # s35 A5: the fixed front switch is a strict bool (non-bool rejected).
         if not isinstance(self.front_focus, bool):
             raise ValueError("front_focus must be a bool")
+        # s37 B1: the back-blend switch (a non-str value is rejected too).
+        if not isinstance(self.back_blend, str) or self.back_blend not in (
+            "legacy", "tent",
+        ):
+            raise ValueError("back_blend must be 'legacy' or 'tent'")
+        # s37 B2: the box-parity switch (a non-str value is rejected too).
+        if not isinstance(self.box_parity, str) or self.box_parity not in (
+            "legacy", "odd",
+        ):
+            raise ValueError("box_parity must be 'legacy' or 'odd'")
         if self.focus_xy is not None:
             x, y = self.focus_xy
             if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
@@ -194,6 +217,10 @@ class RenderOptions:
                 )
             if not isinstance(_g, float):
                 object.__setattr__(self, "depth_gain", float(_g))
+        if self.lens is not None and (not isinstance(self.lens, str) or self.lens not in LENS_ARTIFACTS):
+            raise ValueError(
+                f"--lens must be one of {', '.join(LENS_ARTIFACTS)}; got {self.lens!r}"
+            )
         for _name, _flag, _allowed in _ENUM_FIELDS:
             if getattr(self, _name) not in _allowed:
                 raise ValueError(
@@ -341,7 +368,6 @@ _ENUM_FIELDS = (
     ("hdr_source", "--hdr-source", ("auto", "none", "macos")),
     ("tonemap", "--tonemap", ("auto", "ci", "input-lut")),
     ("shadow_match_mode", "--shadow-match-mode", ("off", "on")),
-    ("lens", "--lens", ("35", "50", None)),
     ("bright_stamp", "--bright-stamp", ("auto", "peak", "l1")),
     ("engine", "--engine", ("reference", "tiled", "gpu")),
 )

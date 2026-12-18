@@ -322,6 +322,66 @@ class FrontPartition:
         return w if dtype is None else w.astype(dtype, copy=False)
 
 
+class TentFrontPartition(FrontPartition):
+    """s37 B1 (locked-spec-s37-blend.md §2.1): the front partition as linear
+    hats in DIOPTERS in front of the focus, ONE row resident.
+
+    Subclasses :class:`FrontPartition` so :func:`_weights_f32` keeps it lazy.
+    Same inputs and the same ``_front_grid`` validation / ``active`` mask.
+    Node coordinates ``n_f[j] = 1/od_f[j] - 1/od_f[0]``; pixel coordinate
+    ``x_f = clip(1/max(-c, 1e-6) - 1/od_f[0], 0, n_f[-1])``, float64 (held,
+    8 B/px, as the parent holds ``c`` + ``wsum`` in float32); row j is the
+    hat on (x_f, n_f), zero where not ``active``, cast to float32 last. The
+    rows sum to 1 on active pixels with no normalisation.
+    """
+
+    def __init__(self, z_t, front, od_front_with_focus):
+        c, grid, _beyond, active = _front_grid(z_t, front, od_front_with_focus)
+        od = -grid.astype(np.float64)
+        self._n = 1.0 / od - 1.0 / od[0]
+        x = c.astype(np.float64)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            np.negative(x, out=x)
+            np.maximum(x, 1e-6, out=x)
+            np.reciprocal(x, out=x)
+            x -= 1.0 / od[0]
+            np.clip(x, 0.0, self._n[-1], out=x)
+        self._x = x
+        del x
+        self._off = ~(active & np.isfinite(self._x))  # 1 B/px, inactive or NaN
+        self.shape = (od.shape[0],) + tuple(c.shape)
+        self._cache_j = -1
+        self._cache = None
+
+    def row(self, j):
+        j = int(j)
+        G = self.shape[0]
+        if not 0 <= j < G:
+            raise IndexError(f"row {j} out of range for {G} rows")
+        if j != self._cache_j:
+            self._cache = None
+            n, x = self._n, self._x
+            with np.errstate(invalid="ignore"):
+                w = None
+                if j > 0:
+                    w = x - n[j - 1]
+                    w /= n[j] - n[j - 1]
+                if j < G - 1:
+                    fall = n[j + 1] - x
+                    fall /= n[j + 1] - n[j]
+                    if w is None:
+                        w = fall
+                    else:
+                        np.minimum(w, fall, out=w)
+                        del fall
+                np.clip(w, 0.0, 1.0, out=w)
+            w[self._off] = 0.0
+            self._cache = w.astype(np.float32)
+            del w
+            self._cache_j = j
+        return self._cache
+
+
 def _weights_f32(w_f):
     """``w_f`` as the plan/omega code reads it: a :class:`FrontPartition`
     stays lazy, anything else is the usual float32 array."""
@@ -420,6 +480,7 @@ def _front_plan(
     radial_frac_map, r_centers, wedge_idx, pix_scale, H, W,
     bright_thresh, bright_pass_region_size, bright_pass_floor,
     bright_pass_norm_pct, bright_stamp_gain, v2c,
+    box_parity="legacy",
 ):
     """The shared front plan (locked-spec-s35-engines.md §2.1): every piece of
     non-convolution state of one composite, built ONCE per render by shared
@@ -548,6 +609,8 @@ def _front_plan(
         "region_cc": S,
         "bright_stamp_gain": bright_stamp_gain,
         "v2c": v2c,
+        # s37 B2: present only when not legacy (legacy plan keys unchanged).
+        **({"box_parity": box_parity} if box_parity != "legacy" else {}),
     }, {
         # C7: split products materialised on read (cached, so every reader
         # gets the identical object; byte-identical to the pre-C7 build),
@@ -745,6 +808,9 @@ def reference_executor(plan, j, row, *, cancel=None):
     kf_all = plan["kf_all"]
     basis_crops = plan["basis_crops"]
     bright_stamp_gain = plan["bright_stamp_gain"]
+    # s37 B2: passed only when not legacy (legacy call lists unchanged).
+    _pkw = ({"box_parity": plan["box_parity"]}
+            if "box_parity" in plan else {})
 
     col_full = row["col_full"]
     col_diff = row["col_diff"]
@@ -786,6 +852,7 @@ def reference_executor(plan, j, row, *, cancel=None):
             bright_stamp_gain=bright_stamp_gain,
             slab_support=None,  # E5: the output-side skip is never passed
             basis_crops=basis_crops,
+            **_pkw,
         )
     del fft_c  # C7: colour spectra dead — free before the coverage set
     _release_freed_memory()  # C7b
@@ -825,6 +892,7 @@ def reference_executor(plan, j, row, *, cancel=None):
             bright_stamp_gain=bright_stamp_gain,
             slab_support=None,
             basis_crops=basis_crops,
+            **_pkw,
         )
     del fft_v  # C7: coverage spectra dead — only the two hoisted V2c
     # states stay resident across the rows.
@@ -902,6 +970,7 @@ def reference_executor(plan, j, row, *, cancel=None):
                 bright_stamp_gain=bright_stamp_gain,
                 slab_support=None,
                 basis_crops=basis_crops,
+                **_pkw,
             )
         if not _keep:
             del fft_ci
@@ -930,6 +999,7 @@ def reference_executor(plan, j, row, *, cancel=None):
                 bright_stamp_gain=bright_stamp_gain,
                 slab_support=None,
                 basis_crops=basis_crops,
+                **_pkw,
             )
         if not _keep:
             del fft_cv
@@ -1036,7 +1106,7 @@ def front_composite(
     radial_frac_map, r_centers, wedge_idx, pix_scale, H, W,
     bright_thresh, bright_pass_region_size, bright_pass_floor,
     bright_pass_norm_pct, bright_stamp_gain, cancel=None,
-    executor=None,
+    executor=None, box_parity="legacy",
 ):
     """s35 B3 Tier B front-over composite (locked-spec-s35-composite.md §2.2-2.6).
 
@@ -1120,6 +1190,7 @@ def front_composite(
         bright_pass_norm_pct=bright_pass_norm_pct,
         bright_stamp_gain=bright_stamp_gain,
         v2c=_v2c,
+        **({"box_parity": box_parity} if box_parity != "legacy" else {}),
     )
 
     C_F = np.zeros((H, W, 3), dtype=np.float32)

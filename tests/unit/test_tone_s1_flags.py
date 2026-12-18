@@ -1,6 +1,7 @@
 """S1 tone fix G plumbing: --tonemap input-lut, --bright-pass-thresh auto."""
 from __future__ import annotations
 
+import re
 import io
 import subprocess
 import sys
@@ -171,7 +172,7 @@ def test_input_lut_auto_threshold_and_suffix(tmp_path):
     assert cap["sink"]["bright_thresh"] == pytest.approx(thr)
     assert cap["loads"] == 1
     assert f"bright-pass thr: {thr:g} (auto" in cap["out"]
-    assert cap["saved"]["name_suffix"].endswith("_tlut")
+    assert re.sub(r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}", "", cap["saved"]["name_suffix"]).endswith("_tlut")  # s39 tag
     assert cap["u8"].dtype == np.uint8
 
 

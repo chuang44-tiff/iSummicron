@@ -2,6 +2,41 @@
 
 All notable changes to **iSummicron** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.5.4] — 2026-12-18
+
+Back-of-focus transition fix. Before 0.5.4, a pixel just behind your subject stayed crisp with a halo and then switched to blur within a short distance. Now the blur grows steadily behind the focus plane. This is on by default, and every render changes.
+
+### Changed
+
+- **Behind-focus shapes retraced with optiland on a diopter list.** Both lenses keep the in-focus slot plus 10 traced distances behind it, now at 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2 and 1.3786 diopters behind the 0.7 m focus (about 0.753, 0.814, 0.886, 0.972, 1.077, 1.207, 1.591, 2.333, 4.375 and 20 m). In 0.5.3 the distances were spaced in meters, so the first traced blur shape sat 0.41 D from the focus with nothing between. Every node is a real trace (nothing interpolated, mirrored or copied). The far node (20 m, the 1.379 D cap) and the whole front block are byte-identical to 0.5.3, and the behind-focus box stays 183 × 183 px. The table files are a little smaller: the 35 mm from 4.7 MB to 4.2 MB, the 50 mm from 7.0 MB to 5.4 MB. The file layout is unchanged (schema 2.0) except for one new key, `back_diopters`.
+- **Tent weights.** Layers are blended with weights that are straight lines in diopters on the whole list, back and front, so at most two layers overlap per pixel and the sharp copy is gone at the first blurred layer. Before, the weights were flat-topped smooth curves in meters, and the sharp copy kept weight out to about 0.7 D. `RenderOptions(back_blend="legacy")` brings the 0.5.3 weights back.
+- **Odd shape box.** A scaled shape with an even side is now resampled once to the next odd side instead of being padded around the center. That removes a half-pixel shift and the seam where the behind-focus and in-front shapes meet. `RenderOptions(box_parity="legacy")` brings the 0.5.3 box back. Output sizes whose scaled shapes are under one pixel (`--downres 7`, `12`) still render.
+- **Detail near the focus changes.** The in-focus zone is narrow: about 60 to 70% of the fine detail is kept 0.1 D either side of the focus. Front weights are tents too, so the detail kept 0.1 D in front of the focus is lower than in 0.5.3 (on a synthetic receding plane at 2048 px, the 35 mm lens goes from 0.95 to 0.81 of the input's fine detail and the 50 mm lens from 0.97 to 0.61).
+- **The fast engines follow.** `tiled` and `gpu` stay within their 0.5.2 and 0.5.3 accuracy limits against `reference`, with no fallback. On the sample photo, a photo with content in front of focus and synthetic scenes, for both lenses, `tiled` stays within p99.9 error 1e-6 and `gpu` within 1e-5.
+- `RenderOptions.back_blend` and `RenderOptions.box_parity` are Python only (no command-line flag). The low-level `render()` function keeps the 0.5.3 values as its own defaults, as it does for `front_focus`.
+- A short report with before and after crops and the detail-against-distance curves is in [docs/reports/0.5.4.md](docs/reports/0.5.4.md).
+
+- **Your own lens table: `--tensor` and `RenderOptions(tensor_path=...)` take any PSF table that passes the loader's checks**, for example one built with `scripts/build_psf/` from a lens prescription. The table must carry `efl_mm`, `pixel_pitch_um` (plus `front_pixel_pitch_um` for schema 2.0) and `corpus_ref_long_edge`, and the pitch must match the focal length within 0.1%; otherwise the render stops with one `render:` line instead of drawing bokeh at the wrong size. Tables built with `scripts/build_psf/` since 0.5.0 already qualify. A render from your own table adds `_t-<name>-<hash8>` to the output file name, and `--tensor` still cannot be combined with `--lens`. The file keys, including the new `back_diopters`, are listed in the export contract in the repository. An unknown `--lens` value now prints one `render:` line and exits 2.
+- **A desktop app, Bokeh Lab.** `isummicron gui` opens a window on the real renderer: load a Portrait photo, tap the focus point and render. Install it with `pip install 'isummicron[gui]'` (adds pywebview 6.2.1). It needs macOS on Apple silicon; elsewhere, or without pywebview, `isummicron gui` prints one `gui:` line and exits 2. It renders with the fast `tiled` engine, with front-of-focus blur always on, and refuses photos without LiDAR depth.
+
+### Known limits
+
+- The in-focus zone is narrow, and detail just in front of the focus is lower than in 0.5.3.
+- A thin object in front of the focus can have its blur cut at its own outline, because the fast engines gather the front blur only inside the object's silhouette. Planned for a later release.
+- The 8 hard 45 degree boundaries of the field rotation are unchanged. Planned for a later release.
+- A table built by hand is not checked for interpolated behind-focus nodes: the loader rejects an exact copy of another traced node, but not a blend of two neighbors.
+
+### Migrating to 0.5.4
+
+| If you used | Now |
+|---|---|
+| Any render | The output changes (new tables, tent weights, odd box). |
+| The 0.5.3 look | Only from Python, with a 0.5.3 table through `tensor_path` and `RenderOptions(back_blend="legacy", box_parity="legacy")`. There is no command-line switch. |
+| `--tensor` with a table built by 0.5.3 or earlier | Still loads. The renderer reads the distances from the file and renders with tent weights (a fixed 0.1 D snap width) and the odd box. |
+| The new 0.5.4 table files in 0.5.3 or earlier | They load (the schema string is still 2.0) but render with the old weights, so they do not show the new transition. |
+| Code that reads the behind-focus distances | Read them from the file (`object_distances_m`, `back_diopters`, `signed_diopters`). The grid is no longer geometric in meters. |
+| Rebuilding a table with `scripts/build_psf/` | Add `--back-diopters 0.1,0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.2,cap` to the 0.5.3 build command for the 0.5.4 behind-focus list. Without it the build uses the 0.5.3 list. |
+
 ## [0.5.3.1] — 2026-12-05
 
 ### Fixed
@@ -220,6 +255,7 @@ JPG output is bit-exact at md5 level across 0.1.0 ↔ 0.2.0 on the canonical ben
 - Bring-your-own-tensor format documented in README.
 - Memory guard rejects pathological renders with actionable `--downres N` suggestion.
 
+[0.5.4]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.3.1...v0.5.4
 [0.5.3.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.3...v0.5.3.1
 [0.5.3]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.2.1...v0.5.3
 [0.5.2.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.2...v0.5.2.1

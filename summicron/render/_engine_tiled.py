@@ -243,6 +243,8 @@ def tiled_layered_gather(
     threads=None,
     _tile_n=None,
     _skip_holes=False,
+    box_parity="legacy",
+    bank_node=None,
 ):
     """Tiled overlap-save counterpart of ``convolve._layered_gather_diffuse``.
 
@@ -251,6 +253,17 @@ def tiled_layered_gather(
     ``(output, output_bright, weight_sum, delta_weight_sum, acc_alpha)``.
     ``threads`` and ``_tile_n`` are test-only.
     """
+    # s37 C2: validate (same messages as ``ts.slab_bank``); the keywords reach
+    # ``slab_bank`` only under odd (legacy call list unchanged).
+    if not isinstance(box_parity, str) or box_parity not in ("legacy", "odd"):
+        raise ValueError("box_parity must be 'legacy' or 'odd'")
+    if bank_node is not None and (
+        isinstance(bank_node, bool)
+        or not isinstance(bank_node, (int, np.integer)) or bank_node < 0
+    ):
+        raise ValueError("bank_node must be None or a non-negative int")
+    _bp_kw = ({"box_parity": box_parity, "bank_node": bank_node}
+              if box_parity != "legacy" else {})
     from summicron.render.api import CancelledError
 
     K = int(scaled_ksize)
@@ -374,6 +387,7 @@ def tiled_layered_gather(
                 bright_stamp_gain=bright_stamp_gain,
                 gmax_ri=stats.gmax_ri, gmax_ria=stats.gmax_ria,
                 bank_flags=bank_flags,
+                **_bp_kw,
             )
             bank = [u for u in units if u.bank]
             if bank:
@@ -478,6 +492,7 @@ def tiled_front_call(
     cancel=None,
     threads=None,
     _tile_n=None,
+    box_parity="legacy",
 ):
     """One front call of the tiled engine (Route A, locked-spec-s35-engines.md
     §2.1): the UNCHANGED 0.5.2 :func:`tiled_layered_gather` driven with a
@@ -502,7 +517,9 @@ def tiled_front_call(
       never a mirrored/flipped/reused back kernel: slab index 0 carries no
       special meaning (fact 4) — ``_build_basis_kernel`` with ``use_idx=True``
       reads ``kernels[ri, 0] == kf_all[ri, j]``, and the S2 delta / is_delta
-      branches are keyed on content, so row 0 (``_make_delta(Hf)``) still
+      branches are keyed on content under legacy and on the NODE index
+      under ``box_parity='odd'`` (s37 C2: this call passes ``bank_node=j``,
+      since the one-node view always shows d = 0), so row 0 (``_make_delta(Hf)``) still
       maps to the exact ``_make_delta(front_scaled)`` delta unit.
     * Front geometry only: ``K = front_scaled``, ``pad = front_pad``, its own
       N from ``tile_n_for_ksize`` and its own tile plan — never the back
@@ -527,6 +544,8 @@ def tiled_front_call(
     kernels = kf_all[:, j:j + 1]                        # VIEW, row j at index 0
     Hf = int(kf_all.shape[-1])
     img_lin = img_full_pad[front_pad:front_pad + H, front_pad:front_pad + W]
+    _bp = ({"box_parity": box_parity, "bank_node": int(j)}
+           if box_parity != "legacy" else {})
     output, output_bright, weight_sum, _delta_weight_sum, _acc_alpha = (
         tiled_layered_gather(
             depth_m=np.zeros((H, W), dtype=np.float32),
@@ -555,6 +574,7 @@ def tiled_front_call(
             threads=threads,
             _tile_n=_tile_n,
             _skip_holes=True,
+            **_bp,
         )
     )
     # Zero outside the read region (§2.1; never the holes-path donor or

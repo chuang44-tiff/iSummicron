@@ -302,8 +302,12 @@ def test_full_bank_every_slab_bin_wedge_label_identity_and_impulse(
         else:
             assert wedges == set(range(cv.N_ANG)), (d, ri, wedges)
     n_rot = sum(1 for _, _, a in keys if a is not None)
-    # rotated (wedge) units in at least 9 of the 11 slabs (d0 is the delta)
-    assert len({d for d, _, a in keys if a is not None}) >= D - 2, keys
+    # rotated (wedge) units in at least 9 of the 11 slabs (d0 is the delta);
+    # R16.3: the sub-pixel nodes (data-measured at this K, exact count) are
+    # excluded from that minimum.
+    sub = _subpixel_nodes(lens, K)
+    assert len(sub) == {("35", 17): 3, ("50", 17): 1, ("35", 67): 0}[(lens, K)], sorted(sub)
+    assert len({d for d, _, a in keys if a is not None}) >= D - 2 - len(sub), keys
     # same bank content and order as the reference actually transformed
     assert tiled_hashes == ref_hashes
     print(f"lens {lens} K={K}: {len(keys)} units ({n_rot} rotated), "
@@ -343,14 +347,43 @@ def test_per_unit_impulse_check_catches_a_spectrum_on_the_wrong_unit(monkeypatch
 # 3: impulse grid, per-light crops
 # --------------------------------------------------------------------------
 
-def _depth_cycle(tensor):
+def _depth_cycle(tensor, skip=frozenset()):
+    """Node and between-node depths. ``skip`` (R16.3) holds sub-pixel node
+    indices (zoomed kernels that measure as a single pixel at the test K):
+    those nodes, and the between-node depths lying wholly between sub-pixel
+    nodes (the focus delta node 0 counts as one), are left out."""
     od = np.asarray(tensor["object_distances_m"], np.float64)
-    nodes = [float(od[i]) for i in range(1, len(od))]
-    mids = [float(np.sqrt(od[i] * od[i + 1])) for i in range(len(od) - 1)]
-    return [x for p in zip(nodes, mids) for x in p]
+    sub = set(skip) | ({0} if skip else set())
+    out = []
+    for i in range(1, len(od)):
+        if i not in skip:
+            out.append(float(od[i]))
+        m = i - 1                                   # mid between node m and m+1
+        if not (m in sub and (m + 1) in sub):
+            out.append(float(np.sqrt(od[m] * od[m + 1])))
+    return out
 
 
-def impulse_grid(h, w, amp, *, lens="35", n_az=16):
+def _subpixel_nodes(lens, K):
+    """R16.3: nodes d >= 1 whose zoomed kernels, in EVERY radial bin, are
+    single-pixel-dominated at side K (the delta-predicate the bank uses).
+    Computed from the data, never by index."""
+    t = _tensor(lens)
+    kern = t["kernels"]
+    kH = kern.shape[2]
+    out = []
+    for d in range(1, kern.shape[1]):
+        flags = []
+        for ri in range(kern.shape[0]):
+            b = cv._build_basis_kernel(ri, d, True, t["defocus_ratios"], kern,
+                                       kH, kH, K / kH, K)
+            flags.append(_is_delta(b))
+        if all(flags):
+            out.append(d)
+    return frozenset(out)
+
+
+def impulse_grid(h, w, amp, *, lens="35", n_az=16, skip=frozenset()):
     """Single-pixel lights at 12 radii x ``n_az`` azimuths (even index on a
     wedge boundary, odd mid-wedge) plus 3 corner lights per corner
     (radial_frac 0.92 / 0.95 / 0.98). Depth: nearest-light cells cycling over
@@ -360,7 +393,7 @@ def impulse_grid(h, w, amp, *, lens="35", n_az=16):
     rc = 0.5 * (edges[:-1] + edges[1:])
     cy, cx = (h - 1) / 2.0, (w - 1) / 2.0
     maxr = float(np.hypot(cy, cx))
-    depths = _depth_cycle(t)
+    depths = _depth_cycle(t, skip)
     img = np.zeros((h, w, 3), np.float32)
     lights = []
     pos = set()
@@ -424,8 +457,8 @@ def judge_lights(ref_tot, got_tot, lights, K):
     return fails, rows
 
 
-def _grid_case(h, w, K, n_tile, amp, gain, lens="35"):
-    img, depth, lights = impulse_grid(h, w, amp, lens=lens)
+def _grid_case(h, w, K, n_tile, amp, gain, lens="35", skip=frozenset()):
+    img, depth, lights = impulse_grid(h, w, amp, lens=lens, skip=skip)
     kw = _kw(img, depth, lens=lens, K=K, thresh=1.0, gain=gain)
     rf = kw["radial_frac_map"]
     edges = np.asarray(_tensor(lens)["radial_edges"])
@@ -569,7 +602,11 @@ MUTANTS = ["rot_sign", "one_wedge", "wedge_off_by_one", "one_bin", "one_slab",
 
 @lru_cache(maxsize=None)
 def _mutant_reference():
-    kw, lights = _grid_case(301, 301, 17, 40, 16.0, 2.0)
+    # R16.3: at K=17 nodes 1 to 3 (0.1 to 0.3 D) collapse to single-pixel
+    # units; lights are not placed at those depths (exact count asserted).
+    skip = _subpixel_nodes("35", 17)
+    assert len(skip) == 3, sorted(skip)
+    kw, lights = _grid_case(301, 301, 17, 40, 16.0, 2.0, skip=skip)
     return kw, lights, _total(_ref(kw))
 
 
@@ -691,7 +728,15 @@ def test_slab_bank_yields_every_bin_and_wedge_and_skips_only_by_global_maxima():
     keys = {(u.ri, u.a) for u in units}
     assert all(ri != 4 for ri, _ in keys)
     assert (7, 3) not in keys
-    assert len(keys) == (nr - 1) * cv.N_ANG - 1
+    # R16.3: radial bins whose zoomed kernel at this node is single-pixel
+    # dominated (data-measured) give one delta unit, not N_ANG wedge units.
+    delta_ri = [ri for ri in range(nr) if _is_delta(cv._build_basis_kernel(
+        ri, 6, True, t["defocus_ratios"], t["kernels"], kH, kH, K / kH, K))]
+    assert len(delta_ri) == 5, delta_ri
+    n_delta_kept = sum(1 for ri in delta_ri if ri != 4)
+    n_delta_wedge_dropped = 0 if 7 in delta_ri else 1       # (7, 3) only exists if ri 7 is rotated
+    assert len(keys) == ((nr - 1 - n_delta_kept) * cv.N_ANG + n_delta_kept
+                         - n_delta_wedge_dropped)
     # a non-bank unit still exists as a weight unit (weight sums intact)
     nb = full.copy()
     nb[2, 5] = False

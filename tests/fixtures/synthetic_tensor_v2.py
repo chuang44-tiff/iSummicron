@@ -39,6 +39,21 @@ H_FRONT = 203           # odd, > H_BACK (larger-odd-front-box shape; the
 # The ruled FH2 list (Q2b/Q2c), D: 0.1 ... 2.0 -> F = 12.
 FRONT_DIOPTERS = (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0)
 FOCUS_M = 0.7
+FIXTURE_EFL_MM = 35.0
+FIXTURE_PITCH_FACTOR = 1.4422   # literal on purpose: independent of convolve._PITCH_FACTOR
+
+
+def fixture_pitch_um(corpus_ref, efl_mm=FIXTURE_EFL_MM) -> float:
+    return efl_mm * 1000.0 * FIXTURE_PITCH_FACTOR / float(corpus_ref)
+
+
+def fixture_scale_keys(R, D, corpus_ref, efl_mm=FIXTURE_EFL_MM) -> dict:
+    return {"efl_mm": np.float64(efl_mm),
+            "pixel_pitch_um": np.full((R, D), fixture_pitch_um(corpus_ref, efl_mm), np.float64)}
+
+
+U2_NOTE = ("note: tensor schema 1.0 has no front-of-focus nodes; front_focus ignored, "
+           "nearer-than-focus pixels use the folded back kernels")
 
 
 def _gauss(size: int, cy: float, cx: float, sy: float, sx: float) -> np.ndarray:
@@ -139,6 +154,7 @@ def make_synthetic_v1_dict(
         ),
         "focus_distance_m": np.array(FOCUS_M),
         "corpus_ref_long_edge": np.int64(5712),
+        **fixture_scale_keys(R, D, 5712),
         "delta_guard_applied": np.array(True),
         "otf_norm_applied": np.array(False),
         "schema_version": np.array("1.0"),
@@ -169,7 +185,7 @@ def make_synthetic_v2_dict(
         np.asarray(front_diopters, dtype=np.float64),
         front_transmission=np.full((R, F), 0.98, dtype=np.float64),
         front_transmission_nominal_disc=np.full((R, F), 1.0, dtype=np.float64),
-        front_pixel_pitch_um=np.full((R, F), 0.8, dtype=np.float64),
+        front_pixel_pitch_um=np.full((R, F), fixture_pitch_um(5712), dtype=np.float64),
         front_build=np.array("optiland 0.9.1 seed=24 rays_grid=1600 git=s35-a1"),
     )
 

@@ -75,7 +75,7 @@ def test_lens_choices_exact():
         found = [a for q in parsers for a in q._actions if "--lens" in a.option_strings]
         assert found, "no --lens action"
         for a in found:
-            assert set(a.choices) == {"35", "50"}
+            assert a.choices is None and a.metavar == "{35,50}"
             assert a.default is None
 
 

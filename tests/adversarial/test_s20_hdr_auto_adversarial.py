@@ -13,6 +13,8 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+
+from tests.fixtures.synthetic_tensor_v2 import U2_NOTE
 from PIL import Image
 
 from summicron.render import _hdr_detect as hl
@@ -339,7 +341,8 @@ def test_old_look_pipeline_emits_no_auto_chatter(tmp_path):
               depth_mapping="linear", tonemap="ci", bright_pass_thresh=1.0,
               hdr_source="macos")
     res, out = _run(o, ps)
-    assert "Resolved:" not in out and "note:" not in out
+    assert "Resolved:" not in out
+    assert out.count("note:") == out.count(U2_NOTE) == 1
 
 
 def test_renderoptions_defaults_equal_parser_defaults():

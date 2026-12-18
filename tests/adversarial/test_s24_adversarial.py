@@ -324,7 +324,8 @@ def test_shipped_tensor_integrity(lens):
         # every non-d0 node is a real spread kernel, not a stray delta
         assert np.all(k[:, 1:].max(axis=(2, 3)) < 1.0)
         np.testing.assert_array_equal(z["radial_edges"], rk.RADIAL_EDGES)
-        np.testing.assert_array_equal(z["object_distances_m"], rk.OBJECT_DISTANCES_M)
+        # s37 REPIN: the shipped back grid is the v3 retrace (rk.OBJECT_DISTANCES_M stays the 0.5.3 grid, O-D3)
+        np.testing.assert_array_equal(z["object_distances_m"], np.array([0.7, 0.7526881720430108, 0.813953488372093, 0.8860759493670887, 0.9722222222222223, 1.0769230769230769, 1.206896551724138, 1.590909090909091, 2.333333333333333, 4.374999999999998, 20.0]))
         np.testing.assert_array_equal(z["defocus_ratios"], rk.DEFOCUS_RATIOS)
         assert str(z["schema_version"]) == "2.0"
         # s35 schema 2.0 (layout L-sep): the back block above is the v1 block,

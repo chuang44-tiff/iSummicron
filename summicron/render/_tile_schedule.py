@@ -269,7 +269,8 @@ class Unit:
 
 
 def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
-              scaled_ksize, bright_stamp_gain, gmax_ri, gmax_ria, bank_flags):
+              scaled_ksize, bright_stamp_gain, gmax_ri, gmax_ria, bank_flags,
+              box_parity="legacy", bank_node=None):
     """Weight units of slab ``d`` in reference order (ri ascending, then a
     ascending), with the reference's rotated, renormalised, stamped kernels
     for bank units.
@@ -277,7 +278,22 @@ def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
     ``gmax_ri`` / ``gmax_ria`` are the full-frame maxima (global skips);
     ``bank_flags[ri, a]`` (a == N_ANG for is_delta) is True when the unit's
     ``(w > 0) & (sw != 0)`` set is non-empty anywhere in the frame.
+
+    s37 C1: ``box_parity`` (keyword-only; "legacy" default) and ``bank_node``.
+    Under "odd" the builder gets ``box_parity="odd"`` and ``is_delta`` is the
+    R10.4 definition ``_cv._basis_is_delta`` on the node's identity:
+    ``bank_node`` when given, else ``d``. Front calls pass a one-node view of
+    the front bank (d is always 0 there), so they must pass ``bank_node=j``;
+    the node is never inferred from index 0 of a view. ``bank_node`` is read
+    only under odd; under legacy the content test decides, as before.
     """
+    if not isinstance(box_parity, str) or box_parity not in ("legacy", "odd"):
+        raise ValueError("box_parity must be 'legacy' or 'odd'")
+    if bank_node is not None and (
+        isinstance(bank_node, bool) or not isinstance(bank_node, (int, np.integer))
+        or bank_node < 0
+    ):
+        raise ValueError("bank_node must be None or a non-negative int")
     K = int(scaled_ksize)
     units: list[Unit] = []
     for ri in range(nr):
@@ -286,6 +302,7 @@ def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
         kernel_base = _cv._build_basis_kernel(
             ri, d, True, defocus_ratios, kernels,
             kH, kW, pix_scale, scaled_ksize,
+            **({"box_parity": box_parity} if box_parity != "legacy" else {}),
         )
         if kernel_base.shape != (K, K):
             raise ValueError(
@@ -293,6 +310,10 @@ def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
                 f"{kernel_base.shape} (expected {(K, K)}); use --engine reference"
             )
         is_delta = kernel_base.max() > 0.5 * kernel_base.sum()
+        if box_parity != "legacy":
+            is_delta = _cv._basis_is_delta(
+                kernels, ri, d if bank_node is None else bank_node,
+                kernel_base, box_parity)
         if is_delta:
             bank = bool(bank_flags[ri, _cv.N_ANG])
             units.append(Unit(ri, None, bank, kernel_base if bank else None))

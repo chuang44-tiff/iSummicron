@@ -217,7 +217,7 @@ def save_tensor(path, tensor_dict: dict) -> None:
 
 SCHEMA_VERSION_V2 = "2.0"
 FOCUS_INDEX_V2 = 10                  # shared focus delta in the signed view
-N_BACK_V2 = FOCUS_INDEX_V2 + 1       # 11 back nodes: [focus delta, 0.98 ... 20 m]
+N_BACK_V2 = FOCUS_INDEX_V2 + 1       # 11 back nodes: [focus delta, 10 traced nodes]; the grid is read from the file
 MIN_FRONT_BOX_V2 = 183               # E10: front box sized to the PSF, floored at the v1 box
 _V2_MIN_VALUE = -1e-6                # §2 kernel floor (same floor as the v1 loader)
 _V2_L1_TOL = 1e-6                    # per-node float32 L1 = 1 tolerance (the v1 G-T tolerance; audit round 1)
@@ -539,6 +539,29 @@ def validate_v2(npz) -> None:
                 f"(the shared focus delta of the signed view)"
             )
 
+    # s37 A3 (E10-style): only a file that stores back_diopters (a v3 retrace) is held to the
+    # re-use guard; v1/v2 files validate exactly as in 0.5.3.1. Every traced back node
+    # (d >= 1, never the shared delta d0) must be its own trace: no exact copy of another
+    # (r, d), in any of the 8 dihedral orientations (non-adjacent, cross-bin, mirrored).
+    # An interpolated midpoint needs a residual threshold nobody has ruled (open item).
+    if "back_diopters" in files and D > 2:
+        seen: dict = {}
+        for r in range(R):
+            for d in range(1, D):
+                a = kraw[r, d]
+                digs = {hashlib.sha256(np.ascontiguousarray(np.rot90(t, k)).tobytes()).digest()
+                        for t in (a, a.T) for k in range(4)}
+                for dig in digs:
+                    prev = seen.get(dig)
+                    if prev is not None and prev != (r, d):
+                        raise ValueError(
+                            f"kernels back nodes (r={r}, d={d}) and (r={prev[0]}, d={prev[1]}) "
+                            f"are byte-equal copies (up to rotation or mirror); "
+                            f"every traced back node must be its own trace"
+                        )
+                for dig in digs:
+                    seen[dig] = (r, d)
+
     radial_edges = np.asarray(get("radial_edges"), dtype=np.float64)
     if radial_edges.shape != (R + 1,):
         raise ValueError(f"radial_edges length {radial_edges.shape} != R+1 = {R + 1}")
@@ -571,6 +594,26 @@ def validate_v2(npz) -> None:
     focus = float(focus_raw)
     if not (np.isfinite(focus) and focus > 0):
         raise ValueError(f"focus_distance_m must be positive finite; got {focus}")
+
+    # s37 A3: a v3 file (retraced back grid) stores back_diopters, the 10
+    # traced back nodes in diopters behind the focus (no leading 0). v1/v2
+    # files do not carry the key and are accepted as before.
+    if "back_diopters" in files:
+        bd = np.asarray(get("back_diopters"), dtype=np.float64)
+        if bd.shape != (D - 1,):
+            raise ValueError(f"back_diopters length {bd.shape} != D - 1 = {(D - 1,)}")
+        if not np.all(np.isfinite(bd)):
+            raise ValueError("back_diopters contains non-finite values")
+        if not np.all(np.diff(bd) > 0):
+            raise ValueError("back_diopters must be strictly increasing")
+        if bd[0] <= 0:
+            raise ValueError("back_diopters must not start at 0 (the focus delta is implicit)")
+        bd_expected = 1.0 / object_distances_m[0] - 1.0 / object_distances_m[1:]
+        if not np.allclose(bd, bd_expected, rtol=0.0, atol=_V2_DIOPTER_TOL):
+            raise ValueError(
+                "back_diopters inconsistent with object_distances_m "
+                "(must equal 1/od[0] - 1/od[1:] to 1e-9 D)"
+            )
     if not np.isclose(object_distances_m[0], focus, rtol=1e-6, atol=0.0):
         raise ValueError(
             f"object_distances_m[0]={object_distances_m[0]} != focus_distance_m={focus} (rel_tol=1e-6)"

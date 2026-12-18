@@ -81,7 +81,7 @@ def test_eval_error_returns_2(monkeypatch) -> None:
 
 
 def test_subcommands_are_render_and_eval_only() -> None:
-    """SHIP-3: the shelved subcommands are gone; only render/eval remain."""
+    """SHIP-3: the shelved subcommands are gone; only render/eval remain (plus s36's gui)."""
     import argparse
 
     from summicron.cli import build_parser
@@ -91,7 +91,7 @@ def test_subcommands_are_render_and_eval_only() -> None:
         a for a in parser._actions if isinstance(a, argparse._SubParsersAction)
     ]
     assert len(actions) == 1
-    assert set(actions[0].choices) == {"render", "eval"}
+    assert set(actions[0].choices) == {"render", "eval", "gui"}
 
 
 @pytest.mark.slow

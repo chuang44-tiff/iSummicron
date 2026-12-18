@@ -23,7 +23,8 @@ README = DOCROOT / "README.md"
 if not README.is_file():
     pytest.skip("no public README in this tree", allow_module_level=True)
 
-DOC_FILES = [README, DOCROOT / "CHANGELOG.md", *sorted((DOCROOT / "docs").glob("*.md"))]
+DOC_FILES = [README, DOCROOT / "CHANGELOG.md", *sorted((DOCROOT / "docs").glob("*.md")),
+             *sorted((DOCROOT / "docs" / "reports").glob("*.md"))]
 NON_CHANGELOG = [p for p in DOC_FILES if p.name != "CHANGELOG.md"]
 STAMPED = "{{VERSION}}" not in README.read_text()
 if STAMPED:
@@ -39,7 +40,7 @@ BASE = SCHEME + "github.com/chuang44-tiff/iSummicron"
 URL_ALLOW_DOCS = (
     "github.com/chuang44-tiff/isummicron", "github.com/estherlin", "blur-fields.github.io",
     "chuang44-tiff.github.io", "www.apache.org", "huggingface.co/depth-anything", "arxiv.org", "doi.org",
-    "keepachangelog.com", "semver.org",
+    "keepachangelog.com", "semver.org", "github.com/harrisonkramer/optiland",
 )
 FIGURES = [
     "fig_corner_35_plain_disc.jpg",
@@ -73,6 +74,9 @@ FIGURES = [
     "fig_xmas_50_real_lens.jpg",
     "fig_xmas_zoom_input_35_50.jpg",
     "fig_xmas_zoom_input_disc_35.jpg",
+    "fig_report054_crop_lens50.png",
+    "fig_report054_crop_lens35.png",
+    "fig_report054_detail_vs_distance.png",
 ]
 ASSETS = [f"isummicron-{VER}-py3-none-any.whl", f"isummicron-{VER}.tar.gz", "Demo_input.HEIC",
           "Demo_portraitmode.HEIC", "SHA256SUMS", "Demo_input_before.jpg", "Demo_input_after.jpg",
@@ -424,7 +428,7 @@ def test_t7_changelog_links():
             # a release link is the tag URL; from 0.5.0 on it may instead compare with the previous release
             prev = versions[versions.index(v) + 1] if versions.index(v) + 1 < len(versions) else None
             ok = [f"{BASE}/releases/tag/v{v}"]
-            if v in ("0.5.0", "0.5.1", "0.5.2", "0.5.2.1", "0.5.3", "0.5.3.1"):
+            if v in ("0.5.0", "0.5.1", "0.5.2", "0.5.2.1", "0.5.3", "0.5.3.1", "0.5.4"):
                 ok = [f"{BASE}/compare/v{prev}...v{v}"]  # 0.5.0 carries the compare link (the first diff-sized release)
             assert refs[v] in ok, (v, refs[v])
     body = re.search(rf"(?ms)^## \[{re.escape(versions[0])}\][^\n]*\n(.*?)(?=^## \[|^\[[^\]]+\]:)", text)

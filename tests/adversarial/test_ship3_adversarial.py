@@ -175,14 +175,14 @@ def test_removed_subcommand_polarity_control(capsys) -> None:
 
 def test_main_empty_argv_still_errors_with_usage(capsys) -> None:
     """``main([])`` keeps its pre-SHIP-3 behaviour: required subparser -> exit 2,
-    and the usage choices list only render/eval."""
+    and the usage choices list only render/eval (plus s36's gui)."""
     from summicron.cli import main
 
     with pytest.raises(SystemExit) as exc:
         main([])
     assert exc.value.code == 2
     err = capsys.readouterr().err
-    assert "{render,eval}" in err
+    assert "{render,eval,gui}" in err
     for sub in REMOVED_SUBCOMMANDS:
         assert sub not in err.replace("isummicron", "")
 
@@ -202,7 +202,7 @@ def test_installed_console_script_rejects_removed_subcommand() -> None:
     r = subprocess.run([str(exe), "--help"], capture_output=True, text=True,
                        timeout=60, cwd=REPO)
     assert r.returncode == 0, r.stderr
-    assert "{render,eval}" in r.stdout
+    assert "{render,eval,gui}" in r.stdout
 
 
 def test_python_m_removed_package_fails_cleanly() -> None:

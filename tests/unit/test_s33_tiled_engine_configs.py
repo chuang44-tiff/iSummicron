@@ -12,6 +12,8 @@ gather (Tier B ceilings, full frame and field-edge annulus):
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -95,11 +97,40 @@ def test_downres_k_production_n(K, hw):
 # slab_batch_size invariance
 # --------------------------------------------------------------------------
 
-def test_slab_batch_size_invariance_tiled_array_equal():
-    img, depth, _ = build_chart(240, 220, 16.0, n_lights=12, tensor=_tensor("35"))
+V2_TENSOR_DIR = Path(__file__).resolve().parents[2] / "runs" / "s37" / "tensors" / "v2"
+
+
+def _invariance_inputs(variant):
+    """(tensor, kwarg overrides, slab-weight function) for one variant.
+
+    ``shipped``: the v3 tensor with the shipped defaults (tent blend, odd box);
+    no skip is allowed (R16.2). ``legacy``: the frozen 0.5.3 tensor with the
+    legacy blend and box, skipped only when that local copy is absent."""
+    from summicron.render import convolve as cv
+    if variant == "shipped":
+        return _tensor("35"), {"box_parity": "odd"}, cv.compute_slab_weights_tent
+    p = V2_TENSOR_DIR / "psf_lens35_us3006249_fu0.4.npz"
+    if not p.exists():
+        pytest.skip("runs/s37/tensors/v2 (frozen 0.5.3 tensor) is absent")
+    return cv.load_tensor(p), {}, cv.compute_slab_weights
+
+
+@pytest.mark.parametrize("variant", ["shipped", "legacy"])
+def test_slab_batch_size_invariance_tiled_array_equal(variant):
+    """R16.2: tiled invariance on what ships (tent + odd, v3 tensor) under the
+    unchanged Tier B ceilings, plus a legacy variant on the 0.5.3 tensor.
+    (Legacy blend on the v3 tensor never ships and is not gated.)"""
+    t, extra, slab_fn = _invariance_inputs(variant)
+    # R20: the hard Tier B check runs at amp 4 for the shipped variant (amp 16
+    # is the stress family, gated below by test_..._stress_ratio_shipped).
+    amp = 4.0 if variant == "shipped" else 16.0
+    img, depth, _ = build_chart(240, 220, amp, n_lights=12, tensor=t)
+    sw = slab_fn(depth, t["object_distances_m"])
     outs = {}
     for sbs in (1, 3, None, 11):          # None = the module default; 11 = D
-        kw = _gather_kwargs(img, depth, K=31, thresh=0.5, bright_stamp_gain=2.0)
+        kw = _gather_kwargs(img, depth, K=31, thresh=0.5, bright_stamp_gain=2.0,
+                            tensor=t, slab_w=sw)
+        kw.update(extra)
         kw["slab_batch_size"] = sbs
         outs[sbs], _ = _run_tiled(kw, _tile_n=64)
     base = outs[None]
@@ -108,11 +139,35 @@ def test_slab_batch_size_invariance_tiled_array_equal():
             assert np.array_equal(base[i], outs[sbs][i]), (sbs, i)
             assert base[i].tobytes() == outs[sbs][i].tobytes(), (sbs, i)
     # and the batch size does not move the reference either (same Tier B bound)
-    kw = _gather_kwargs(img, depth, K=31, thresh=0.5, bright_stamp_gain=2.0)
+    kw = _gather_kwargs(img, depth, K=31, thresh=0.5, bright_stamp_gain=2.0,
+                        tensor=t, slab_w=sw)
+    kw.update(extra)
     kw["slab_batch_size"] = 3
     ref5, _ = _run_ref(kw)
     res = tol.evaluate(_total(ref5), _total(base), "B")
     assert res["ok"], tol.summary(res)
+
+
+def test_slab_batch_size_invariance_stress_ratio_shipped():
+    """R20: the amp-16 scene (stress family) on the shipped tent + odd v3 path.
+    Tiled-vs-float64-truth p99.9 over reference-vs-truth p99.9 <= 1.5, full
+    frame and field-edge annulus (truth models tent weights and the odd box)."""
+    from tests.fixtures import truth
+    t, extra, slab_fn = _invariance_inputs("shipped")
+    img, depth, _ = build_chart(240, 220, 16.0, n_lights=12, tensor=t)
+    sw = slab_fn(depth, t["object_distances_m"])
+    kw = _gather_kwargs(img, depth, K=31, thresh=0.5, bright_stamp_gain=2.0,
+                        tensor=t, slab_w=sw)
+    kw.update(extra)
+    kw["slab_batch_size"] = 3
+    ref5, _ = _run_ref(kw)
+    got5, _ = _run_tiled(kw, _tile_n=64)
+    res = truth.stress_ratio_odd(kw, ref5, got5)
+    print(truth.format_ratio(res))
+    for reg, v in res.items():
+        # validity of the truth: the reference sits at float32 level (not O(1))
+        assert v["ref"][1] < 1e-5, (reg, truth.format_ratio(res))
+        assert v["ratio"][1] <= truth.RATIO_CEILING, (reg, truth.format_ratio(res))
 
 
 def test_slab_batch_size_validation_matches_reference():

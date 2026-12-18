@@ -8,10 +8,13 @@ from __future__ import annotations
 import argparse
 import contextvars
 import gc
+import hashlib
+import io
 import logging
 import math
 import os
 import platform
+import re
 import sys
 import threading
 import warnings
@@ -22,9 +25,12 @@ from typing import Callable
 import numpy as np
 import scipy
 import scipy.fft as sp_fft
+from scipy.ndimage import affine_transform as ndimage_affine_transform
 from scipy.ndimage import rotate as ndimage_rotate
 from scipy.ndimage import zoom as ndimage_zoom
 from scipy.signal import fftconvolve
+
+from summicron.render import _artifacts as _art
 
 
 # ---------------------------------------------------------------------------
@@ -96,6 +102,10 @@ _BRIGHT_KNEE = 0.20
 # Alpha-blend identity-snap knee for the layered-gather path: pixels with
 # defocus ratio below this snap to the in-focus (identity) kernel.
 D_KNEE_LAYERED = 0.10
+# s37 B1 (R11.5 / O-4b): the identity-snap knee in diopters under
+# ``back_blend="tent"`` for a tensor that does not store ``back_diopters``
+# (v1, v2, hand-built dicts). A v3 file's knee is its first traced node.
+D_KNEE_DIOPTERS_V12 = 0.10
 
 
 def _make_delta(size: int) -> np.ndarray:
@@ -886,6 +896,81 @@ def _is_default_tensor(path) -> bool:
         return False
 
 
+_PITCH_FACTOR = 1.4422  # mirrors scripts/build_psf/build_raytrace_tensor.py PITCH_FACTOR
+_HINT = '(see summicron/render/README.md, "Tensor export contract")'
+_U2_NOTE = ("note: tensor schema 1.0 has no front-of-focus nodes; front_focus ignored, "
+            "nearer-than-focus pixels use the folded back kernels")
+
+
+def _npz_facts(data: bytes) -> dict:
+    """Identity and scale facts of a raw ``.npz`` (never raises)."""
+    out: dict = {}
+    try:
+        z = np.load(io.BytesIO(data), allow_pickle=False)
+        names = set(z.files)
+    except Exception:
+        return out
+    for k in ("lens_name", "corpus_ref_long_edge", "efl_mm", "pixel_pitch_um", "front_pixel_pitch_um", "kernels_sha256"):
+        try:
+            v = z[k] if k in names else None
+            if k in ("lens_name", "kernels_sha256"):
+                v = str(v) if v is not None and v.ndim == 0 and v.dtype.kind == "U" else None
+            if v is not None:
+                out[k] = v
+        except Exception:
+            pass
+    return out
+
+
+def _sanitise_name(raw) -> str:
+    return re.sub(r"[^A-Za-z0-9.-]", "", str(raw).replace("_", "-"))[:32] or "tensor"
+
+
+def _check_tensor_scale(facts: dict, name: str) -> None:
+    """R4/R4-M: refuse a ``--tensor`` file whose stored scale is inconsistent."""
+    pre = f"tensor '{name}' "
+    if "corpus_ref_long_edge" not in facts:
+        raise ValueError(f"{pre}has no corpus_ref_long_edge; a --tensor file must store it {_HINT}")
+    def _f64(k):
+        try:
+            return np.asarray(facts[k], np.float64)
+        except (KeyError, TypeError, ValueError):
+            return np.empty(0)
+    miss = [k for k in ("efl_mm", "pixel_pitch_um") if (np.size(facts.get(k, ())) if k == "efl_mm" else _f64(k).size) == 0]
+    if miss:
+        raise ValueError(f"{pre}has no {', '.join(miss)}; a --tensor file must store efl_mm and pixel_pitch_um {_HINT}")
+    arr = np.asarray(facts["efl_mm"])
+    try:
+        e = float(arr.reshape(-1)[0]) if arr.size == 1 else math.nan
+    except (TypeError, ValueError):
+        e = math.nan
+    if not (math.isfinite(e) and e > 0):
+        raise ValueError(f"{pre}has an invalid efl_mm {e:g}")
+    c = int(facts["corpus_ref_long_edge"])
+    exp = e * 1000 * _PITCH_FACTOR / c
+    if not (math.isfinite(exp) and exp > 0):
+        raise ValueError(f"{pre}has an invalid efl_mm {e:g}")
+    for key in ("pixel_pitch_um", "front_pixel_pitch_um"):
+        if key in facts:
+            a = _f64(key)
+            if a.size == 0:
+                raise ValueError(f"{pre}has an invalid {key} {_HINT}")
+            d = np.abs(a - exp)
+            if not (np.max(d) / exp <= 1e-3):
+                w = float(a.flat[int(np.argmax(d))])
+                raise ValueError(f"{pre}scale mismatch: {key} {w:.4g} um != efl_mm {e:.4g} x 1.4422 / corpus_ref_long_edge {c} = {exp:.4g} um (rtol 1e-3); it would render at the wrong blur size")
+
+
+def _shipped_id(opts, tensor_path) -> str | None:
+    if opts.tensor_path is None:
+        return opts.lens or _art.DEFAULT_LENS
+    try:
+        r = Path(tensor_path).resolve()
+        return next((k for k in _art.LENS_ARTIFACTS if r == _art.default_tensor_path(k).resolve()), None)
+    except (OSError, ValueError):
+        return None
+
+
 def load_tensor(path: str | Path) -> dict:
     """Load .npz with keys: kernels(R,D,H,W), radial_edges(R+1), defocus_ratios(D).
 
@@ -1150,6 +1235,11 @@ def load_tensor(path: str | Path) -> dict:
         "R": R,
         "D": D,
     }
+    if not is_v2 and "kernels_sha256" in data.files:
+        from summicron.psf_model.ray_kernel import array_sha256
+
+        if array_sha256(kernels) != str(data["kernels_sha256"]):
+            raise TensorValidationError("kernels_sha256 does not match the stored kernels")
     if is_v2:
         # s35 A1 (locked-spec-s35.md §2): today's keys keep today's meaning
         # (the back view); the front block and the signed view arrive only
@@ -1170,6 +1260,11 @@ def load_tensor(path: str | Path) -> dict:
             "kernels_sha256": _ascii_scalar(data["kernels_sha256"]),
             "kernels_front_sha256": _ascii_scalar(data["kernels_front_sha256"]),
         }
+        # s37 B1 (DEP-2): a v3 file (retraced back grid) stores back_diopters;
+        # surfacing it is the v3 test for the tent knee rule. v2 files store
+        # none, so their ``signed`` key set is unchanged.
+        if "back_diopters" in data.files:
+            result["signed"]["back_diopters"] = data["back_diopters"].astype(np.float64)
     return result
 
 
@@ -1427,12 +1522,110 @@ def compute_slab_weights(
     return slab_w.astype(np.float32)
 
 
+def compute_slab_weights_tent(
+    depth_m: np.ndarray, distance_grid: np.ndarray
+) -> np.ndarray:
+    """s37 B1 (locked-spec-s37-blend.md §2.1): per-pixel linear hats in
+    DIOPTERS behind the focus, over the D traced nodes.
+
+    Nodes ``n[k] = 1/od[0] - 1/od[k]`` (``n[0] = 0``); pixel coordinate
+    ``x = clip(1/od[0] - 1/max(z, 1e-6), 0, n[D-1])`` (no abs: the fold
+    happens upstream). Row k rises linearly on ``[n[k-1], n[k]]`` and falls on
+    ``[n[k], n[k+1]]``; row 0 has no rise, row D-1 no fall (so it is 1 for
+    ``x >= n[D-1]``). The rows sum to 1 by construction (no normalisation),
+    at most two are nonzero per pixel. All maths in float64, each row cast to
+    float32 last. NaN depth gives all-zero rows (as the legacy function);
+    z below od[0] (0, negative, -inf) gives the delta, +inf the far node.
+    Returns ``(D, H, W)`` float32.
+    """
+    z = np.asarray(depth_m)
+    od = np.asarray(distance_grid, dtype=np.float64)
+    D = od.shape[0]
+    H, W = z.shape
+    n = 1.0 / od[0] - 1.0 / od
+    x = z.astype(np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        np.maximum(x, 1e-6, out=x)
+        np.reciprocal(x, out=x)
+        np.subtract(1.0 / od[0], x, out=x)
+        np.clip(x, 0.0, n[-1], out=x)
+    bad = ~np.isfinite(x)
+    slab_w = np.empty((D, H, W), dtype=np.float32)
+    for k in range(D):
+        with np.errstate(invalid="ignore"):
+            w = None
+            if k > 0:
+                w = x - n[k - 1]
+                w /= n[k] - n[k - 1]
+            if k < D - 1:
+                fall = n[k + 1] - x
+                fall /= n[k + 1] - n[k]
+                if w is None:
+                    w = fall
+                else:
+                    np.minimum(w, fall, out=w)
+                    del fall
+            np.clip(w, 0.0, 1.0, out=w)
+        w[bad] = 0.0
+        slab_w[k] = w
+        del w
+    return slab_w
+
+
+def _tent_knee_alpha(x, knee):
+    """cos^2 identity-snap alpha from a diopter offset ``x`` and a diopter
+    ``knee`` (float64 maths, float32 result)."""
+    return (np.cos(0.5 * np.pi * np.minimum(x / knee, 1.0)) ** 2).astype(np.float32)
+
+
+def _tent_knees(tensor: dict, od_back, od_front_with_focus=None):
+    """The back and front identity-snap knees in diopters under tent
+    (R10.2 / R11.5 / DEP-2). Read from the tensor dict alone: a dict whose
+    ``signed`` entry holds ``back_diopters`` (a v3 file) uses its first traced
+    node on each side; anything else uses ``D_KNEE_DIOPTERS_V12``."""
+    sg = tensor.get("signed")
+    if not (isinstance(sg, dict) and "back_diopters" in sg):
+        return D_KNEE_DIOPTERS_V12, D_KNEE_DIOPTERS_V12
+    od_b = np.asarray(od_back, dtype=np.float64)
+    knee_b = float(1.0 / od_b[0] - 1.0 / od_b[1])
+    knee_f = knee_b
+    if od_front_with_focus is not None:
+        od_f = np.asarray(od_front_with_focus, dtype=np.float64)
+        knee_f = float(1.0 / od_f[1] - 1.0 / od_f[0])
+    return knee_b, knee_f
+
+
 N_ANG = 8
+
+
+def _strict_delta_raw(k) -> bool:
+    """s37 B2: True iff ``k`` is exactly one nonzero, finite and > 0, at
+    (kH//2, kW//2) (the predicate the builder's S2 branch applies)."""
+    k = np.asarray(k)
+    kH, kW = k.shape[-2], k.shape[-1]
+    nz = np.argwhere(k != 0)
+    return bool(
+        len(nz) == 1
+        and int(nz[0][0]) == kH // 2
+        and int(nz[0][1]) == kW // 2
+        and np.isfinite(k[kH // 2, kW // 2])
+        and k[kH // 2, kW // 2] > 0
+    )
+
+
+def _basis_is_delta(kernels, ri, d_idx, kernel_base, box_parity) -> bool:
+    """s37 B2: the one is_delta definition. Legacy: the content test on the
+    built kernel. Odd: only node 0 of the bank whose raw kernel is a strict
+    centred delta (scale independent; reads the raw bank, never the zoom)."""
+    if box_parity == "odd":
+        return int(d_idx) == 0 and _strict_delta_raw(kernels[int(ri), 0])
+    return bool(kernel_base.max() > 0.5 * kernel_base.sum())
 
 
 def _build_basis_kernel(
     ri, d_center_or_idx, use_idx, defocus_ratios, kernels,
     kH, kW, pix_scale, scaled_ksize,
+    *, box_parity: str = "legacy",
 ):
     """Build the (kH, kW) raw-tensor kernel for a single radial-basis index ri.
 
@@ -1487,6 +1680,44 @@ def _build_basis_kernel(
             and kernel_base[kH // 2, kW // 2] > 0
         ):
             return _make_delta(scaled_ksize)
+
+    if pix_scale < 0.95 and box_parity == "odd":
+        # s37 B2 (R7, Q-C1 trans): an even zoomed side Z = round(N*ps) gets
+        # K = Z + 1 through ONE affine resample (no pad, no second
+        # interpolation), so the kernel centre stays on the pixel centre.
+        # Odd Z keeps the legacy path below byte for byte.
+        Zs = int(round(kH * pix_scale))
+        if Zs == 0:
+            # R16.1 / DEP-16: the whole kernel zooms to a sub-pixel size
+            # while scaled_ksize is floored at 3. Legacy centres the single
+            # zoomed pixel (L1 = 1) in the 3x3 box; do the same.
+            return _make_delta(int(scaled_ksize))
+        if Zs % 2 == 0:
+            if kH != kW:
+                raise ValueError(
+                    f"box_parity='odd' needs a square kernel, got {kH}x{kW}"
+                )
+            Ks = Zs + 1
+            if Ks != int(scaled_ksize):
+                raise ValueError(
+                    f"box_parity='odd': K={Ks} != scaled_ksize={scaled_ksize}"
+                )
+            pre_zoom_l1 = float(kernel_base.sum())
+            s_ = (Zs - 1) / (kH - 1)
+            ci = (kH - 1) / 2.0
+            co = (Ks - 1) / 2.0
+            out = ndimage_affine_transform(
+                kernel_base, [1.0 / s_, 1.0 / s_], offset=ci - co / s_,
+                output_shape=(Ks, Ks), order=3, mode="constant", cval=0.0,
+            ).astype(np.float32)
+            out = np.maximum(out, 0.0)
+            ksum = out.sum()
+            if ksum > 1e-10:
+                out /= ksum
+            else:
+                out = np.zeros((Ks, Ks), dtype=np.float32)
+                out[Ks // 2, Ks // 2] = pre_zoom_l1
+            return out
 
     if pix_scale < 0.95:
         pre_zoom_l1 = float(kernel_base.sum())
@@ -1652,6 +1883,7 @@ def _apply_kernel(
     fft_state: dict | None = None,
     bright_stamp_gain: float | None = None,
     slab_support: np.ndarray | None = None,
+    delta_flag: bool | None = None,
 ):
     """Apply kernel_base via the is_delta/angular-scatter body.
 
@@ -1681,6 +1913,8 @@ def _apply_kernel(
     bundle handy — currently only synthetic adversarial harnesses).
     """
     is_delta = kernel_base.max() > 0.5 * kernel_base.sum()
+    if delta_flag is not None:
+        is_delta = bool(delta_flag)
     if fft_state is None:
         # Legacy path retained for direct unit-test entry points and any
         # caller that does not pre-compute the FFT bundle.
@@ -1879,6 +2113,7 @@ def _scatter_one_slab_fixed_d_basis(
     bright_stamp_gain: float | None = None,
     slab_support: np.ndarray | None = None,
     basis_crops=None,
+    box_parity: str = "legacy",
 ):
     """P1.10.1 per-pixel radial-basis scatter — layered (fixed-D) path.
 
@@ -1913,16 +2148,22 @@ def _scatter_one_slab_fixed_d_basis(
                 w[cy0:cy1, cx0:cx1] = crop
         if w.max() < 0.01:
             continue
+        _odd = {"box_parity": box_parity} if box_parity != "legacy" else {}
         kernel_base = _build_basis_kernel(
             ri, d_idx, True, defocus_ratios, kernels,
-            kH, kW, pix_scale, scaled_ksize,
+            kH, kW, pix_scale, scaled_ksize, **_odd,
+        )
+        _dflag = (
+            {"delta_flag": _basis_is_delta(
+                kernels, ri, d_idx, kernel_base, box_parity)}
+            if box_parity != "legacy" else {}
         )
         _apply_kernel(
             kernel_base, w, img_full_pad, img_diffuse_pad, img_bright_pad,
             wedge_idx, pad, H, W,
             output, output_bright, weight_sum, delta_weight_sum,
             fft_state=fft_state, bright_stamp_gain=bright_stamp_gain,
-            slab_support=slab_support,
+            slab_support=slab_support, **_dflag,
         )
 
 
@@ -1958,6 +2199,7 @@ def _layered_gather_diffuse(
     active_slab_cap=None,
     slab_support_skip=True,
     basis_hoist=True,
+    box_parity="legacy",
 ):
     """The P1.12 depth-layered-gather diffuse assembly — the LIVE OFF path.
 
@@ -2093,6 +2335,8 @@ def _layered_gather_diffuse(
                     bright_stamp_gain=bright_stamp_gain,
                     slab_support=support_d,
                     basis_crops=basis_crops,
+                    **({"box_parity": box_parity}
+                       if box_parity != "legacy" else {}),
                 )
             del support_d
 
@@ -2180,6 +2424,7 @@ def _v2b_behind(
     kH, kW, pad, pix_scale, scaled_ksize, H, W, img_lin, alpha,
     slab_batch_size, bright_stamp_gain, cancel, a_f,
     gather_fn=None, hoisted_spectra=True,
+    box_parity="legacy",
 ):
     """s35 B3 V2b masked behind (locked-spec-s35-composite.md §2.4, OFF only).
 
@@ -2256,6 +2501,8 @@ def _v2b_behind(
         emit_log=False, bright_stamp_gain=bright_stamp_gain,
         active_slab_cap=None,
     )
+    if box_parity != "legacy":
+        kw["box_parity"] = box_parity
     def _run_gather(**a):
         # C7b: the reference V2b gathers skip the idle donor buffers (exact:
         # taken only when no hole is possible); engines are called as before.
@@ -2349,6 +2596,9 @@ def _tiled_front_executor(plan, j, row, *, cancel=None):
         bright_stamp_gain=plan["bright_stamp_gain"],
         cancel=cancel,
     )
+    if "box_parity" in plan:
+        # s37 C1: passed only under odd (legacy _geom unchanged).
+        _geom["box_parity"] = plan["box_parity"]
     D, Bt, wc = tiled_front_call(
         j=j, kind="colour",
         img_diffuse_pad=row["col_diff"], img_bright_pad=row["col_bright"],
@@ -2460,6 +2710,9 @@ def _gpu_front_executor(plan, j, row, *, cancel=None):
         bright_stamp_gain=plan["bright_stamp_gain"],
         cancel=cancel,
     )
+    if "box_parity" in plan:
+        # s37 C1: passed only under odd (legacy _geom unchanged).
+        _geom["box_parity"] = plan["box_parity"]
     D, Bt, wc = gpu_front_call(
         j=j, kind="colour",
         img_diffuse_pad=row["col_diff"], img_bright_pad=row["col_bright"],
@@ -2549,6 +2802,8 @@ def render(
     engine: str = "reference",
     front_focus: bool = False,
     front_mask: np.ndarray | None = None,
+    back_blend: str = "legacy",
+    box_parity: str = "legacy",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Bin-and-convolve render pipeline.
 
@@ -2696,6 +2951,11 @@ def render(
             f"hdr_source must be 'none' or 'macos', got {hdr_source!r}"
         )
 
+    # s37 B1: the fixed back-blend switch (a non-str value is rejected too).
+    if not isinstance(back_blend, str) or back_blend not in ("legacy", "tent"):
+        raise ValueError("back_blend must be 'legacy' or 'tent'")
+    if not isinstance(box_parity, str) or box_parity not in ("legacy", "odd"):
+        raise ValueError("box_parity must be 'legacy' or 'odd'")
     # S33 engine switch (locked-spec-S33-tiled 3.2, steps 1-3).
     if engine not in _ENGINE_NAMES:
         raise ValueError(
@@ -3111,7 +3371,11 @@ def render(
         if _engine_note is not None:
             _emit(on_progress, _engine_note)
         object_distances_m = tensor.get("object_distances_m")
-        slab_w = compute_slab_weights(depth_m, object_distances_m)
+        slab_w = (
+            compute_slab_weights_tent(depth_m, object_distances_m)
+            if back_blend == "tent"
+            else compute_slab_weights(depth_m, object_distances_m)
+        )
         (
             output, output_bright, weight_sum, delta_weight_sum, acc_alpha
         ) = _layered_composite(
@@ -3137,6 +3401,7 @@ def render(
             on_progress=on_progress,
             bright_stamp_gain=bright_stamp_gain,
             active_slab_cap=active_slab_cap,
+            **({"box_parity": box_parity} if box_parity != "legacy" else {}),
         )
         if stats is not None:
             stats["acc_alpha"] = acc_alpha
@@ -3153,7 +3418,11 @@ def render(
         # call the SAME code (probe-round-1 fix; see the helper docstring).
         # PURE EXTRACTION (pre-Q-b pin md5 38c75dd2... was the old pin; current is G1_MD5 in _bench.py).
         object_distances_m = tensor.get("object_distances_m")
-        slab_w = compute_slab_weights(depth_m, object_distances_m)
+        slab_w = (
+            compute_slab_weights_tent(depth_m, object_distances_m)
+            if back_blend == "tent"
+            else compute_slab_weights(depth_m, object_distances_m)
+        )
         if _engine_eff == "tiled":
             from summicron.render._engine_tiled import tiled_layered_gather
 
@@ -3179,6 +3448,7 @@ def render(
             on_progress=on_progress, cancel=cancel,
             emit_log=True, bright_stamp_gain=bright_stamp_gain,
             active_slab_cap=active_slab_cap,
+            **({"box_parity": box_parity} if box_parity != "legacy" else {}),
         )
         if stats is not None:
             stats["acc_alpha"] = acc_alpha
@@ -3257,20 +3527,40 @@ def render(
     # the smoothstep POU spreads weight across ~4 non-identity bins; this
     # snap restores sharpness at the focal plane while preserving the
     # layered composite elsewhere. `output` here = diffuse + bright.
-    knee = D_KNEE_LAYERED
-    alpha = (np.cos(0.5 * np.pi * np.minimum(dmap / knee, 1.0)) ** 2).astype(np.float32)
+    if back_blend == "tent":
+        # s37 B1 (R10.2): the knee is in diopters behind the focus (the first
+        # traced node on a v3 tensor, 0.10 D otherwise), not on the label.
+        knee_t, _knee_f_t = _tent_knees(tensor, object_distances_m)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            _x_b = np.maximum(
+                1.0 / float(object_distances_m[0])
+                - 1.0 / np.maximum(np.asarray(depth_m, dtype=np.float64), 1e-6),
+                0.0,
+            )
+        alpha = _tent_knee_alpha(_x_b, knee_t)
+        del _x_b
+    else:
+        knee = D_KNEE_LAYERED
+        alpha = (np.cos(0.5 * np.pi * np.minimum(dmap / knee, 1.0)) ** 2).astype(np.float32)
     output = alpha[:, :, None] * img_lin + (1.0 - alpha[:, :, None]) * output
     if np.any(np.isnan(output)):
         raise RuntimeError("Gate FAIL: NaN in layered output")
     if stats is not None:
         stats["alpha_mean"] = float(alpha.mean())
-        stats["knee_ratio"] = float(knee)
+        if back_blend == "tent":
+            stats["knee_ratio"] = None
+            stats["knee_diopters"] = float(knee_t)
+        else:
+            stats["knee_ratio"] = float(knee)
         # Q-a: references only (no copy, no arithmetic) for the paired
         # quality gates; popped by _run_render_pipeline.
         stats["alpha"] = alpha
         stats["dmap"] = dmap
         stats["img_lin"] = img_lin
-    _emit(on_progress, f"  α-blend: D_KNEE_LAYERED={D_KNEE_LAYERED}, alpha_mean={float(alpha.mean()):.3f} (layered identity snap)")
+    if back_blend == "tent":
+        _emit(on_progress, f"  α-blend: tent knee {knee_t:.4g} D, alpha_mean={float(alpha.mean()):.3f} (layered identity snap)")
+    else:
+        _emit(on_progress, f"  α-blend: D_KNEE_LAYERED={D_KNEE_LAYERED}, alpha_mean={float(alpha.mean()):.3f} (layered identity snap)")
 
     # --- s35 B3 (§2.1-2.8): the Tier B front-over composite. Branch-skipped
     # entirely when the switch is off, the tensor is v1, the mask is None or
@@ -3367,8 +3657,14 @@ def render(
             dmap_f = dmap_f.copy()
             dmap_f[_over] = _rat_b[-1] + (_dp[_over] - _x_b[-1]) * _slope
         dmap_f = dmap_f.astype(np.float32)
-        alpha_f = (np.cos(0.5 * np.pi * np.minimum(
-            dmap_f / D_KNEE_LAYERED, 1.0)) ** 2).astype(np.float32)
+        if back_blend == "tent":
+            # s37 B1 (R10.2): front knee in diopters on the existing float64
+            # ``_dp`` (the first traced front node on a v3 tensor, else 0.10 D).
+            _kb_t, knee_f_t = _tent_knees(tensor, object_distances_m, od_f_wf)
+            alpha_f = _tent_knee_alpha(_dp, knee_f_t)
+        else:
+            alpha_f = (np.cos(0.5 * np.pi * np.minimum(
+                dmap_f / D_KNEE_LAYERED, 1.0)) ** 2).astype(np.float32)
         # C7 (native front-phase memory): the Q3/dmap temporaries are dead
         # once alpha_f exists (five float32/float64 planes at native).
         del zt_pre, beyond_f, dmap_f, _dp, z_t_signed
@@ -3433,6 +3729,8 @@ def render(
                 # hoisted spectra).
                 gather_fn=_v2b_gather,
                 hoisted_spectra=_v2b_hoist,
+                **({"box_parity": box_parity}
+                   if box_parity != "legacy" else {}),
             )
         # E7 hygiene: the back pass's padded planes and FFT spectra are dead
         # by here (the bright-percent stat and the V2b gathers were their last
@@ -3450,7 +3748,12 @@ def render(
         # stack (13 planes, ~1.2 GiB at native); row j has exactly the bytes
         # of front_slab_weights(...)[0][j]. It holds its own copy of the
         # clamped distances, so zt_w dies here.
-        w_f = FrontPartition(zt_w, front_mask, od_f_wf)
+        if back_blend == "tent":
+            from summicron.render._front import TentFrontPartition
+
+            w_f = TentFrontPartition(zt_w, front_mask, od_f_wf)
+        else:
+            w_f = FrontPartition(zt_w, front_mask, od_f_wf)
         del zt_w
         # C7b: the front partition stays here (after the V2b gathers and the
         # release of the back planes); dmap / alpha are built before V2b
@@ -3476,6 +3779,7 @@ def render(
             executor=(_tiled_front_executor if _engine_eff == "tiled"
                       else _gpu_front_executor if _engine_eff == "gpu"
                       else None),
+            **({"box_parity": box_parity} if box_parity != "legacy" else {}),
         )
         output = fr["out"]
         active_f = int(fr["active_front_slabs"])
@@ -3627,13 +3931,15 @@ def _validate_args(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
                 "PSFs are always L1-normalised"
                 if _flag == "--psf-norm"
                 else "the only PSF source is the ray-traced lens tensor "
-                "(use --lens 35|50 or --tensor PATH)"
+                f"(use --lens {'|'.join(_art.LENS_ARTIFACTS)} or --tensor PATH)"
             )
             parser.exit(
                 2,
                 f"render: {_flag} was removed in 0.5.0; {_why}. "
                 "See 'Migrating to 0.5.0' in CHANGELOG.md.\n",
             )
+    if getattr(args, "lens", None) not in (None, *_art.LENS_ARTIFACTS):
+        parser.exit(2, f"render: unknown --lens {args.lens!r}; choose one of {', '.join(_art.LENS_ARTIFACTS)}\n")
     if getattr(args, "lens", None) is not None and getattr(args, "tensor", None) is not None:
         parser.exit(2, "render: --lens and --tensor are mutually exclusive\n")
     try:
@@ -3765,8 +4071,7 @@ def _run_render_pipeline(
     tensor_path = Path(opts.tensor_path) if opts.tensor_path is not None else None
     if tensor_path is None:
         # Wheel-shipped tensor for the selected lens (default 35).
-        from summicron.render._artifacts import default_tensor_path
-        tensor_path = default_tensor_path(opts.lens or "35")
+        tensor_path = _art.default_tensor_path(opts.lens or _art.DEFAULT_LENS)
     elif not tensor_path.is_file():
         raise FileNotFoundError(
             f"tensor not found: {tensor_path} (bundled tensors changed in "
@@ -3895,8 +4200,23 @@ def _run_render_pipeline(
             warnings_collected.append(msg)
         return focus_target_m
 
-    _emit(on_progress, f"Loading tensor: {tensor_path}")
+    if opts.tensor_path is not None:
+        data = tensor_path.read_bytes()  # the ONLY read for sha / name / scale facts
+        tensor_sha = hashlib.sha256(data).hexdigest()
+        facts = _npz_facts(data)
+        tensor_name = _sanitise_name(facts.get("lens_name") or tensor_path.stem)
+        _emit(on_progress, f"Loading tensor: {tensor_path} (name={tensor_name}, sha256={tensor_sha[:8]})")
+    else:
+        _emit(on_progress, f"Loading tensor: {tensor_path}")
     tensor = load_tensor(tensor_path)
+    _pin_id, _sg = _shipped_id(opts, tensor_path), tensor.get("signed")
+    if _pin_id is not None and _sg is not None:
+        for _pins, _key in ((_art.KERNELS_SHA256, "kernels_sha256"),
+                            (_art.KERNELS_FRONT_SHA256, "kernels_front_sha256")):
+            if _pins.get(_pin_id, _sg[_key]) != _sg[_key]:
+                raise ValueError(f"shipped lens {_pin_id} tensor fails its pin; reinstall isummicron")
+    if opts.tensor_path is not None:
+        _check_tensor_scale(facts, tensor_name)
     focus_target_m = _resolve_focus_target(tensor)
 
     # s35 A5: the fixed front switch (API only, default False), resolved
@@ -3920,6 +4240,8 @@ def _run_render_pipeline(
         _front_nodes_dp = np.asarray(
             _front_block_t["signed_diopters"], dtype=np.float64
         )
+    if _ff and _front_block_t is None:
+        _emit(on_progress, _U2_NOTE)
     front_mask = None
     _beyond_mask = None
 
@@ -4109,8 +4431,10 @@ def _run_render_pipeline(
     if _sdr_ex is not None:
         _sdr_ex.shutdown(wait=False)  # prefetch used (done) or dropped (unused)
         _sdr_fut = _sdr_ex = None
-    if opts.tensor_path is None and opts.lens == "50":
-        name_suffix += "_lens50"
+    if opts.tensor_path is not None:
+        name_suffix += f"_t-{tensor_name}-{tensor_sha[:8]}"
+    elif (opts.lens or _art.DEFAULT_LENS) != _art.DEFAULT_LENS:
+        name_suffix += f"_lens{opts.lens}"
     if fam.bright_stamp == "peak":
         name_suffix += "_peak"
     elif fam.bright_stamp_gain != DEFAULT_BRIGHT_STAMP_GAIN:
@@ -4147,6 +4471,12 @@ def _run_render_pipeline(
         # keeps the render byte-identical to today.
         front_focus=_ff,
         front_mask=front_mask,
+        # s37 B1: the fixed back-blend switch (API only); passed ONLY when not
+        # legacy, so a legacy call keeps today's exact argument list.
+        **({"back_blend": getattr(opts, "back_blend", "legacy")}
+           if getattr(opts, "back_blend", "legacy") != "legacy" else {}),
+        **({"box_parity": getattr(opts, "box_parity", "legacy")}
+           if getattr(opts, "box_parity", "legacy") != "legacy" else {}),
     )
 
     # Q-a: focus-fidelity metrics on the pre-shadow-match linear output.
@@ -4279,9 +4609,17 @@ def _run_render_pipeline(
             "tonemap": modes.tonemap,
             "bright_pass_thresh": f"{bright_thr:g}",
             "lens": (
-                "custom" if opts.tensor_path is not None else (opts.lens or "35")
+                "custom" if opts.tensor_path is not None
+                else (opts.lens or _art.DEFAULT_LENS)
             ),
             "bright_stamp": fam.bright_stamp,
+            **(
+                {"tensor_name": tensor_name, "tensor_sha256": tensor_sha,
+                 "tensor_schema": tensor.get("schema_version", "1.0"),
+                 **({"tensor_kernels_sha256": _ksha} if (_ksha := (
+                     _sg["kernels_sha256"] if _sg else facts.get("kernels_sha256"))) else {})}
+                if opts.tensor_path is not None else {}
+            ),
             **(
                 {"bright_stamp_gain": f"{fam.bright_stamp_gain:g}"}
                 if fam.bright_stamp_gain is not None else {}

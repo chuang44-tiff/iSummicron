@@ -14,11 +14,11 @@ pyobjc-core 12.2; the HDR path uses Core Image, so other macOS versions can diff
 
 | Item | Value |
 |---|---|
-| Tensor 35 (`summicron/_artifacts/psf_lens35_us3006249_fu0.4.npz`) | `7c7eb26a3986a1e8979c942acff5b253` (`TENSOR_MD5`) |
-| Tensor 50 (`summicron/_artifacts/psf_lens50_doublegauss_fu0.4.npz`) | `bd1ba69a50afb4b7a88c06314ed242d3` (`TENSOR_MD5_50`) |
-| Default look, 35 mm f/2, command below | `fb3fa6dec678604ff6a26bb2dc2b714b` (`G1_MD5`) |
-| Default look + `--occlusion-compositing on` | `0786293178b678091b2de1b8eb540083` (`ON_MD5`) |
-| Default look + `--lens 50` (50 mm f/2) | `8cdf5cb9471f21d3a87b88d400b6e066` (`LENS50_MD5`) |
+| Tensor 35 (`summicron/_artifacts/psf_lens35_us3006249_fu0.4.npz`) | `331947ba3f65b4b0d10c74bfd2fca53b` (`TENSOR_MD5`) |
+| Tensor 50 (`summicron/_artifacts/psf_lens50_doublegauss_fu0.4.npz`) | `a05163557c4b51a1253b0b0b714e66f0` (`TENSOR_MD5_50`) |
+| Default look, 35 mm f/2, command below | `fd557dcef74030c4d5b019f4d1c3c244` (`G1_MD5`) |
+| Default look + `--occlusion-compositing on` | `998396b41401d3330780831e7a78cfe9` (`ON_MD5`) |
+| Default look + `--lens 50` (50 mm f/2) | `b00137d327018e1260349263a388db79` (`LENS50_MD5`) |
 
 The constants live in `summicron/render/_bench.py`; this table mirrors them. In Python the same render is
 `RenderOptions.canonical_bench(image_path, focus_xy)` from `summicron.render.api`.

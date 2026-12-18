@@ -30,8 +30,8 @@ _ARTIFACT_NAME = "psf_lens35_us3006249_fu0.4.npz"
 # sha256 of the float32 ``kernels`` array (``kernels.tobytes()``) of each
 # shipped artifact: ties the artifact to the ``scripts/build_psf`` build.
 KERNELS_SHA256: dict[str, str] = {
-    "35": "827a4473fa5858ac98051c88e050a797601a35a530decd9472187d5fd2b89629",
-    "50": "3ee0545c80784b007fc480f722cf87cd037ccdbeb54ce228f71762f9db778308",
+    "35": "845f39137280fab1a4f3bdf50cb4033d84c3ecdbb965540e27f752ab5ba4bd84",
+    "50": "3de1385cb1e6f02efb800082994b8afc93f7e573c8ee984a8e0401e502909046",
 }
 
 # sha256 of the float32 ``kernels_front`` array of each shipped schema-2.0
