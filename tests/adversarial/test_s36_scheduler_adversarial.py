@@ -197,16 +197,30 @@ def test_cancel_during_stall_prelude_stopping_then_cancelled_no_done(tmp_path):
 @pytest.mark.parametrize("phase", ["prelude", "blur", "tail"])
 def test_no_done_after_cancel_in_any_phase(tmp_path, phase):
     b, iid = make_bridge(tmp_path, scale=0.05, profile="slow")
+    stage = {"prelude": "read-photo", "blur": "blur", "tail": "finish"}[phase]
+    entered, release = threading.Event(), threading.Event()
+    orig_wait = b._wait
+
+    def gated_wait(job, seconds, interruptible):
+        # Hold the job inside the target stage until the test has cancelled it, so the
+        # test never has to catch a transient stage by polling.
+        if job.last[0] == stage and not entered.is_set():
+            entered.set()
+            release.wait(20)
+        orig_wait(job, seconds, interruptible)
+
+    b._wait = gated_wait
     try:
         j = b.startPreview(req(iid))["jobId"]
-        stage = {"prelude": "read-photo", "blur": "blur", "tail": "finish"}[phase]
-        assert wait_for(lambda: b._running is not None and b._running.id == j
-                        and b._running.last[0] == stage, 20)
+        assert entered.wait(20), f"job never reached stage {stage}"
+        assert b._running is not None and b._running.id == j and b._running.last[0] == stage
         b.cancel(j)
+        release.set()
         assert wait_for(lambda: _terminal(b).get(j), 20)
         time.sleep(0.2)
         assert _terminal(b)[j] == ["cancelled"]
     finally:
+        release.set()
         b._close()
 
 
