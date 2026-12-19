@@ -40,7 +40,7 @@ gui          = [
     "isummicron[heic,hdr-macos]",
     "pywebview==6.2.1; sys_platform == 'darwin'",
 ]
-dev          = ["pytest>=8", "ruff==0.15.15", "pyyaml>=6"]
+dev          = ["pytest>=8", "pytest-xdist==3.8.0", "ruff==0.15.15", "pyyaml>=6"]
 
 [project.scripts]
 isummicron = "summicron.cli:main"

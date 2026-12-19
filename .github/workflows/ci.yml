@@ -48,5 +48,7 @@ jobs:
       # Includes the tiled-engine tests. The gpu engine needs mlx, which this job does
       # not install (no `gpu` extra above): tests marked `gpu` skip cleanly, and -rs
       # prints each skip reason.
+      # Parallel by file: --dist loadfile keeps byte-for-byte comparisons inside one worker.
+      # Trial 2026-12-18 (3-core macOS machine): 25 min vs 36-55 min serial.
       - name: FAST suite
-        run: python -m pytest tests/ -m "not slow" -p no:xdist -q -rs --durations=15
+        run: python -m pytest tests/ -m "not slow" -n auto --dist loadfile -q -rs --durations=25

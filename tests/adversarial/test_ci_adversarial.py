@@ -104,8 +104,17 @@ class TestCiWorkflow:
         assert argv[i - 1] == "-m" and argv[i + 1] == "tests/", argv
         mi = argv.index("-m", i)
         assert argv[mi + 1] == "not slow", argv
-        pi = argv.index("-p", i)
-        assert argv[pi + 1] == "no:xdist", argv
+        # Serial (-p no:xdist) or parallel by file (-n auto --dist loadfile); no other form.
+        serial = "-p" in argv and argv[argv.index("-p", i) + 1] == "no:xdist"
+        parallel = (
+            "-n" in argv and argv[argv.index("-n", i) + 1] == "auto"
+            and "--dist" in argv and argv[argv.index("--dist", i) + 1] == "loadfile"
+        )
+        assert serial != parallel, argv
+        if serial:
+            assert "-n" not in argv and "--dist" not in argv, argv
+        else:
+            assert "-p" not in argv, argv
         # Nothing that would deselect/skip beyond the FAST marker expression.
         for bad in ("-k", "--deselect", "--ignore", "-x", "--lf"):
             assert bad not in argv, argv
