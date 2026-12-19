@@ -4210,10 +4210,14 @@ def _run_render_pipeline(
         _emit(on_progress, f"Loading tensor: {tensor_path}")
     tensor = load_tensor(tensor_path)
     _pin_id, _sg = _shipped_id(opts, tensor_path), tensor.get("signed")
-    if _pin_id is not None and _sg is not None:
+    if _pin_id is not None:
+        if _sg is None:
+            raise ValueError(f"shipped lens {_pin_id} is not a schema 2.0 tensor; reinstall isummicron")
         for _pins, _key in ((_art.KERNELS_SHA256, "kernels_sha256"),
                             (_art.KERNELS_FRONT_SHA256, "kernels_front_sha256")):
-            if _pins.get(_pin_id, _sg[_key]) != _sg[_key]:
+            if _pin_id not in _pins:
+                raise ValueError(f"shipped lens {_pin_id} has no pin; reinstall isummicron")
+            if _pins[_pin_id] != _sg[_key]:
                 raise ValueError(f"shipped lens {_pin_id} tensor fails its pin; reinstall isummicron")
     if opts.tensor_path is not None:
         _check_tensor_scale(facts, tensor_name)

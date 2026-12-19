@@ -149,6 +149,7 @@ case "$1 $2" in
   "release edit") NEEDLE=--draft=false; has "$@" && rm -f "$S/draft"; exit 0 ;;
   "pr create") touch "$S/pr" ;;
   "pr view") [ -f "$S/pr" ] || exit 1; echo '{"url":"x","state":"OPEN"}' ;;
+  "pr checks") [ -f "$S/checks" ] || exit 1; cat "$S/checks"; NEEDLE=x; [ "$(cat "$S/checks")" = '[{"name":"test","bucket":"pass"}]' ] ;;
   *) exit 98 ;;
 esac
 """
@@ -165,6 +166,19 @@ class World:
         self.gh_state = tmp / "ghstate"
         self.bin = tmp / "bin"
         self._build()
+        self.prime()
+
+    def prime(self, checks='[{"name":"test","bucket":"pass"}]'):
+        """State after a successful --open-pr: release branch on the public remote, a PR, CI checks."""
+        _git("push", "-q", "--no-verify", str(self.fake), f"{self.tip}:refs/heads/release/{V}", cwd=self.clone)
+        self.gh_state.mkdir(parents=True, exist_ok=True)
+        (self.gh_state / "pr").touch()
+        (self.gh_state / "checks").write_text(checks)
+
+    def unprime(self):
+        _git("push", "-q", "--no-verify", str(self.fake), f":refs/heads/release/{V}", cwd=self.clone)
+        (self.gh_state / "pr").unlink()
+        (self.gh_state / "checks").unlink()
 
     def _build(self):
         t = self.tmp
@@ -240,7 +254,7 @@ class World:
             "GH_LOG": str(self.gh_log), "GH_STATE": str(self.gh_state),
             "ISUMMICRON_PUBLISH_TEST": "1", "PUBLISH_PY": sys.executable,
             "PUBLIC_URL": SCHEME_FILE + str(self.fake), "GH_REPO": "test-owner/test-repo",
-            "RELEASE_AUTHOR": AUTHOR, "RELEASE_ROOT": str(self.root),
+            "RELEASE_AUTHOR": AUTHOR, "RELEASE_ROOT": str(self.root), "CI_LOCAL_SKIP": "1",
         }
 
     @staticmethod
@@ -250,10 +264,12 @@ class World:
     def rev(self, ref: str) -> str:
         return _git("rev-parse", ref, cwd=self.clone).stdout.strip()
 
-    def run(self, *args, inp: str | None = "", env_drop=(), env_set=None, version=V):
+    def run(self, *args, inp: str | None = "", env_drop=(), env_set=None, version=V, mode="--finish"):
         env = {k: v for k, v in self.env.items() if k not in env_drop}
         env.update(env_set or {})
         kw = {"stdin": subprocess.DEVNULL} if inp is None else {"input": inp}
+        if not any(a in ("--open-pr", "--finish", "--bogus") for a in args) and mode:
+            args = (mode, *args)  # the publisher refuses a run without a phase
         return subprocess.run(["bash", str(PUBLISH), version, *args], env=env, capture_output=True,
                               text=True, timeout=300, **kw)
 
@@ -286,7 +302,7 @@ def test_t1_dry_run_is_offline_and_touches_nothing(w):
     assert r.returncode == 0, r.stderr + r.stdout
     out = r.stdout
     assert "DRY RUN" in out
-    assert re.search(r'git .*push --no-verify "?file:/{2}\S+ refs/heads/release/0\.4\.9:refs/heads/main', out)
+    assert re.search(r'git .*push --no-verify "?file:/{2}\S+ [0-9a-f]{40}:refs/heads/main', out)
     assert "gh release create v0.4.9" in out and "--verify-tag" in out
     for n in ASSET_NAMES:
         assert n in out
@@ -307,7 +323,7 @@ def test_t3_confirm_mismatch(w):
     r = w.run(inp="9.9.8\n")
     assert r.returncode == 3, r.stderr + r.stdout
     assert w.refs() == before
-    assert all(ln.startswith("auth status") for ln in w.log())
+    assert not w.mutating()  # read-only gh calls (auth, pr view/checks) precede the confirmation
     assert _git("tag", "-l", cwd=w.clone).stdout.strip() == ""
 
 
@@ -316,7 +332,7 @@ def test_t4_confirm_eof(w):
     r = w.run(inp="")
     assert r.returncode == 3, r.stderr + r.stdout
     assert w.refs() == before
-    assert all(ln.startswith("auth status") for ln in w.log())
+    assert not w.mutating()  # read-only gh calls (auth, pr view/checks) precede the confirmation
     assert _git("tag", "-l", cwd=w.clone).stdout.strip() == ""
 
 
@@ -503,7 +519,7 @@ def test_t13_diverged_main(w):
     (other / "x").write_text("x\n")
     _git("add", "-A", cwd=other)
     _git("commit", "-q", "-m", "unrelated", cwd=other, env=_ident())
-    _git("push", "-q", "--force", str(w.fake), "main", cwd=other)
+    _git("push", "-q", "--no-verify", "--force", str(w.fake), "main", cwd=other)
     before = w.refs()
     r = w.run(inp=f"{V}\n")
     assert r.returncode == 6, r.stderr + r.stdout
@@ -536,19 +552,150 @@ def test_t14d_static_scan_of_publisher():
 
 
 # ---------------------------------------------------------------- T15
-def test_t15_pr_mode(w):
+def _pushed_refs(w):
+    return set(ln.split()[-1] for ln in w.refs().splitlines())
+
+
+def test_t15_open_pr_pushes_only_the_release_branch(w):
+    w.unprime()
     main0 = _git("rev-parse", "refs/heads/main", cwd=w.fake).stdout.strip()
-    r = w.run("--pr", inp=f"{V}\n")
+    r = w.run("--open-pr", inp=f"{V}\n")
     assert r.returncode == 0, r.stderr + r.stdout
+    assert "CI_LOCAL_SKIP=1" in r.stderr  # the loud warning
     assert _git("rev-parse", f"refs/heads/release/{V}", cwd=w.fake).stdout.strip() == w.tip
     assert _git("rev-parse", "refs/heads/main", cwd=w.fake).stdout.strip() == main0
-    assert any("pr create" in ln and "--base main" in ln and f"--head release/{V}" in ln for ln in w.log())
+    assert any("pr create" in ln and "--base main" in ln and f"--head release/{V}" in ln
+               and f"--title release: {V}" in ln and "--body-file" in ln for ln in w.log())
     assert not any(ln.startswith("release") and "create" in ln for ln in w.log())
     assert _git("tag", "-l", cwd=w.fake).stdout.strip() == ""
-    r = w.run("--pr", inp=f"{V}\n")
-    assert r.returncode == 0
+    assert "PR:" in r.stdout and "--finish" in r.stdout
+    # idempotent: branch and PR exist, nothing is duplicated
+    r = w.run("--open-pr", inp=f"{V}\n")
+    assert r.returncode == 0, r.stderr + r.stdout
     assert sum("pr create" in ln for ln in w.log()) == 1
-    r = w.run(inp=f"{V}\n")
+    assert "already done" in r.stdout
+    assert _git("rev-parse", "refs/heads/main", cwd=w.fake).stdout.strip() == main0
+
+
+def test_open_pr_dry_run_is_offline_and_plans_no_main_push(w):
+    w.unprime()
+    before = w.refs()
+    r = w.run("--open-pr", "--dry-run", inp=None, env_drop=("RELEASE_AUTHOR",))
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert w.log() == [] and w.refs() == before
+    assert f"refs/heads/release/{V}:refs/heads/release/{V}" in r.stdout
+    assert not re.search(r"refs/heads/\S+:refs/heads/main", r.stdout)
+
+
+def test_open_pr_confirm_mismatch_pushes_nothing(w):
+    w.unprime()
+    before = w.refs()
+    r = w.run("--open-pr", inp="nope\n")
+    assert r.returncode == 3, r.stderr + r.stdout
+    assert w.refs() == before and not w.mutating()
+
+
+def test_open_pr_runs_ci_local_and_refuses_when_it_fails(w):
+    w.unprime()
+    before = w.refs()
+    # no CI_LOCAL_SKIP: the staged tree of the test world has no .github/workflows/ci.yml, so ci_local.sh fails
+    r = w.run("--open-pr", inp=f"{V}\n", env_drop=("CI_LOCAL_SKIP",))
+    assert r.returncode == 4, r.stderr + r.stdout
+    assert "ci_local" in r.stderr
+    assert w.refs() == before and not w.mutating()
+
+
+def test_no_mode_is_refused_and_never_pushes_to_main(w):
+    w.unprime()
+    before = w.refs()
+    for extra in ((), ("--dry-run",)):
+        r = subprocess.run(["bash", str(PUBLISH), V, *extra], env=w.env, input=f"{V}\n",
+                           capture_output=True, text=True, timeout=120)
+        assert r.returncode == 2, r.stderr + r.stdout
+        assert "--open-pr" in r.stderr and "--finish" in r.stderr
+    assert w.refs() == before and w.log() == []
+    r = subprocess.run(["bash", str(PUBLISH), V, "--pr"], env=w.env, input="", capture_output=True, text=True)
+    assert r.returncode == 2  # the old --pr flag is gone
+    r = subprocess.run(["bash", str(PUBLISH), V, "--open-pr", "--finish"], env=w.env, input="", capture_output=True, text=True)
+    assert r.returncode == 2
+
+
+@pytest.mark.parametrize("checks", ['[{"name":"test","bucket":"fail"}]', '[{"name":"test","bucket":"pending"}]',
+                                    '[{"name":"a","bucket":"pass"},{"name":"test","bucket":"cancel"}]', "[]"])
+def test_finish_refuses_without_green_checks(w, checks):
+    (w.gh_state / "checks").write_text(checks)
+    before = w.refs()
+    r = w.run("--finish", inp=f"{V}\n")
+    assert r.returncode == 4, r.stderr + r.stdout
+    assert w.refs() == before and not w.mutating()
+    assert _git("tag", "-l", cwd=w.fake).stdout.strip() == ""
+
+
+def test_finish_refuses_when_checks_cannot_be_read(w):
+    (w.gh_state / "checks").unlink()
+    before = w.refs()
+    r = w.run("--finish", inp=f"{V}\n")
+    assert r.returncode == 4, r.stderr + r.stdout
+    assert w.refs() == before and not w.mutating()
+
+
+def test_finish_refuses_without_open_pr(w):
+    (w.gh_state / "pr").unlink()
+    r = w.run("--finish", inp=f"{V}\n")
+    assert r.returncode == 4, r.stderr + r.stdout
+    assert not w.mutating()
+
+
+def test_finish_refuses_when_branch_not_at_release_commit(w):
+    _git("push", "-q", "--no-verify", "--force", str(w.fake), f"{w.base}:refs/heads/release/{V}", cwd=w.clone)
+    r = w.run("--finish", inp=f"{V}\n")
+    assert r.returncode == 4, r.stderr + r.stdout
+    assert _git("rev-parse", "refs/heads/main", cwd=w.fake).stdout.strip() == w.base
+
+
+def test_finish_refuses_non_fast_forward(w):
+    # public main moved on after the PR was opened (a commit that is not an ancestor of the release commit)
+    _git("checkout", "-q", "-b", "side", w.base, cwd=w.clone)
+    (w.clone / "side.txt").write_text("x\n")
+    _git("add", "-A", cwd=w.clone)
+    _git("commit", "-q", "-m", "side", cwd=w.clone, env=_ident())
+    side = w.rev("side")
+    _git("push", "-q", "--no-verify", "--force", str(w.fake), f"{side}:refs/heads/main", cwd=w.clone)
+    _git("checkout", "-q", f"release/{V}", cwd=w.clone)
+    before = w.refs()
+    r = w.run("--finish", inp=f"{V}\n")
+    assert r.returncode == 6, r.stderr + r.stdout
+    assert w.refs() == before and not w.mutating()
+
+
+def test_finish_confirm_mismatch_changes_nothing(w):
+    before = w.refs()
+    r = w.run("--finish", inp="9.9.8\n")
+    assert r.returncode == 3, r.stderr + r.stdout
+    assert w.refs() == before and not w.mutating()
+
+
+def test_finish_fast_forwards_exact_sha_then_deletes_branch(w):
+    r = w.run("--finish", inp=f"{V}\n")
+    assert r.returncode == 0, r.stderr + r.stdout
+    _check_published(w)
+    assert f"refs/heads/release/{V}" not in _pushed_refs(w)
+    assert any(ln.startswith("pr checks") for ln in w.log())
+
+
+def test_finish_dry_run_is_offline(w):
+    before = w.refs()
+    r = w.run("--finish", "--dry-run", inp=None, env_drop=("RELEASE_AUTHOR",))
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert w.log() == [] and w.refs() == before
+    assert "gh pr checks" in r.stdout and re.search(r"[0-9a-f]{40}:refs/heads/main", r.stdout)
+
+
+def test_open_pr_then_finish_end_to_end(w):
+    w.unprime()
+    assert w.run("--open-pr", inp=f"{V}\n").returncode == 0
+    (w.gh_state / "checks").write_text('[{"name":"test","bucket":"pass"}]')
+    r = w.run("--finish", inp=f"{V}\n")
     assert r.returncode == 0, r.stderr + r.stdout
     _check_published(w)
 

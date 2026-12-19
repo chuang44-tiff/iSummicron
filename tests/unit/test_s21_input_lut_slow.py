@@ -57,12 +57,15 @@ def test_g4iii_explicit_depth_gain_equals_auto_bit_identical(tmp_path, capsys):
     with patch.object(dio, "auto_gain", spy):
         a = render_image(RenderOptions.canonical_bench(
             DEMO, DEMO_XY, out_path=tmp_path / "a.jpg", depth_gain="auto", **base))
-    assert len(seen) == 1
+    # 0.5.0 (optiland tensors are physically sized): "auto" resolves to the
+    # physical gain 1.0 and the auto_gain heuristic is no longer called
+    # (convolve.py "gain 1.0 (physical)").
+    assert seen == []
     b = render_image(RenderOptions.canonical_bench(
-        DEMO, DEMO_XY, out_path=tmp_path / "b.jpg", depth_gain=seen[0], **base))
+        DEMO, DEMO_XY, out_path=tmp_path / "b.jpg", depth_gain=1.0, **base))
     assert np.array_equal(a.output_u8, b.output_u8)
     assert np.array_equal(a.output_linear, b.output_linear)
-    print(f"G4(iii): auto gain {seen[0]!r}; bright_pixels_pct {a.diagnostics.bright_pixels_pct:.4f}")
+    print(f"G4(iii): auto gain 1.0 (physical); bright_pixels_pct {a.diagnostics.bright_pixels_pct:.4f}")
 
 
 @pytest.mark.slow

@@ -16,7 +16,7 @@ With conda:
 
 ```bash
 git clone https://github.com/chuang44-tiff/iSummicron.git && cd iSummicron
-git checkout v0.5.4
+git checkout v0.5.4.1
 conda env create -f environment.yml && conda activate isummicron
 pip install -e '.[heic,depth,hdr-macos,eval-quality,dev]'
 ```
@@ -68,7 +68,7 @@ The README's sample command spells out three settings. On a Portrait HEIC on mac
 | Flag | Meaning |
 | --- | --- |
 | `--focus-xy X Y` | In-focus point, normalized. |
-| `--lens {35,50}` | Bundled lens: `35` (default; 35 mm f/2, US 3,006,249, Example II) or `50` (50 mm f/2 double-Gauss, optiland sample). Not combinable with `--tensor`. |
+| `--lens {35,50,petzval35}` | Bundled lens: `35` (default; 35 mm f/2, US 3,006,249, Example II), `50` (50 mm f/2 double-Gauss, optiland sample) or `petzval35` (35 mm f/2 Petzval, US 2,500,046). Not combinable with `--tensor`. |
 | `--downres N` | Long edge in pixels. 2048 is the fast preview. |
 | `--depth-source` | `auto` (default: LiDAR when the HEIC has a depth image, else monocular), `lidar` (strict), or `monocular` (Depth Anything V2 Small). |
 | `--depth-gain` | `auto` (default: 1.0, physical) or a number in (0, 10]. Scales the diopter mapping; larger means more blur and a narrower sharp zone. |
@@ -99,9 +99,9 @@ Without `--focus-xy`, the closest subject (the 2nd percentile of the depth map) 
 
 ## Choosing the lens
 
-`--lens 35` (the default) is a 35 mm f/2, ray-traced from the expired US patent 3,006,249, Example II, using optiland. `--lens 50` is a 50 mm f/2 double-Gauss from the optiland sample prescriptions. The 35 mm gives smaller blur and clips hard in the corners; the 50 mm gives larger blur and stronger swirl toward the edges. The lens changes the blur shapes only; it does not crop or reframe the photo.
+`--lens 35` (the default) is a 35 mm f/2, ray-traced from the expired US patent 3,006,249, Example II, using optiland. `--lens 50` is a 50 mm f/2 double-Gauss from the optiland sample prescriptions. `--lens petzval35` is a 35 mm f/2 Petzval, ray-traced from the expired US patent 2,500,046, using optiland. The 35 mm gives smaller blur and clips hard in the corners; the 50 mm gives larger blur and stronger swirl toward the edges; the Petzval stretches the shapes toward the edges into ovals along the circle around the center, more strongly than the 35 mm. The Petzval's field is extended past the patent's, and the patent gives no aperture stop position, so the stop placement is an assumption. The lens changes the blur shapes only; it does not crop or reframe the photo.
 
-`--lens` cannot be combined with `--tensor`. [How it works](how-it-works.md) shows both sets of shapes.
+`--lens` cannot be combined with `--tensor`. [How it works](how-it-works.md) shows the shapes.
 
 ## Depth
 
@@ -170,7 +170,7 @@ The final tone follows the input photo's own SDR tone (`--tonemap input-lut`, ch
 
 ## Outputs
 
-By default a render writes two files to `./runs/render`: `<stem>[_r<N>]_rendered[_ds<scale>].jpg` and a `.png`. The file name records the options used (for the quick start, `Demo_input_r2048_rendered_gd_dio1.00_tlut.jpg`; `--lens 50` adds `_lens50`). `--out-dir DIR` changes the directory. `--output FILE` writes exactly one file: PNG if it ends in `.png`, otherwise JPEG at quality 95.
+By default a render writes two files to `./runs/render`: `<stem>[_r<N>]_rendered[_ds<scale>].jpg` and a `.png`. The file name records the options used (for the quick start, `Demo_input_r2048_rendered_gd_dio1.00_tlut.jpg`; `--lens 50` adds `_lens50` and `--lens petzval35` adds `_lenspetzval35`). `--out-dir DIR` changes the directory. `--output FILE` writes exactly one file: PNG if it ends in `.png`, otherwise JPEG at quality 95.
 
 ## Occlusion compositing
 
@@ -197,7 +197,7 @@ Recommended extra keys:
 
 Add `schema_version='1.0'` to silence the legacy-layout warning. A schema 1.0 table has no front-of-focus shapes, so it renders front and back folded together, as before 0.5.3.
 
-Pass it with `--tensor my_tensor.npz`. The loader validates the schema and never unpickles. The two shipped tensors in `summicron/_artifacts/` are working examples: each is `(R=12 radial bins, D=11 distances, 183, 183)` float32, plus, since 0.5.3, a schema 2.0 block of front-of-focus shapes, `kernels_front`, `(12, 12, 251, 251)` for the 35 mm and `(12, 12, 243, 243)` for the 50 mm, with its own distance keys. Since 0.5.4 the shipped files also store `back_diopters`, the 10 distances behind the focus in diopters (0.1 to 1.3786 D), and the renderer reads the distances from the file, so a table with a different behind-focus list works; a table without `back_diopters` (built by 0.5.3 or earlier) still loads and gets the same tent weights, with a fixed 0.1 D snap width. The build script writes that block when asked for schema 2 (see [Rebuilding the tables](how-it-works.md#rebuilding-the-tables)); 0.5.2 and earlier reject schema 2.0 files. `scripts/build_psf/` builds new ones with optiland; the commands are under [Rebuilding the tables](how-it-works.md#rebuilding-the-tables).
+Pass it with `--tensor my_tensor.npz`. The loader validates the schema and never unpickles. The three shipped tensors in `summicron/_artifacts/` are working examples: each is `(R=12 radial bins, D=11 distances, 183, 183)` float32, plus, since 0.5.3, a schema 2.0 block of front-of-focus shapes, `kernels_front`, `(12, 12, 251, 251)` for the 35 mm, `(12, 12, 243, 243)` for the 50 mm and `(12, 12, 183, 183)` for the Petzval, with its own distance keys. Since 0.5.4 the shipped files also store `back_diopters`, the 10 distances behind the focus in diopters (0.1 to 1.3786 D), and the renderer reads the distances from the file, so a table with a different behind-focus list works; a table without `back_diopters` (built by 0.5.3 or earlier) still loads and gets the same tent weights, with a fixed 0.1 D snap width. The build script writes that block when asked for schema 2 (see [Rebuilding the tables](how-it-works.md#rebuilding-the-tables)); 0.5.2 and earlier reject schema 2.0 files. `scripts/build_psf/` builds new ones with optiland; the commands are under [Rebuilding the tables](how-it-works.md#rebuilding-the-tables).
 
 ## Related
 

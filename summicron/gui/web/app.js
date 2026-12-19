@@ -470,7 +470,7 @@ function buildRack() {
   const rack = $("rack");
   rack.innerHTML = S.lenses.map((L, i) => {
     return '<button class="lens" type="button" data-id="' + esc(L.id) + '" aria-pressed="false" title="' + esc(plain("S-TIP-LENS", { n: i + 1 })) + '">' +
-      '<div class="row"><span class="fl n">' + esc(L.focalMm) + '<span class="u">mm</span></span><span class="fn n">f/' + esc(fnum(L.fNumber)) + '</span><span class="held"></span></div>' +
+      '<div class="row">' + (L.design ? '<span class="dn">' + esc(L.design) + "</span>" : "") + '<span class="fl n">' + esc(L.focalMm) + '<span class="u">mm</span></span><span class="fn n">f/' + esc(fnum(L.fNumber)) + '</span><span class="held"></span></div>' +
       '<div class="lay" aria-hidden="true"></div>' +
       '<div class="more" title="' + esc(upFirst(L.citation || "")) + '"><p>' + esc(L.line1 || "") + "</p><p>" + esc(L.line2 || "") + "</p>" +
       "<p>" + (L.apertureAssumed ? esc(STR["S-LENS-APERTURE"]) : "") + "</p><p>" + esc(STR["S-LENS-FRAMING"]) + "</p></div></button>";

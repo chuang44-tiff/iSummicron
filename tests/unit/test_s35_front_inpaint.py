@@ -68,7 +68,7 @@ from tests.unit.test_s35_front_composite import (
     make_tensor_dict, scene, put_light, z_for_dp,
     support_of, render_it, kf_with_delta,
     truth_layers, block_scene, _v2, _v2b_scene,
-    _gb2_spy, _gb2_truth_from_capture,
+    _gb2_spy,
 )
 from tests.fixtures import front_chart as FC
 
@@ -695,23 +695,46 @@ def _chart_scene(t):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", ["35", "50"])
-def test_real_gb12_chart_lights_vs_truth(lens):
-    """FIX-5(b): G-B12 on the B1 chart's front lights (every front-kind
-    light: rings, plane lights, isolated lights, silhouette), both lenses,
-    against the INDEPENDENT float64 truth (front_truth, captured engine
-    inputs per B3 D7) at 2e-05 per window (r = pf + 1, the probe-B0 G-B12
-    ceiling). Above 2e-05 is a STOP — report with numbers, never loosen."""
+def test_real_gb2_gb12_chart_vs_truth(lens):
+    """G-B2 (frame energy vs truth, 5e-3, FIX-2/FIX-3) and G-B12 (per-light
+    window vs truth, 2e-05, FIX-5(b)) on the B1 chart, both lenses. One ON
+    render under the front_composite spy, one float64 truth, one OFF render
+    feed both gates (the two tests used to build the same scene, spy and
+    truth twice). The scene is the FIXED SYNTHETIC ENTRY form of
+    ``_chart_scene`` (raw metric depth, 3x3-tap anchor, frozen front mask);
+    the bright pass is off in product and truth.
+
+    G-B2: |E - E_truth| / E_truth <= 5e-3 (the fold delta and S sums are
+    printed, never gated; r1 record 2.58e-2 / 3.10e-2).
+    G-B12: every front-kind light window (r = pf + 1) at <= 2e-05 against
+    the truth (probe-B0 ceiling). Above 2e-05 is a STOP: report with
+    numbers, never loosen."""
+    import json
+    from tests.unit.test_s35_front_composite import (
+        _MANIFEST, _V2_DIR, _gb2_assert, _gb2_pair,
+    )
     t = _v2(lens)
     ch, depth, mask = _chart_scene(t)
-    store = {}
-    spy, real = _gb2_spy(store)
-    front_mod.front_composite = spy
-    try:
+    raw = np.load(_V2_DIR / json.loads(_MANIFEST.read_text())["lenses"][lens]["file"])
+
+    def on():
         with contextlib.redirect_stdout(io.StringIO()):
-            _, lin = render_it(t, ch.image, depth, mask, bright_thresh=1e9)
-    finally:
-        front_mod.front_composite = real
-    truth = _gb2_truth_from_capture(store)
+            _u8, lin = render_it(t, ch.image, depth, mask, bright_thresh=1e9)
+        return lin
+
+    def off():
+        with contextlib.redirect_stdout(io.StringIO()):
+            _u8, lin = render_it(t, ch.image, depth, mask, front_focus=False,
+                                 bright_thresh=1e9)
+        return lin
+    extras = {}
+    e_prod, e_truth, e_fold, s_prod, s_truth = _gb2_pair(
+        on, off, ref=(t, raw), extras=extras)
+    _gb2_assert(f"chart[lens {lens}]", e_prod, e_truth, e_fold,
+                s_prod, s_truth)
+
+    # G-B12 on the same ON render and truth
+    lin, truth, store = extras["lin_on"], extras["truth"], extras["store"]
     ps = float(store["pix_scale"])
     Kf = max(3, int(round(int(t["front"]["box"]) * ps) | 1)) \
         if ps < 0.95 else int(t["front"]["box"])

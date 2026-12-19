@@ -61,6 +61,7 @@ body.norail #rail { display: none; }
 .lens { position: relative; display: block; width: 100%; border-top: 1px solid var(--seam); padding: 9px 16px; }
 .lens:last-child { border-bottom: 1px solid var(--seam); }
 .lens .row { display: flex; align-items: baseline; }
+.lens .dn { font: 400 14px/24px var(--num); color: var(--worn); margin-right: 8px; }
 .lens .fl { font: 500 20px/24px var(--num); color: var(--worn); }
 .lens .fl .u { font-size: 12px; }
 .lens .fn { font: 400 14px/24px var(--num); color: var(--worn); margin-left: 12px; }
@@ -82,6 +83,12 @@ body.norail #rail { display: none; }
 .lens[aria-pressed="true"] .fl .u { font-size: 14px; }
 .lens[aria-pressed="true"] .fn { font-size: 16px; color: var(--engrave); }
 .lens[aria-pressed="true"] .held { color: var(--engrave); }
+/* a card with a design word is ~1 px short of the 168 px inner width when selected: trim the selected sizes there only (35 / 50 cards have no .dn) and keep a gap before the label */
+.lens:has(.dn) .held { padding-left: 8px; }
+.lens[aria-pressed="true"]:has(.dn) .dn { margin-right: 6px; }
+.lens[aria-pressed="true"]:has(.dn) .fl { font-size: 26px; line-height: 30px; }
+.lens[aria-pressed="true"]:has(.dn) .fl .u { font-size: 13px; }
+.lens[aria-pressed="true"]:has(.dn) .fn { font-size: 15px; margin-left: 8px; }
 .lens[aria-pressed="true"] .more { display: block; font-size: 11px; line-height: 15px; color: var(--worn); margin-top: 8px; }
 /* the card is four fixed lines, the same for every lens; the full citation is the tooltip */
 .lens .more p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }

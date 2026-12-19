@@ -1,6 +1,8 @@
 """Pure (numpy-only) helpers for the PSF tensor build gates. No optiland import."""
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 G_S_TOL = 0.03          # traced 99.9th-pct disc vs real-ray meridional-scan disc
@@ -255,11 +257,55 @@ def gate_label(v) -> str:
     return "PASS" if v else "FAIL"
 
 
-def gb_far_ok(far_sha: str, d0_sha: str, lens_key: str) -> bool:
+def gb_verdict_text(v) -> str:
+    """The verdict part of the build's ``G-B`` log line."""
+    if v is True:
+        return "PASS"
+    if v == "N/A":
+        return "N/A (s37 custom --back-diopters; see G-B-FAR / G-B-FRONT)"
+    return "FAIL (STOP: a miss is a STOP for the user, never a re-pin)"
+
+
+def gb_far_ok(far_sha: str, d0_sha: str, lens_key: str, d0_block=None, far_ref=None) -> bool:
     """G-B-FAR on precomputed hex digests (this module stays numpy-only; the caller hashes):
     ``far_sha`` = sha256 of float32 ``kernels[:, -1]`` must equal the 0.5.3 far sha of the lens, and
-    ``d0_sha`` = sha256 of ``kernels[:, 0]`` must be the strict S2 delta sha (``8254e113...``)."""
-    return str(far_sha) == FAR_NODE_SHA256[str(lens_key)] and str(d0_sha) == D0_DELTA_SHA256
+    the d0 node must be the strict S2 delta. With ``d0_block`` (``kernels[:, 0]``; the build
+    always passes it) that is :func:`strict_delta_block` at the tensor's own box; without it,
+    ``d0_sha`` must be the 183-box delta sha (``8254e113...``). ``far_ref`` (s39b item 13)
+    overrides the reference far sha: the digest derived from the shipped npz."""
+    d0_ok = str(d0_sha) == D0_DELTA_SHA256 if d0_block is None else strict_delta_block(d0_block)
+    ref = FAR_NODE_SHA256[str(lens_key)] if far_ref is None else far_ref
+    # a far node that IS the S2 delta is degenerate for every key (a derived reference cannot tell)
+    far_not_delta = str(far_sha) not in (D0_DELTA_SHA256, str(d0_sha))
+    return str(far_sha) == str(ref) and d0_ok and far_not_delta
+
+
+GB_FAR_SELF_CONSISTENCY = ("G-B-FAR (self-consistency: the rebuild reproduces the shipped far "
+                           "node; not an independent pin)")
+
+
+def gb_far_wording(lens_key, lens_artifacts=()) -> str:
+    """Label of the G-B-FAR log/manifest line (s39b C5): a registry key without a
+    ``FAR_NODE_SHA256`` literal is self-consistency only; 35/50 keep the plain wording."""
+    if str(lens_key) in lens_artifacts and str(lens_key) not in FAR_NODE_SHA256:
+        return GB_FAR_SELF_CONSISTENCY
+    return "G-B-FAR"
+
+
+def resolve_far_ref(lens_key: str, shipped_far, lens_artifacts=()):
+    """The reference far sha for ``lens_key``, or None when the key is outside the registry
+    (the literal rules, as before s39b). For a registry key ``shipped_far[key]`` (the sha256 of
+    the shipped npz's float32 ``kernels[:, -1]``, hashed by the builder) is required: a
+    missing/None/non-hex entry hard-fails (C2); a key with a literal must match it (C1)."""
+    key = str(lens_key)
+    if key not in lens_artifacts:
+        return None
+    sf = (shipped_far or {}).get(key)
+    if not (isinstance(sf, str) and len(sf) == 64 and all(c in "0123456789abcdef" for c in sf)):
+        raise SystemExit(f"FAIL: G-B-FAR: shipped npz for lens {key} missing/unreadable/v1")
+    if key in FAR_NODE_SHA256 and sf != FAR_NODE_SHA256[key]:
+        raise SystemExit(f"FAIL: G-B-FAR literal != shipped npz far node for lens {key}")
+    return sf
 
 
 def gb_front_ok(front_sha: str, lens_key: str, pins: dict) -> bool:
@@ -268,16 +314,130 @@ def gb_front_ok(front_sha: str, lens_key: str, pins: dict) -> bool:
     return str(front_sha) == str(pins[str(lens_key)])
 
 
+# --------------------------------------------------------------------------- s38 lens identity
+def strict_delta_block(block) -> bool:
+    """True if ``block`` (``kernels[:, 0]``) is the float32 S2 delta of its OWN box: shape
+    ``(12, K, K)`` with K odd, byte for byte one centred 1.0 per radial bin."""
+    b = np.asarray(block)
+    # R == 12 is the schema's fixed radial geometry (ray_kernel.RADIAL_EDGES); this module is
+    # numpy-only and cannot import it. A schema with another bin count must change it here.
+    if b.dtype != np.float32 or b.ndim != 3 or b.shape[0] != 12 or b.shape[1] != b.shape[2] \
+            or b.shape[1] % 2 == 0:
+        return False
+    want = np.zeros(b.shape, dtype=np.float32)
+    want[:, b.shape[1] // 2, b.shape[2] // 2] = 1.0
+    return b.tobytes() == want.tobytes()
+
+
+def pinned_in(lens_key: str, kernels_pins, front_pins, lens_artifacts=()) -> list:
+    """Names of the tables that already hold ``lens_key``. A lens in any of them is shipped:
+    never first-built, and a hard fail if one of its pins is missing."""
+    tables = (("KERNELS_SHA256", kernels_pins), ("KERNELS_FRONT_SHA256", front_pins),
+              ("FAR_NODE_SHA256", FAR_NODE_SHA256), ("LENS_ARTIFACTS", lens_artifacts))
+    return [name for name, table in tables if str(lens_key) in table]
+
+
+_LETTERS = "abcdefghijklmnopqrstuvwxyz"
+_KEY_CHARS = _LETTERS + "0123456789_"
+
+
+def check_lens_key(lens_key, kernels_pins=(), front_pins=(), lens_artifacts=()) -> None:
+    """The one ``--lens-key`` validator. A new id matches ``^[a-z][a-z0-9_]*$``; an id that starts
+    with a digit is valid only if some table already holds it (the legacy ``35`` / ``50``).
+    ``default`` is never an id."""
+    key = lens_key
+    ok = (isinstance(key, str) and bool(key) and key != "default"
+          and all(c in _KEY_CHARS for c in key)
+          and (key[0] in _LETTERS or bool(pinned_in(key, kernels_pins, front_pins, lens_artifacts))))
+    if not ok:
+        raise SystemExit(f"FAIL: invalid --lens-key {ascii(key)}: a new id is [a-z][a-z0-9_]* "
+                         "(not 'default'); digit-first ids exist only where already pinned")
+
+
+def check_lens_identity(lens_key, lens_id, first_build: bool, schema: int, custom_back: bool,
+                        kernels_pins: dict, front_pins: dict, lens_artifacts=(),
+                        env_half_field_deg=None, json_half_field_deg=None) -> None:
+    """``--lens-key`` / ``--first-build`` preconditions, run before any ray is traced.
+
+    ``lens_key`` is the ``LENS_ARTIFACTS`` id; ``lens_id`` the ``"lens_id"`` of the lens JSON.
+    Every refusal raises ``SystemExit("FAIL: ...")``. With no key only ``--first-build`` is
+    refused. When ``env_half_field_deg`` is given (the build gives it) the lens JSON's
+    ``half_field_deg`` must equal it."""
+    if lens_key is None:
+        if first_build:
+            raise SystemExit("FAIL: --first-build requires --lens-key")
+        return
+    check_lens_key(lens_key, kernels_pins, front_pins, lens_artifacts)
+    key = lens_key
+    if lens_id != key:
+        raise SystemExit(f"FAIL: --lens-key {key!r} does not match the lens JSON \"lens_id\" "
+                         f"{lens_id!r}")
+    have = pinned_in(key, kernels_pins, front_pins, lens_artifacts)
+    if first_build:
+        if schema != 2:
+            raise SystemExit("FAIL: --first-build requires --schema 2")
+        if have:
+            raise SystemExit(f"FAIL: --first-build refused: lens {key!r} is already pinned "
+                             f"({', '.join(have)}); the G-B gates must run")
+    else:
+        _need_pins(key, have, schema, custom_back)
+    if env_half_field_deg is not None and not (
+            isinstance(json_half_field_deg, (int, float))
+            and math.isclose(env_half_field_deg, json_half_field_deg, rel_tol=1e-9)):
+        raise SystemExit(f"FAIL: --lens-key {key!r}: the build half field {env_half_field_deg} deg "
+                         "(ISUMMICRON_BUILD_PSF_HALF_FIELD_DEG) != the lens JSON half_field_deg "
+                         f"{json_half_field_deg!r}")
+
+
+def _need_pins(key: str, have: list, schema: int, custom_back: bool) -> None:
+    """Without ``--first-build`` a missing pin is a STOP."""
+    need = ["KERNELS_SHA256"]
+    if schema == 2:
+        need.append("KERNELS_FRONT_SHA256")
+        if custom_back:
+            need.append("FAR_NODE_SHA256")
+    # s39b U-4: a registry key (LENS_ARTIFACTS) derives its far node from the shipped npz
+    missing = [n for n in need if n not in have
+               and not (n == "FAR_NODE_SHA256" and "LENS_ARTIFACTS" in have)]
+    if missing:
+        raise SystemExit(f"FAIL: G-B STOP: lens {key!r} has no pin in {', '.join(missing)}"
+                         + ("" if have else
+                            "; a new lens is bootstrapped explicitly with --first-build"))
+
+
 def assemble_gb_gates(custom_list, sha_ok: bool, pin_list, far_sha: str, d0_sha: str,
-                      front_sha: str, lens_key: str, front_pins: dict) -> dict:
+                      front_sha: str, lens_key: str, front_pins: dict, *,
+                      first_build: bool = False, kernels_pins: dict | None = None,
+                      d0_block=None, lens_artifacts=(), shipped_far=None) -> dict:
     """The G-B family as one pure dict (the build does ``gates.update`` of it).
 
     ``G-B`` is :func:`gb_status` (tri-state: ``"N/A"`` for a custom back list with no pinned
     twin, never a PASS). Only a custom list adds ``G-B-FAR`` (far node + strict S2 delta) and
-    ``G-B-FRONT`` (``kernels_front_sha256`` pin), both plain bools."""
+    ``G-B-FRONT`` (``kernels_front_sha256`` pin), both plain bools.
+
+    ``first_build`` (s38, explicit bootstrap of an unpinned lens): ``G-B``, ``G-B-FAR`` and
+    ``G-B-FRONT`` are ``"N/A"`` and ``G-B-D0`` (the strict S2 delta) stays a live bool; it is
+    refused for a shipped or already pinned key. Without it a missing pin is a STOP.
+    ``d0_block`` is the tensor's ``kernels[:, 0]``: ``G-B-D0`` and ``G-B-FAR`` read the box from
+    it (``G-B-D0`` without a block = FAIL). ``first_build`` requires ``kernels_pins``.
+    ``shipped_far`` (s39b item 13): ``{key: sha256 of the shipped npz far node}`` hashed by the
+    caller, required for every ``lens_artifacts`` key on the custom-list path (see
+    :func:`resolve_far_ref`)."""
+    check_lens_key(lens_key, kernels_pins or (), front_pins, lens_artifacts)
+    if first_build:
+        if kernels_pins is None:
+            raise SystemExit("FAIL: --first-build needs the KERNELS_SHA256 table (kernels_pins)")
+        check_lens_identity(lens_key, lens_key, True, 2, custom_list is not None, kernels_pins,
+                            front_pins, lens_artifacts)
+        return {"G-B": "N/A", "G-B-FAR": "N/A", "G-B-FRONT": "N/A",
+                "G-B-D0": bool(d0_block is not None and strict_delta_block(d0_block))}
     out = {"G-B": gb_status(custom_list, sha_ok, pin_list)}
     if custom_list is not None:
-        out["G-B-FAR"] = bool(gb_far_ok(far_sha, d0_sha, lens_key))
+        far_ref = resolve_far_ref(lens_key, shipped_far, lens_artifacts)
+        if (far_ref is None and str(lens_key) not in FAR_NODE_SHA256) \
+                or str(lens_key) not in front_pins:
+            raise SystemExit(f"FAIL: G-B STOP: no G-B-FAR / G-B-FRONT pin for lens {str(lens_key)!r}")
+        out["G-B-FAR"] = bool(gb_far_ok(far_sha, d0_sha, lens_key, d0_block, far_ref))
         out["G-B-FRONT"] = bool(gb_front_ok(front_sha, lens_key, front_pins))
     return out
 

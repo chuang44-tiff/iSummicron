@@ -510,25 +510,54 @@ def test_pin_mismatch_cli_lens_flag(tmp_path, monkeypatch, capsys):
         assert "fails its pin" in _one_line(err)
 
 
-def test_pin_absent_means_no_check(tmp_path, monkeypatch):
+def test_pin_absent_is_refused(tmp_path, monkeypatch):
+    """s39b item 4 (U-2): a registry entry with no pin row is refused, not
+    skipped (was test_pin_absent_means_no_check)."""
     monkeypatch.delitem(art.KERNELS_SHA256, "35")
     monkeypatch.delitem(art.KERNELS_FRONT_SHA256, "35")
-    _render(tmp_path, lens="35")
+    with pytest.raises(ValueError, match="shipped lens 35 has no pin; reinstall isummicron"):
+        _render(tmp_path, lens="35")
 
 
-def test_finding_v1_registry_entry_skips_pin_and_scale(tmp_path, monkeypatch):
-    """FINDING: item 11 runs the pin check only on a v2 dict. A registry
-    entry (s39b plug-and-play) whose file is schema 1.0 renders under
-    --lens with a WRONG pin and an inconsistent pitch, both unchecked."""
+def test_v1_registry_entry_is_refused(tmp_path, monkeypatch, capsys):
+    """s39b item 4 (was test_finding_v1_registry_entry_skips_pin_and_scale):
+    a registry entry whose file is schema 1.0 is refused, with one
+    ``render:`` line and exit 2 through both entry points."""
     v1 = _save(tmp_path, _v1d(pixel_pitch_um=np.full((R, D), 1.0)), "reg.npz")
     monkeypatch.setitem(art.LENS_ARTIFACTS, "60", "unused.npz")
     monkeypatch.setitem(art.KERNELS_SHA256, "60", "0" * 64)
     real = art.default_tensor_path
     monkeypatch.setattr(art, "default_tensor_path",
                         lambda lens=art.DEFAULT_LENS: v1 if lens == "60" else real(lens))
-    res, _, saved = _render(tmp_path, lens="60")
-    assert res.diagnostics.resolved["lens"] == "60"
-    assert "_lens60" in saved["name_suffix"]
+    msg = "shipped lens 60 is not a schema 2.0 tensor; reinstall isummicron"
+    with pytest.raises(ValueError, match=msg):
+        _render(tmp_path, lens="60")
+    for entry in ("convolve", "cli"):
+        code, err, _ = _cli(entry, [str(_img(tmp_path)), "--hdr-source", "none",
+                                    "--depth-source", "monocular", "--lens", "60"], capsys)
+        assert code == 2
+        assert _one_line(err) == f"render: {msg}"
+
+
+def test_missing_pin_registry_entry_is_refused(tmp_path, monkeypatch, capsys):
+    """s39b item 4 twin: registry key "60" -> a real 35 copy, no pin rows."""
+    import shutil
+
+    cp = tmp_path / "psf_lens60_copy.npz"
+    shutil.copyfile(art.default_tensor_path("35"), cp)
+    monkeypatch.setitem(art.LENS_ARTIFACTS, "60", cp.name)
+    real = art.default_tensor_path
+    monkeypatch.setattr(art, "default_tensor_path",
+                        lambda lens=art.DEFAULT_LENS: cp if lens == "60" else real(lens))
+    assert "60" not in art.KERNELS_SHA256 and "60" not in art.KERNELS_FRONT_SHA256
+    msg = "shipped lens 60 has no pin; reinstall isummicron"
+    with pytest.raises(ValueError, match=msg):
+        _render(tmp_path, lens="60")
+    for entry in ("convolve", "cli"):
+        code, err, _ = _cli(entry, [str(_img(tmp_path)), "--hdr-source", "none",
+                                    "--depth-source", "monocular", "--lens", "60"], capsys)
+        assert code == 2
+        assert _one_line(err) == f"render: {msg}"
 
 
 @pytest.mark.parametrize("kind", ["pin", "scale"])
@@ -553,7 +582,8 @@ def test_bad_lens_one_line(tmp_path, capsys, val, entry):
     code, err, _ = _cli(entry, ["x.heic", "--lens", val], capsys)
     assert code == 2
     line = _one_line(err)
-    assert line == f"render: unknown --lens {val!r}; choose one of 35, 50"
+    assert line == (f"render: unknown --lens {val!r}; choose one of "
+                    + ", ".join(art.LENS_ARTIFACTS))
 
 
 @pytest.mark.parametrize("entry", ["convolve", "cli"])

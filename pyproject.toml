@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "isummicron"
-version = "0.5.4"
+version = "0.5.4.1"
 description = "Spatially varying bokeh for iPhone Portrait photos from ray-traced lens PSFs"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -51,13 +51,11 @@ packages = ["summicron"]
 # data through `packages` (git-tracked, not ignored). Do not force-include it as well: hatchling
 # refuses a second file at the same path. tests/unit/test_s36_cli_gui.py checks the wheel.
 
-# The two ray-traced PSF tensors live at summicron/_artifacts/. hatchling's
-# default file discovery includes .npz under packaged dirs, but we
-# force-include them explicitly so a future `.gitignore`/`MANIFEST.in` change
-# can't quietly drop them from the wheel.
-[tool.hatch.build.targets.wheel.force-include]
-"summicron/_artifacts/psf_lens35_us3006249_fu0.4.npz" = "summicron/_artifacts/psf_lens35_us3006249_fu0.4.npz"
-"summicron/_artifacts/psf_lens50_doublegauss_fu0.4.npz" = "summicron/_artifacts/psf_lens50_doublegauss_fu0.4.npz"
+# Every shipped lens tensor (psf_lens*.npz, one per LENS_ARTIFACTS key) goes
+# into the wheel. The glob keeps a gitignored lens in the wheel; the registry
+# contract test (tests/unit/test_s39b_registry_contract.py) and the wheel-set
+# test stop stray or missing files.
+artifacts = ["summicron/_artifacts/psf_lens*.npz"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

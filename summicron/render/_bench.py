@@ -31,7 +31,10 @@ LENS50_MD5 = "b00137d327018e1260349263a388db79"
 TENSOR_MD5 = "331947ba3f65b4b0d10c74bfd2fca53b"
 TENSOR_MD5_50 = "a05163557c4b51a1253b0b0b714e66f0"
 # Non-default shipped artifacts: file name -> md5 (read by the release gate).
-EXTRA_ARTIFACT_MD5 = {"psf_lens50_doublegauss_fu0.4.npz": "a05163557c4b51a1253b0b0b714e66f0"}
+EXTRA_ARTIFACT_MD5 = {
+    "psf_lens50_doublegauss_fu0.4.npz": "a05163557c4b51a1253b0b0b714e66f0",
+    "psf_lenspetzval35_us2500046_fu0.4.npz": "3027acbf32d91bd12606b6d2674f970e",
+}
 
 # s35 (0.5.3) front-content pin (Q14): the public kitchen image tapped at
 # 0.90 0.60 (99 % of its pixels are nearer than the focus), canonical flags,

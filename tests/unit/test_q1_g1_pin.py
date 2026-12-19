@@ -6,7 +6,12 @@ Measured 2026-11-09 on IMG_6915 @ (0.40, 0.45), canonical bench, 2048:
 Re-baselined for 0.5.0 (ray-traced 35 mm default tensor, approved default look;
 measured on the committed artifact, tolerance 1e-4):
     ger_band=0.99842  ssim_band=0.99824  ovfrac=0.0
-    ger_rgb=(0.99872, 0.99832, 0.99831)  coverage=0.03221  n_px=2383 History (older tensors):
+    ger_rgb=(0.99872, 0.99832, 0.99831)  coverage=0.03221  n_px=2383 Re-baselined for 0.5.4 (REPIN bbe70e4: default front focus on since 0.5.3,
+tent back blend + odd zoomed box; measured 4x in fresh processes, identical
+to the last digit, tolerance 1e-4):
+    ger_band=0.90898  ssim_band=0.99953  ovfrac=0.0
+    ger_rgb=(0.93333, 0.89981, 0.86007)  coverage=0.27046  n_px=20010
+History (older tensors):
 Re-baselined 2026-11-09 by Q-b-flip (exact d0 delta default;
 the old values above are the pre-flip numbers; coverage / n_px unchanged):
     ger_band=0.98002  ssim_band=0.99796  ovfrac=0.0
@@ -42,22 +47,33 @@ def test_q1_metrics_pinned_on_g1(tmp_path):
     res = render_image(opts, _eval_sink=sink, on_progress=lambda m: None)
 
     assert hashlib.md5(out.read_bytes()).hexdigest() == G1_MD5
-    a1 = sink["alpha"] == 1.0
+    # Identity-snap guard: with the front pass on (0.5.3 default) the front
+    # composite recomputes the support band around front pixels, so alpha==1
+    # pixels there drift by float32 rounding (2.4e-7 measured, u8 md5 pinned
+    # above). The exact-identity property of the back pass is therefore
+    # checked on the same bench with front_focus=False (measured 0.0).
+    opts_nf = RenderOptions.canonical_bench(
+        IMAGE, G1_FOCUS_XY, out_path=tmp_path / "g1_nofront.jpg",
+        return_linear=True, front_focus=False,
+    )
+    sink_nf: dict = {}
+    res_nf = render_image(opts_nf, _eval_sink=sink_nf, on_progress=lambda m: None)
+    a1 = sink_nf["alpha"] == 1.0
     assert a1.any()
-    diff = np.abs(res.output_linear - sink["ref_lin"]).max(axis=2)
+    diff = np.abs(res_nf.output_linear - sink_nf["ref_lin"]).max(axis=2)
     assert float(diff[a1].max()) == 0.0
 
     ff = res.diagnostics.focus_fidelity
     assert ff is not None
     assert res.diagnostics.center_ssim == ff["ssim_band"]
     tol = 1e-4
-    assert ff["ger_band"] == pytest.approx(0.99842, abs=tol)
-    assert ff["ssim_band"] == pytest.approx(0.99824, abs=tol)
+    assert ff["ger_band"] == pytest.approx(0.90898, abs=tol)
+    assert ff["ssim_band"] == pytest.approx(0.99953, abs=tol)
     assert ff["ovfrac"] == pytest.approx(0.0, abs=tol)
-    for got, want in zip(ff["ger_rgb"], (0.99872, 0.99832, 0.99831)):
+    for got, want in zip(ff["ger_rgb"], (0.93333, 0.89981, 0.86007)):
         assert got == pytest.approx(want, abs=tol)
-    assert ff["coverage"] == pytest.approx(0.03221, abs=tol)
-    assert ff["n_px"] == 2383
+    assert ff["coverage"] == pytest.approx(0.27046, abs=tol)
+    assert ff["n_px"] == 20010
 
 
 def sys_platform_not_darwin() -> bool:

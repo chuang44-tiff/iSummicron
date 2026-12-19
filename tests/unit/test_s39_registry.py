@@ -137,7 +137,8 @@ def _refused_everywhere(tmp_path, d, capsys, match):
 def test_bad_lens_one_line(entry, capsys):
     code, err = _cli(entry, ["x.heic", "--lens", "85"], capsys)
     assert code == 2
-    assert _one_line(err) == "render: unknown --lens '85'; choose one of 35, 50"
+    assert _one_line(err) == ("render: unknown --lens '85'; choose one of "
+                              + ", ".join(art.LENS_ARTIFACTS))
 
 
 # 2
@@ -147,7 +148,7 @@ def test_help_lens_usage_unchanged(entry):
            else [sys.executable, "-m", "summicron.cli", "render"])
     r = subprocess.run([*cmd, "--help"], capture_output=True, text=True)
     assert r.returncode == 0
-    assert "[--lens {35,50}]" in " ".join(r.stdout.split())
+    assert "[--lens {" + ",".join(art.LENS_ARTIFACTS) + "}]" in " ".join(r.stdout.split())
 
 
 # 3

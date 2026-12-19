@@ -231,7 +231,7 @@ def test_lens50_small_frame_hdr16(hw):
     judge(ref5, got5, lights, f"lens50 {hw} hdr16_l1g2")
 
 
-@pytest.mark.parametrize("hw", [(900, 700), (700, 900)])
+@pytest.mark.parametrize("hw", [(900, 700), pytest.param((700, 900), marks=pytest.mark.slow)])  # transposed frame: SLOW
 def test_lens50_ldr_peak_production_n(hw):
     """Lens 50's peak stamp concentrates far more energy per light than lens
     35's. On a frame that is not dense (production N=324, 900 x 700, 16 lights)
@@ -250,7 +250,7 @@ def test_lens50_ldr_peak_production_n(hw):
     judge(ref5, got5, lights, f"lens50 peak production N {hw}")
 
 
-@pytest.mark.parametrize("hw", [(360, 320), (320, 360)])
+@pytest.mark.parametrize("hw", [(360, 320), pytest.param((320, 360), marks=pytest.mark.slow)])  # transposed frame: SLOW
 def test_lens50_ldr_peak_dense_small_frame_stress_ratio(hw):
     """The dense small-frame case (16 lights on a 360 x 320 frame, N=128) sits
     on the float32 floor for both engines (raw Tier B p99.9 ~1.2e-6): stress

@@ -168,15 +168,13 @@ def test_resolver_has_no_family_symbols():
         assert not hasattr(_resolve, name), name
 
 
-def test_pyproject_force_include_is_exactly_the_two_tensors():
+def test_pyproject_artifacts_glob():
     import tomllib
 
-    from summicron.render._artifacts import LENS_ARTIFACTS
-
     cfg = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    fi = cfg["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    npz = sorted(Path(k).name for k in fi if k.endswith(".npz"))
-    assert npz == sorted(LENS_ARTIFACTS.values())
+    wheel = cfg["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert wheel["artifacts"] == ["summicron/_artifacts/psf_lens*.npz"]
+    assert "force-include" not in wheel
 
 
 # ---------------------------------------------------------------------------

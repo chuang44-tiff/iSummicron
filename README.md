@@ -2,19 +2,19 @@
 
 **Real-lens bokeh for iPhone Portrait photos: blur shapes ray-traced from public lens designs, changing with position in the frame and with depth.**
 
-A phone's portrait mode computes its blur. A real lens doesn't: its blur spots have bright rims, and toward the frame edge they turn into eggs and cat's eyes that circle the center. iSummicron ray-traces two lens designs to get those shapes (their point spread functions, or PSFs), then paints them into your photo using its depth map.
+A phone's portrait mode computes its blur. A real lens doesn't: its blur spots have bright rims, and toward the frame edge they turn into eggs and cat's eyes that circle the center. iSummicron ray-traces three lens designs to get those shapes (their point spread functions, or PSFs), then paints them into your photo using its depth map.
 
-[![Synthetic Christmas lights: the sharp input, a plain round disc and the real-lens 35 mm f/2 blur, bottom-left corner enlarged 2 times](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/fig_xmas_zoom_input_disc_35.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/fig_xmas_zoom_input_disc_35.jpg)
+[![Synthetic Christmas lights: the sharp input, a plain round disc and the real-lens 35 mm f/2 blur, bottom-left corner enlarged 2 times](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_xmas_zoom_input_disc_35.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_xmas_zoom_input_disc_35.jpg)
 
 Input (point lights enlarged for visibility) | plain round disc of matched size | real-lens blur, 35 mm default. A 2× crop of the bottom-left corner of one synthetic scene: point lights far behind a bauble that is in focus. The real lens turns each light into an oval or rounded box with a bright rim, tilted to face away from the frame center.
 
 The sample Portrait photo, left to right: the input, the iPhone's own Portrait-mode image, and the render with the 50 mm and the default 35 mm lens (click for full size; 0.5.4 changes the blur just behind the subject, see [the 0.5.4 report](docs/reports/0.5.4.md)). The iPhone panel is its Portrait image, upscaled from 600×800.
 
-[![Kitchen photo: input, iPhone Portrait, iSummicron 50 mm f/2 and 35 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/fig_kitchen_4up.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/fig_kitchen_4up.jpg)
+[![Kitchen photo: input, iPhone Portrait, iSummicron 50 mm f/2 and 35 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_kitchen_4up.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_kitchen_4up.jpg)
 
 **Who it's for:** lens designers and lens enthusiasts who want to see how a lens design's bokeh would look in a photo. iSummicron starts from the lens prescription itself and renders that design's look onto everyday iPhone Portrait photos, including the look of rare or historic lenses. That is why the PSFs are ray-traced from a prescription with optiland, not measured or learned: any published design can be traced, including lenses nobody owns or that are too rare to measure, and the bokeh character (cat-eye, swirl) follows from the optics.
 
-Two designs ship. The default 35 mm f/2 (US 3,006,249, Example II) gives smaller blur and clips hard in the corners. The 50 mm f/2 double-Gauss (`--lens 50`, the optiland sample) gives larger shapes that flatten and turn along the swirl toward the edges; it is traced beyond its design field, so its edge effects are large by construction. Both are [compared against plain discs](docs/how-it-works.md#christmas-lights-demo). To render another design, see [Your own lens](#your-own-lens).
+Three designs ship. The default 35 mm f/2 (US 3,006,249, Example II) gives smaller blur and clips hard in the corners. The 50 mm f/2 double-Gauss (`--lens 50`, the optiland sample) gives larger shapes that flatten and turn along the swirl toward the edges; it is traced beyond its design field, so its edge effects are large by construction. The 35 mm f/2 Petzval (`--lens petzval35`, US 2,500,046, Fig. 2) is the swirly one: toward the frame edge its blur shapes are stretched into ovals along the circle around the center, more strongly than the 35 mm's. Its field is extended past the patent's, and the patent gives no aperture stop position, so the stop placement is an assumption. The 35 mm and 50 mm are [compared against plain discs](docs/how-it-works.md#christmas-lights-demo). To render another design, see [Your own lens](#your-own-lens).
 
 **You need:** Python 3.12 and an iPhone Portrait-mode HEIC (other photos fall back to estimated depth). It is developed and tested on macOS with Apple Silicon; Linux and Windows are untested and render without HDR highlights. The distribution and CLI are `isummicron`; the Python import name is `summicron`.
 
@@ -28,10 +28,10 @@ macOS does not ship `python3.12`; install it first (for example `brew install py
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install "isummicron[heic,hdr-macos] @ https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/isummicron-0.5.4-py3-none-any.whl"
+pip install "isummicron[heic,hdr-macos] @ https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/isummicron-0.5.4.1-py3-none-any.whl"
 ```
 
-Or from the tag: `pip install "isummicron[heic,hdr-macos] @ git+https://github.com/chuang44-tiff/iSummicron@v0.5.4"`. Both lenses' blur-shape tables are inside the wheel. Installing from source, the optional extras and running the tests are in the [usage guide](docs/usage.md#installing-from-source).
+Or from the tag: `pip install "isummicron[heic,hdr-macos] @ git+https://github.com/chuang44-tiff/iSummicron@v0.5.4.1"`. All three lenses' blur-shape tables are inside the wheel. Installing from source, the optional extras and running the tests are in the [usage guide](docs/usage.md#installing-from-source).
 
 ## Try it
 
@@ -39,8 +39,8 @@ Download the sample Portrait HEIC from this release and verify it:
 
 ```bash
 mkdir -p iphoneImage && cd iphoneImage
-curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input.HEIC
-curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/SHA256SUMS
+curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input.HEIC
+curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS && cd ..
 ```
 
@@ -54,10 +54,10 @@ This takes about 33 seconds on an Apple M4 Max Mac (see [Speed](#speed) for the 
 
 | Before | After |
 | --- | --- |
-| [![Before: the input](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input_before.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input_before.jpg) | [![After: rendered with iSummicron](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input_after.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input_after.jpg) |
-| [![Before, edge crop](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input_before_edge.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input_before_edge.jpg) | [![After, edge crop](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input_after_edge.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/Demo_input_after_edge.jpg) |
+| [![Before: the input](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_before.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_before.jpg) | [![After: rendered with iSummicron](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_after.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_after.jpg) |
+| [![Before, edge crop](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_before_edge.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_before_edge.jpg) | [![After, edge crop](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_after_edge.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_after_edge.jpg) |
 
-On your own Portrait photos on macOS, `isummicron render --image photo.HEIC --focus-xy X Y` picks the same depth and HDR settings automatically and renders at full size; add `--downres 2048` for the fast preview and `--lens 50` for the 50 mm lens. `--focus-xy X Y` is the in-focus point in normalized image coordinates (X is the column, Y the row, `(0, 0)` is the top-left); without it, the closest subject is in focus.
+On your own Portrait photos on macOS, `isummicron render --image photo.HEIC --focus-xy X Y` picks the same depth and HDR settings automatically and renders at full size; add `--downres 2048` for the fast preview, `--lens 50` for the 50 mm lens and `--lens petzval35` for the Petzval. `--focus-xy X Y` is the in-focus point in normalized image coordinates (X is the column, Y the row, `(0, 0)` is the top-left); without it, the closest subject is in focus.
 
 The [usage guide](docs/usage.md) covers the focus picker, depth, HDR, memory and the common flags; the [CLI reference](docs/cli-reference.md) lists every flag. The same photo next to the iPhone's own Portrait mode is under [On a real photo](docs/how-it-works.md#on-a-real-photo).
 
@@ -82,15 +82,15 @@ The full-size row covers both lenses for `tiled` and `gpu`. Peak memory at full 
 
 ## How it works
 
-There is also an interactive explainer with a draggable animation and lens switches: [open it in your browser](https://chuang44-tiff.github.io/iSummicron/) (its [iPhone Portrait vs a real lens](https://chuang44-tiff.github.io/iSummicron/#phone) section is the same comparison, interactive). The same page is attached to each Release as [isummicron_pipeline.html](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/isummicron_pipeline.html), one self-contained file to download and open offline.
+There is also an interactive explainer with a draggable animation and lens switches: [open it in your browser](https://chuang44-tiff.github.io/iSummicron/) (its [iPhone Portrait vs a real lens](https://chuang44-tiff.github.io/iSummicron/#phone) section is the same comparison, interactive). The same page is attached to each Release as [isummicron_pipeline.html](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/isummicron_pipeline.html), one self-contained file to download and open offline.
 
-![Animation: a point light moves away from the 35 mm lens, then toward the frame corner, then around the frame, with the blur shape shown beside the ray drawing](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/fig_journey_35.gif)
+![Animation: a point light moves away from the 35 mm lens, then toward the frame corner, then around the frame, with the blur shape shown beside the ray drawing](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_journey_35.gif)
 
 The 35 mm design, traced: a point light moves from 0.7 m (in focus) out to 20 m, then to the frame corner, then once around the frame. Left: the rays through the lens. Right: the blur shape on the sensor.
 
 A lens bends the rays from a point of light so that they meet again at one spot. If they meet in front of the sensor, they have spread out again by the time they arrive, and the dot becomes a disc. The lens's aberrations light that disc unevenly, which gives it a bright rim. Toward the frame edge the cone of light is tilted, and the rims of the glass cut it from two sides; what gets through is an off-center slice, the cat-eye.
 
-<img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4/fig_psf_grid_35.png" width="560" alt="Grid of traced 35 mm blur shapes: five positions from the frame center to the corner, by five distances behind the focus, out to 20 m">
+<img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_psf_grid_35.png" width="560" alt="Grid of traced 35 mm blur shapes: five positions from the frame center to the corner, by five distances behind the focus, out to 20 m">
 
 The 35 mm shapes the renderer uses. Rows: frame center (top) to corner (bottom). Columns: distance of the light behind the focus, out to 20 m, with focus at 0.7 m. Up is the direction away from the frame center.
 
@@ -100,7 +100,13 @@ The trace, the render pipeline, the formulas and every figure are in [docs/how-i
 
 ## Your own lens
 
-The renderer accepts any PSF table in the layout of the two shipped ones, each `(R=12 radial bins, D=11 distances, 183, 183)` float32 in an `.npz`, plus, since 0.5.3, an optional block of front-of-focus shapes: pass it with `--tensor my_tensor.npz`. A table without the front block renders as before 0.5.3, with front and back folded together. In a source checkout, `scripts/build_psf/` traces a new table from a lens prescription (a JSON file) with optiland. The file layout is under [Bring your own PSF tensor](docs/usage.md#bring-your-own-psf-tensor), and the build commands are under [Rebuilding the tables](docs/how-it-works.md#rebuilding-the-tables).
+The renderer accepts any PSF table in the layout of the three shipped ones, each `(R=12 radial bins, D=11 distances, 183, 183)` float32 in an `.npz`, plus, since 0.5.3, an optional block of front-of-focus shapes: pass it with `--tensor my_tensor.npz`. A table without the front block renders as before 0.5.3, with front and back folded together. In a source checkout, `scripts/build_psf/` traces a new table from a lens prescription (a JSON file) with optiland. The file layout is under [Bring your own PSF tensor](docs/usage.md#bring-your-own-psf-tensor), and the build commands are under [Rebuilding the tables](docs/how-it-works.md#rebuilding-the-tables).
+
+## What's new in 0.5.4.1
+
+A third lens, `--lens petzval35`: a 35 mm f/2 Petzval, ray-traced from the expired US patent 2,500,046, using optiland (the Fig. 2 example). It is the swirly one. Toward the frame edge its blur shapes are stretched into ovals along the circle around the center, more strongly than with the 35 mm. The swirl shows only subtly on the sample kitchen photo and most clearly in out-of-focus point lights near the edges. The patent gives no aperture stop position (the stop placement is an assumption), and the field is extended beyond the patent's. The new table is 4.2 MB, the same schema 2.0 layout as the other two, and the two existing tables are unchanged, so renders with `--lens 35` and `--lens 50` are the same as in 0.5.4. Bokeh Lab lists the Petzval as a third lens card.
+
+Adding a lens is now a short, checked list: the table file, one entry in each of three registry tables, and the lens JSON. The `--lens` choices, the wheel contents and the release checks follow from the registry. Test changes make the public CI run in parallel (`pytest-xdist`, in the `dev` extra).
 
 ## What's new in 0.5.4
 
@@ -116,7 +122,7 @@ Front-of-focus blur, on by default. Both lenses now carry shapes traced for obje
 
 ## Migrating from 0.4.x
 
-0.5.0 replaces the bundled PSF table, so every render differs from 0.4.x. `--kernel-family`, `--lens-aperture-mm` and `--psf-norm` are removed, and any of them now stops with a one-line error; drop them and choose the lens with `--lens 35` (the default) or `--lens 50`. The full table is under "Migrating to 0.5.0" in [CHANGELOG.md](CHANGELOG.md).
+0.5.0 replaces the bundled PSF table, so every render differs from 0.4.x. `--kernel-family`, `--lens-aperture-mm` and `--psf-norm` are removed, and any of them now stops with a one-line error; drop them and choose the lens with `--lens 35` (the default) or `--lens 50` (`--lens petzval35` since 0.5.4.1). The full table is under "Migrating to 0.5.0" in [CHANGELOG.md](CHANGELOG.md).
 
 ## Limits
 
@@ -146,7 +152,8 @@ iSummicron starts from the other end: it simulates a lens design from its prescr
 
 - **35 mm f/2 lens:** ray-traced from the expired US patent 3,006,249, Example II, using optiland.
 - **50 mm f/2 lens:** the double-Gauss sample prescription that ships with optiland (MIT license).
+- **35 mm f/2 Petzval lens:** ray-traced from the expired US patent 2,500,046, using optiland.
 - **Ray tracing:** optiland (PyPI package `optiland`, MIT license), used offline to build the lens tables.
 - **Images:** the Christmas-lights scene and the diagrams are synthetic. The kitchen crops come from the sample photo, with metadata removed.
 
-The code and both shipped tensors are Apache-2.0. The 50 mm tensor is traced from optiland's sample prescription, which stays under the MIT license. See `LICENSE` and `NOTICE`. Depth Anything V2 Small weights (Apache-2.0) are downloaded at runtime and are not redistributed.
+The code and all three shipped tensors are Apache-2.0. The 50 mm tensor is traced from optiland's sample prescription, which stays under the MIT license. See `LICENSE` and `NOTICE`. Depth Anything V2 Small weights (Apache-2.0) are downloaded at runtime and are not redistributed.

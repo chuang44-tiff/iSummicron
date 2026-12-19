@@ -77,8 +77,13 @@ def _stress_case(name, h, w, tile_n, lens="35", n_lights=16):
 # the HDR chart's own light sizes.
 
 
+# Same-family pairs: the harder end stays in FAST, the milder one is SLOW.
+_FORCED_SLOW = {"l1g8_hdr16", "hdr50_l1g2", "peak_hdr8"}
+
+
 @pytest.mark.parametrize("name", [
-    pytest.param(n) for n in STRESS
+    pytest.param(n, marks=pytest.mark.slow) if n in _FORCED_SLOW else pytest.param(n)
+    for n in STRESS
 ])
 def test_stress_ratio_forced_tiles(name):
     """K=67, N=96 on a 260 x 220 frame (3 x 3 non-multiple tiles)."""

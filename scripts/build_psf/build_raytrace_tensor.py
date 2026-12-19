@@ -43,6 +43,18 @@ its node counts split ``back=..., front=...``. ``--self-test-front`` plants the
 new trace) and requires each to fail, naming its gate. The default (no
 ``--schema``) build stays file-md5 identical to v1.
 
+Lens identity (s38): ``--lens-key ID`` (the ``LENS_ARTIFACTS`` id; the lens JSON must carry
+the same ``"lens_id"``, and its ``half_field_deg`` must equal the build's half field) selects the G-B pins and the front-build string by name instead of by
+EFL, and makes ``--patent-lens`` default to ``--lens``. ``--first-build`` bootstraps an unpinned
+lens (G-B, G-B-FAR, G-B-FRONT = N/A; G-B-D0 stays live). The new lens:
+    ISUMMICRON_BUILD_PSF_EFL_MM=35 ISUMMICRON_BUILD_PSF_EPD_MM=17.5 ISUMMICRON_BUILD_PSF_HALF_FIELD_DEG=14.2775 \
+    conda run -n optiland python scripts/build_psf/build_raytrace_tensor.py \
+        --lens scripts/build_psf/lenses/us2500046_fig2.json --lens-key petzval35 --first-build \
+        --schema 2 --fu 0.4 --rays-grid 1600 --seed 24 \
+        --front-diopters 0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0 \
+        --back-diopters 0.1,0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.2,cap \
+        --gt-python "conda run -n isummicron python" --out <DIR>/psf_lenspetzval35_us2500046_fu0.4.npz
+
 Design:
   * lens scaled to the target EFL/EPD, robust ray aiming, 550 nm;
   * Fu-rule clear semi-diameters are derived ONCE on the prescription given by
@@ -507,15 +519,20 @@ def read_artifact_pins(name):
     return pins
 
 
-def gb_expected_sha(efl_mm):
+def gb_expected_sha(efl_mm, lens_key=None):
     """G-B (locked-spec-s35.md §2): the v1 pin that the assembled back ``kernels``
     must match (a miss is a STOP).
 
     ``KERNELS_SHA256`` is read from ``summicron/render/_artifacts.py`` by AST
     parsing (the optiland env never imports ``summicron.render``); the lens is
-    the nearest shipped EFL within 0.5 mm, otherwise STOP.
+    the nearest shipped EFL within 0.5 mm, otherwise STOP. s38: an explicit
+    ``lens_key`` selects the pin by identity (no EFL lookup; missing pin = STOP).
     """
     pins = read_artifact_pins("KERNELS_SHA256")
+    if lens_key is not None:
+        if str(lens_key) not in pins:
+            raise SystemExit(f"FAIL: G-B STOP: no kernels_sha256 pin for lens {str(lens_key)!r}")
+        return str(pins[str(lens_key)]), str(lens_key)
     key = min(GB_LENS_EFL, key=lambda e: abs(e - float(efl_mm)))
     if abs(key - float(efl_mm)) > 0.5:
         raise SystemExit(f"FAIL: G-B STOP: no v1 kernels_sha256 pin for EFL {efl_mm} mm "
@@ -535,6 +552,24 @@ def shipped_back_diopters(lens_key):
         return None
     with np.load(path, allow_pickle=False) as z:
         return [float(v) for v in z["back_diopters"]] if "back_diopters" in z.files else None
+
+
+def shipped_far_digests(table):
+    """s39b item 13: ``{key: sha256(float32 kernels[:, -1])}`` of every shipped npz in the
+    ``LENS_ARTIFACTS`` table; None for a file that is missing, unreadable or schema 1.0 (no
+    ``kernels_front``), which ``_gates`` turns into a hard fail."""
+    out = {}
+    for key, fname in table.items():
+        try:
+            with np.load(ROOT / "summicron" / "_artifacts" / fname, allow_pickle=False) as z:
+                if "kernels_front" not in z.files:
+                    out[str(key)] = None
+                    continue
+                far = np.ascontiguousarray(z["kernels"][:, -1], dtype=np.float32)
+            out[str(key)] = hashlib.sha256(far.tobytes()).hexdigest()
+        except Exception:
+            out[str(key)] = None
+    return out
 
 
 def need_half_px(dout, dtan, pitch_mm):
@@ -608,8 +643,15 @@ def main():
     ap.add_argument("--fu", type=float, required=True)
     ap.add_argument("--rays-grid", type=int, default=1600)
     ap.add_argument("--out", required=True, help="output tensor path (.npz, compressed)")
-    ap.add_argument("--patent-lens", default=str(lc.PATENT_JSON),
-                    help="reference prescription for the Fu-rule apertures")
+    ap.add_argument("--patent-lens", default=None,
+                    help="reference prescription for the Fu-rule apertures (default: the lens 35 "
+                         "JSON; with --lens-key: the --lens file, and a different one is refused)")
+    ap.add_argument("--lens-key", default=None,
+                    help="s38: lens id (the LENS_ARTIFACTS key; must equal the JSON \"lens_id\"); "
+                         "selects the G-B pins by identity instead of by EFL")
+    ap.add_argument("--first-build", action="store_true",
+                    help="s38: bootstrap an unpinned lens (requires --lens-key and --schema 2): "
+                         "G-B / G-B-FAR / G-B-FRONT are N/A, G-B-D0 stays a gate")
     ap.add_argument("--seed", type=int, default=SEED, help="ray-jitter seed (shipped tensors: 24)")
     ap.add_argument("--gt-python", default=None,
                     help="interpreter (shell-split) that can import summicron, used for the "
@@ -637,7 +679,17 @@ def main():
     ap.add_argument("--gx-m", type=float, default=gates_mod.G_X_M_DEFAULT,
                     help="G-X multiple m (E10; proposed 3, measured in the A2 smoke)")
     a = ap.parse_args()
-    a.lens = a.lens or a.patent_lens
+    if a.lens_key is None:
+        a.patent_lens = a.patent_lens or str(lc.PATENT_JSON)
+        a.lens = a.lens or a.patent_lens
+    else:
+        a.lens = a.lens or a.patent_lens
+        if not a.lens:
+            raise SystemExit("FAIL: --lens-key requires --lens")
+        if a.patent_lens and Path(a.patent_lens).resolve() != Path(a.lens).resolve():
+            raise SystemExit(f"FAIL: --lens-key: --patent-lens {a.patent_lens} differs from "
+                             f"--lens {a.lens}; a keyed lens derives its apertures on itself")
+        a.patent_lens = a.lens
     seed = a.seed
     front_d = []
     if a.schema == 2:
@@ -677,6 +729,15 @@ def main():
         back_d = gates_mod.parse_back_diopters(
             a.back_diopters, float(_rk0.OBJECT_DISTANCES_M[0]), float(_rk0.OBJECT_DISTANCES_M[-1]),
             n=len(_rk0.OBJECT_DISTANCES_M) - 1)
+
+    if a.lens_key is not None or a.first_build:   # fail before any trace
+        ident = lc.load_lens(a.lens)
+        gates_mod.check_lens_identity(
+            a.lens_key, ident.get("lens_id"), a.first_build, a.schema,
+            back_d is not None, read_artifact_pins("KERNELS_SHA256"),
+            read_artifact_pins("KERNELS_FRONT_SHA256"), read_artifact_pins("LENS_ARTIFACTS"),
+            env_half_field_deg=None if a.lens_key is None else lc.HALF_FIELD_DEG,
+            json_half_field_deg=ident.get("half_field_deg"))
 
     t_all = time.time()
     out = Path(a.out)
@@ -1030,8 +1091,11 @@ def main():
         # G-B (NEW, hard): the assembled back kernels must equal the v1 bytes. A
         # miss is a STOP for the user (recorded in gates; the exit code below is
         # non-zero) -- never a re-pin, never a relaxed comparison.
-        gb_sha, gb_lens = gb_expected_sha(efl)
-        gb_sha_ok = hashlib.sha256(tdict["kernels"].tobytes()).hexdigest() == gb_sha
+        if a.first_build:                       # s38: no pin exists yet; never a PASS
+            gb_lens, gb_sha_ok = a.lens_key, False
+        else:
+            gb_sha, gb_lens = gb_expected_sha(efl, a.lens_key)
+            gb_sha_ok = hashlib.sha256(tdict["kernels"].tobytes()).hexdigest() == gb_sha
         try:
             optiver = importlib.metadata.version("optiland")
         except importlib.metadata.PackageNotFoundError:
@@ -1240,7 +1304,10 @@ def main():
             hashlib.sha256(np.ascontiguousarray(tdict["kernels"][:, -1], dtype=np.float32).tobytes()).hexdigest(),
             hashlib.sha256(np.ascontiguousarray(tdict["kernels"][:, 0], dtype=np.float32).tobytes()).hexdigest(),
             str(tdict2["kernels_front_sha256"]), gb_lens,
-            read_artifact_pins("KERNELS_FRONT_SHA256")))
+            read_artifact_pins("KERNELS_FRONT_SHA256"), first_build=a.first_build,
+            kernels_pins=read_artifact_pins("KERNELS_SHA256"), d0_block=tdict["kernels"][:, 0],
+            lens_artifacts=read_artifact_pins("LENS_ARTIFACTS"),
+            shipped_far=shipped_far_digests(read_artifact_pins("LENS_ARTIFACTS"))))
 
         # the build-side validate_v2 run is a gate, not a note (§1 E10: "loader and
         # build"); a byte-equal front/back pair is rejected HERE, not only via gt-python
@@ -1467,14 +1534,22 @@ def main():
               f"{'all match' if gd_f_consistent else 'MISMATCH ' + str(gd_f_bad[:8])} -> "
               f"{'PASS' if (gd_f_ok and gd_f_consistent) else 'FAIL'}; node counts: "
               f"back={a.verify_nodes}, front={a.verify_nodes}")
-        print(f"G-B back kernels sha256 {ksha} vs v1 pin (lens {gb_lens}) {gb_sha} -> "
-              f"{gates_mod.gate_label(gates['G-B']) + (' (s37 custom --back-diopters; see G-B-FAR / G-B-FRONT)' if gates['G-B'] == 'N/A' else '') if gates['G-B'] is True or gates['G-B'] == 'N/A' else 'FAIL (STOP: a miss is a STOP for the user, never a re-pin)'}; "
-              f"node counts: back=1 block, front=1 block")
-        if back_d is not None:
-            print(f"G-B-FAR far node kernels[:, -1] sha vs the 0.5.3 far sha (lens {gb_lens}) and d0 strict "
-                  f"delta sha -> {gates_mod.gate_label(gates['G-B-FAR'])}")
-            print(f"G-B-FRONT kernels_front_sha256 vs KERNELS_FRONT_SHA256[{gb_lens}] -> "
-                  f"{gates_mod.gate_label(gates['G-B-FRONT'])}")
+        if a.first_build:
+            print(f"G-B / G-B-FAR / G-B-FRONT -> N/A (--first-build: lens {gb_lens} has no pin yet); "
+                  f"G-B-D0 d0 strict delta block -> {gates_mod.gate_label(gates['G-B-D0'])}")
+        else:
+            print(f"G-B back kernels sha256 {ksha} vs v1 pin (lens {gb_lens}) {gb_sha} -> "
+                  f"{gates_mod.gb_verdict_text(gates['G-B'])}; "
+                  f"node counts: back=1 block, front=1 block")
+            if back_d is not None:
+                _w = gates_mod.gb_far_wording(gb_lens, read_artifact_pins("LENS_ARTIFACTS"))
+                if _w == "G-B-FAR":
+                    print(f"G-B-FAR far node kernels[:, -1] sha vs the 0.5.3 far sha (lens {gb_lens}) and d0 strict "
+                          f"delta sha -> {gates_mod.gate_label(gates['G-B-FAR'])}")
+                else:
+                    print(f"{_w} -> {gates_mod.gate_label(gates['G-B-FAR'])}")
+                print(f"G-B-FRONT kernels_front_sha256 vs KERNELS_FRONT_SHA256[{gb_lens}] -> "
+                      f"{gates_mod.gate_label(gates['G-B-FRONT'])}")
         print(f"G-Z od read-back from the traced optic vs 1/(1/{focus_m}+deltaD) to 1e-9 m, "
               f"all {R * F} front nodes -> {'PASS' if gates['G-Z'] else 'FAIL'}; node counts: "
               f"back=0, front={R * F}")
@@ -1701,6 +1776,10 @@ def main():
                                for rw in rim_rows],
             self_test_front=st_results,
         ))
+    if a.lens_key is not None:
+        man["tensors"][name].update(lens_key=a.lens_key, first_build=bool(a.first_build),
+                                       g_b_far_wording=gates_mod.gb_far_wording(
+                                           a.lens_key, read_artifact_pins("LENS_ARTIFACTS")))
     manifest_path.write_text(json.dumps(man, indent=1))
     print("manifest:", manifest_path)
     sys.exit(0 if gates_mod.gates_pass(gates) else 3)

@@ -397,10 +397,20 @@ def test_emit_sink_exception_propagates():
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
-def fake_pipeline(monkeypatch):
+def fake_pipeline(monkeypatch, tmp_path_factory):
+    from summicron.render import _artifacts as _art
+    from tests.fixtures.synthetic_tensor_v2 import make_synthetic_v2_dict
+
     img, depth = _scene(32, 32)
     monkeypatch.setattr(conv, "load_image", lambda p: img.copy())
-    monkeypatch.setattr(conv, "load_tensor", lambda p: _tensor())
+    # s39b item 4: the default lens is a pinned registry entry, so the stand-in
+    # must be a schema-2.0 tensor whose stored shas are the pins.
+    _p = tmp_path_factory.mktemp("fake_v2") / "fake_v2.npz"
+    np.savez(str(_p), **make_synthetic_v2_dict())
+    _t = conv.load_tensor(_p)
+    monkeypatch.setitem(_art.KERNELS_SHA256, "35", _t["signed"]["kernels_sha256"])
+    monkeypatch.setitem(_art.KERNELS_FRONT_SHA256, "35", _t["signed"]["kernels_front_sha256"])
+    monkeypatch.setattr(conv, "load_tensor", lambda p: _t)
     import summicron.depth.estimate as est
 
     monkeypatch.setattr(est, "extract_lidar_depth",

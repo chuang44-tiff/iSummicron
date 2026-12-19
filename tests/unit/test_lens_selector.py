@@ -36,10 +36,10 @@ def _run(entry, args, **kw):
 
 
 def test_artifact_table():
-    assert LENS_ARTIFACTS == {
+    assert {
         "35": "psf_lens35_us3006249_fu0.4.npz",
         "50": "psf_lens50_doublegauss_fu0.4.npz",
-    }
+    }.items() <= LENS_ARTIFACTS.items()
     assert _artifacts.DEFAULT_LENS == "35"
 
 
@@ -75,7 +75,7 @@ def test_lens_choices_exact():
         found = [a for q in parsers for a in q._actions if "--lens" in a.option_strings]
         assert found, "no --lens action"
         for a in found:
-            assert a.choices is None and a.metavar == "{35,50}"
+            assert a.choices is None and a.metavar == "{" + ",".join(LENS_ARTIFACTS) + "}"
             assert a.default is None
 
 

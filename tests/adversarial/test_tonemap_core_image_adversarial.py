@@ -381,9 +381,18 @@ def test_lazy_import_not_leaked_on_none_path(tmp_path, monkeypatch):
         ]),
     ):
         # Force re-import of convolve in case tonemap was already cached
-        _sys.modules.pop("summicron.render.convolve", None)
-        from summicron.render.convolve import main
-        main()
+        # Restore the original module object afterwards: other test files hold
+        # a reference to it and monkeypatch it (a leaked re-import made their
+        # spies miss the live module).
+        import summicron.render as _render_pkg
+        _orig_cv = _sys.modules.pop("summicron.render.convolve", None)
+        try:
+            from summicron.render.convolve import main
+            main()
+        finally:
+            if _orig_cv is not None:
+                _sys.modules["summicron.render.convolve"] = _orig_cv
+                _render_pkg.convolve = _orig_cv
 
     assert out_path.exists(), "LDR main() produced no output"
 

@@ -131,7 +131,9 @@ def test_removed_modules_not_importable(mod):
 def test_artifacts_dir_holds_only_the_two_optiland_tensors():
     d = ROOT / "summicron" / "_artifacts"
     npz = sorted(p.name for p in d.glob("*.npz"))
-    assert npz == ["psf_lens35_us3006249_fu0.4.npz", "psf_lens50_doublegauss_fu0.4.npz"], npz
+    from summicron.render._artifacts import LENS_ARTIFACTS
+
+    assert npz == sorted(LENS_ARTIFACTS.values()), npz
     assert not any(p.suffix in (".npy", ".json") for p in d.iterdir())
 
 
@@ -148,4 +150,6 @@ def test_cli_help_offers_no_legacy_source(capsys):
     for t in TOKENS:
         assert t.lower() not in help_text, t
     lens = next(a for a in p._actions if a.dest == "lens")
-    assert lens.metavar == "{35,50}"
+    from summicron.render._artifacts import LENS_ARTIFACTS
+
+    assert lens.metavar == "{" + ",".join(LENS_ARTIFACTS) + "}"

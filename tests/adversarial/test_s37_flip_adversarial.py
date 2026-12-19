@@ -104,6 +104,11 @@ BASE_OPTION_STRINGS = frozenset({
 # sha256 of the json dump of every action's (option_strings, dest, repr(default),
 # choices, help-or-SUPPRESS) at 3bf0b0b (help text is unformatted, so the digest
 # does not depend on the terminal width).
+BASE_LENS_HELP = (
+    "35 = 35 mm f/2 ray-traced from the expired US patent 3,006,249, "
+    "Example II (default); 50 = 50 mm f/2 double-Gauss (optiland "
+    "sample). Both ray-traced with optiland."
+)
 BASE_ACTIONS_SHA256 = "70220b3b7aae387f0877348adf9d7d6d64d3210d50ccff5492119d3a3cabad84"
 
 
@@ -240,11 +245,26 @@ def test_cli_actions_unchanged_from_base():
             return mv[1:-1].split(",")
         return list(a.choices) if a.choices else None
 
+    from summicron.render._artifacts import LENS_ARTIFACTS
+
     rows = []
     for a in _base_parser()._actions:
-        rows.append([list(a.option_strings), a.dest, repr(a.default),
-                     _choices(a),
-                     a.help if a.help != argparse.SUPPRESS else "SUPPRESS"])
+        choices = _choices(a)
+        helptxt = a.help if a.help != argparse.SUPPRESS else "SUPPRESS"
+        if "--lens" in a.option_strings:
+            # s39b (TL10): the base surface froze the shipped pair. Normalise ONLY this row, and ONLY when the live
+            # choices are exactly the registry keys; {"35","50"} staying a subset is asserted separately.
+            assert {"35", "50"} <= set(choices), choices
+            if choices == list(LENS_ARTIFACTS):
+                choices = ["35", "50"]
+                # s39b TL10b: a new lens extends the --lens help (M3); 35/50 clauses stay required
+                for clause in (
+                    "35 = 35 mm f/2 ray-traced from the expired US patent 3,006,249, Example II (default)",
+                    "50 = 50 mm f/2 double-Gauss (optiland sample)",
+                ):
+                    assert clause in helptxt, (clause, helptxt)
+                helptxt = BASE_LENS_HELP
+        rows.append([list(a.option_strings), a.dest, repr(a.default), choices, helptxt])
     blob = json.dumps(rows, sort_keys=True, ensure_ascii=True)
     digest = hashlib.sha256(blob.encode()).hexdigest()
     assert digest == BASE_ACTIONS_SHA256, (

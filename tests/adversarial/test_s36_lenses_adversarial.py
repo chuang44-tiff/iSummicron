@@ -124,9 +124,10 @@ def test_bridge_list_lenses_six_lenses_has_no_note(tmp_path):
     try:
         b.debugForce("six-lenses")
         rows = b.listLenses()
-        assert len(rows) == 6
+        assert len(rows) == len(_core.lens_ids()) + 4  # the registry plus the stub's four synthetic lenses (s39b TL10)
         for r in rows:
-            assert set(r) == {"id", "name", "focalMm", "fNumber", "citation", "line1", "line2", "apertureAssumed", "stripUrl"}
+            keys = set(r) if r["id"] in ("35", "50") else set(r) - {"tag", "shownAs", "design"}
+            assert keys == {"id", "name", "focalMm", "fNumber", "citation", "line1", "line2", "apertureAssumed", "stripUrl"}
             assert "\n" not in r["citation"]
     finally:
         b._close()
@@ -151,13 +152,22 @@ def _third_entry(lens_id="petzval35", **meta):
                                             "lens_citation": PETZVAL_CITATION, **meta})
 
 
+SHIPPED_IDS = ("35", "50")  # s39b (TL10): the required subset of the registry; further registry keys are not these tests' business
+
+
+def _shipped_entries():
+    es = [e for e in lenses.list_lenses() if e.id in SHIPPED_IDS]
+    assert [e.id for e in es] == list(SHIPPED_IDS)
+    return es
+
+
 def _rows(*extra):
     """The page's rows for the shipped lenses plus ``extra``, tagged by the one clash rule."""
-    return [e.as_json() for e in lenses.with_tags([*lenses.list_lenses(), *extra])]
+    return [e.as_json() for e in lenses.with_tags([*_shipped_entries(), *extra])]
 
 
 def _shipped_rows():
-    return [e.as_json() for e in lenses.list_lenses()]
+    return [e.as_json() for e in _shipped_entries()]
 
 
 def test_shipped_rows_are_byte_identical():
@@ -227,20 +237,44 @@ def test_shipped_export_names_and_message_are_byte_identical(page):
     assert page(_msg(rows, "50", "35")) == f"Shows {_num(50)}. {_num(35)} is rendering."
 
 
+def _register_twin_of_50(monkeypatch, key="twin50"):
+    """In-memory only: a registry key whose npz is lens 50's file (same focal, same f-number)."""
+    from summicron.render import _artifacts as art
+
+    monkeypatch.setitem(art.LENS_ARTIFACTS, key, art.LENS_ARTIFACTS["50"])
+    monkeypatch.setitem(art.KERNELS_SHA256, key, art.KERNELS_SHA256["50"])
+    monkeypatch.setitem(art.KERNELS_FRONT_SHA256, key, art.KERNELS_FRONT_SHA256["50"])
+
+
+def test_registry_twin_of_50_leaves_50_byte_identical_and_is_tagged(page, monkeypatch):
+    """s39b TL10 condition: a registered same-focal twin never renames or re-describes lens 50."""
+    _register_twin_of_50(monkeypatch)
+    rows = [e.as_json() for e in lenses.list_lenses()]
+    assert [r["id"] for r in rows][:2] == ["35", "50"] and "twin50" in [r["id"] for r in rows]
+    assert json.dumps(rows[:2]) == LENSES_35_50 and "tag" not in rows[0] and "tag" not in rows[1]
+    twin = next(r for r in rows if r["id"] == "twin50")
+    assert twin.get("tag") == "twin50"
+    assert page(_name(rows, "50")) == "IMG-50mm-f2.jpg"
+    assert page(_name(rows, "twin50")) == "IMG-50mm-f2-twin50.jpg"
+    assert "shownAs" not in rows[1] and twin.get("shownAs")
+    assert page(_msg(rows, "50", "35")) == f"Shows {_num(50)}. {_num(35)} is rendering."
+    assert page(_msg(rows, "35", "50")) == f"Shows {_num(35)}. {_num(50)} is rendering."
+
+
 def test_same_focal_third_lens_gives_distinct_labels_and_messages(page):
     rows = _rows(_third_entry())
     assert [r.get("tag") for r in rows] == [None, None, "petzval35"]  # lens "35" is never renamed
     labels = [page(_name(rows, i)) for i in ("35", "50", "petzval35")]
     assert labels == ["IMG-35mm-f2.jpg", "IMG-50mm-f2.jpg", "IMG-35mm-f2-petzval35.jpg"]  # the label is the file name
-    assert page(_msg(rows, "35", "petzval35")) == f"Shows {_num(35)}. {_num(35)} (US patent 2,500,046) is rendering."
-    assert page(_msg(rows, "petzval35", "35")) == f"Shows {_num(35)} (US patent 2,500,046). {_num(35)} is rendering."
+    assert page(_msg(rows, "35", "petzval35")) == f"Shows {_num(35)}. {_num(35)} (Petzval 35 mm) is rendering."
+    assert page(_msg(rows, "petzval35", "35")) == f"Shows {_num(35)} (Petzval 35 mm). {_num(35)} is rendering."
     assert "petzval35" not in page(_msg(rows, "35", "petzval35"))
 
 
 def test_two_twins_with_non_focal_ids_are_both_named(page):
     rows = [e.as_json() for e in lenses.with_tags([_third_entry("a35"), _third_entry("b35", lens_citation="")])]
     assert [r.get("tag") for r in rows] == ["a35", "b35"]
-    assert page(_msg(rows, "a35", "b35")) == f"Shows {_num(35)} (US patent 2,500,046). {_num(35)} (lens 2) is rendering."  # no card text: its place
+    assert page(_msg(rows, "a35", "b35")) == f"Shows {_num(35)} (A 35 mm). {_num(35)} (B 35 mm) is rendering."  # the design word from the id
 
 
 def test_same_focal_but_other_f_number_is_not_a_twin(page):
@@ -251,7 +285,7 @@ def test_same_focal_but_other_f_number_is_not_a_twin(page):
 
 def _saved_name(tmp_path, monkeypatch, lens_id, extra=()):
     """The default file name the bridge offers the save dialog (the dialog is then cancelled: nothing is written)."""
-    entries = lenses.with_tags([*lenses.list_lenses(), *extra])
+    entries = lenses.with_tags([*_shipped_entries(), *extra])
     monkeypatch.setattr(lenses, "list_lenses", lambda: entries)
     offered = []
     b, _ = make_bridge(tmp_path)
@@ -284,3 +318,16 @@ def test_page_uses_the_tag_block():
     app = (Path(__file__).resolve().parents[2] / "summicron" / "gui" / "web" / "app.js").read_text()
     assert "LENSTAG.exportLabel(stem, lens(), fnum)" in app
     assert 'fmt("S-GRADE-STALE-LENS", LENSTAG.staleParams(lensById(p.shown), lens()))' in app
+
+
+def test_tagged_lens_card_title_carries_the_design_word_plain_lens_unchanged():
+    rows = _rows(_third_entry())
+    plain, pet = rows[0], rows[2]
+    assert json.dumps(rows[:2]) == LENSES_35_50 and "design" not in plain
+    assert pet["design"] == "Petzval" and pet["name"] == "Petzval 35 mm" and pet["shownAs"] == "Petzval 35 mm"
+    assert pet["focalMm"] == 35.0 and pet["fNumber"] == 2.0  # the page shows: Petzval  35 mm  f/2
+    # an id without leading letters, or a word that would copy another lens's title: today's behaviour
+    odd = lenses.with_tags([*_shipped_entries(), _third_entry("35b")])[2]
+    assert odd.design == "" and odd.name == "35 mm" and odd.shown_as
+    dup = lenses.with_tags([_third_entry("pv35"), _third_entry("pv35x")])
+    assert [e.design for e in dup] == ["", ""] and [e.name for e in dup] == ["35 mm", "35 mm"]

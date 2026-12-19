@@ -194,7 +194,9 @@ def test_a_third_lens_flows_through_list_lenses_and_the_request(tmp_path, monkey
     _register_third_lens(monkeypatch)
     b, pool, o = make_real(tmp_path, monkeypatch)
     ids = [e["id"] for e in b.listLenses()]
-    assert ids == ["35", "50", "60"]
+    assert ids[:2] == ["35", "50"] and "60" in ids  # s39b TL10: the shipped pair is the required subset
+    from summicron.render import _artifacts as _art
+    assert ids == list(_art.LENS_ARTIFACTS)  # the registry (which includes the injected 60), in order
     r = b.startPreview({**_req(o["imageId"]), "lensId": "60"})
     assert "jobId" in r and wait_for(lambda: events(b, "done"))
     assert pool.reqs[0]["lens_id"] == "60"

@@ -311,30 +311,11 @@ def test_metrics_bit_deterministic():
 _OD = np.array([0.70, 0.98, 1.37, 1.91, 2.68, 3.74, 5.23, 7.32, 10.23, 14.30, 20.0])
 
 
-def _tensor():
-    R, D, k = 4, 11, 17
-    kern = np.zeros((R, D, k, k), dtype=np.float32)
-    c = k // 2
-    kern[:, 0, c, c] = 1.0
-    ys, xs = np.mgrid[-c:c + 1, -c:c + 1].astype(np.float32)
-    for di in range(1, D):
-        g = np.exp(-(xs ** 2 + ys ** 2) / (2 * (0.8 + 0.6 * di) ** 2))
-        kern[:, di] = g / g.sum()
-    return {
-        "kernels": kern,
-        "radial_edges": np.array([0.0, 0.3, 0.6, 0.85, 1.01]),
-        "defocus_ratios": np.linspace(0, 1, D),
-        "object_distances_m": _OD.copy(),
-        "focus_distance_m": 0.7,
-        "corpus_ref_long_edge": None,
-        "otf_norm_applied": False,
-        "delta_guard_applied": True,
-    }
-
-
 @pytest.fixture
-def fake_pipeline(monkeypatch):
+def fake_pipeline(monkeypatch, tmp_path_factory):
     from summicron.render import convolve as conv
+    from summicron.render import _artifacts as _art
+    from tests.fixtures.synthetic_tensor_v2 import make_synthetic_v2_dict
     import summicron.depth.estimate as est
 
     h = w = 256  # focus window side = 32 px -> valid band metrics
@@ -343,7 +324,15 @@ def fake_pipeline(monkeypatch):
     yy, xx = np.mgrid[:h, :w]
     depth = (0.7 + 0.004 * np.hypot(yy - h / 2, xx - w / 2)).astype(np.float32)
     monkeypatch.setattr(conv, "load_image", lambda p: img.copy())
-    monkeypatch.setattr(conv, "load_tensor", lambda p: _tensor())
+    # s39b item 4 (same pattern as TL6 in test_cli_1b_adversarial): the default
+    # lens is a pinned registry entry, so the stand-in is a schema-2.0 tensor
+    # whose stored shas are the pins.
+    _p = tmp_path_factory.mktemp("fake_v2") / "fake_v2.npz"
+    np.savez(str(_p), **make_synthetic_v2_dict())
+    _t = conv.load_tensor(_p)
+    monkeypatch.setitem(_art.KERNELS_SHA256, "35", _t["signed"]["kernels_sha256"])
+    monkeypatch.setitem(_art.KERNELS_FRONT_SHA256, "35", _t["signed"]["kernels_front_sha256"])
+    monkeypatch.setattr(conv, "load_tensor", lambda p: _t)
     monkeypatch.setattr(est, "extract_lidar_depth",
                         lambda p, target_hw=None, **kw: depth.copy())
     return img
@@ -353,6 +342,8 @@ def _opts(tmp_path, **kw):
     from summicron.render.api import RenderOptions
     return RenderOptions(image_path=tmp_path / "img.heic",
                          save=False,
+                         # s39b TL8: the original v1 tensor never ran the front pass (v1 folds); front_focus=False keeps this Q1-I exactness test on the same path with a v2 fixture
+                         front_focus=False,
                          return_linear=True, **kw)
 
 

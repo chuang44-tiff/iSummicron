@@ -4,10 +4,11 @@ Back to the [README](../README.md).
 
 ## Is this a real Leica lens?
 
-No. The blur shapes (PSFs) are ray-traced from two public lens prescriptions, not measured from any lens:
+No. The blur shapes (PSFs) are ray-traced from three public lens prescriptions, not measured from any lens:
 
 - **35 mm f/2 (the default):** ray-traced from the expired US patent 3,006,249, Example II, using optiland.
 - **50 mm f/2 (`--lens 50`):** the double-Gauss sample prescription that ships with optiland (MIT license).
+- **35 mm f/2 Petzval (`--lens petzval35`):** ray-traced from the expired US patent 2,500,046, using optiland.
 
 The patent gives curvatures and spacings but not the size of each piece of glass, so the rim sizes follow a stated rule. They are an assumption.
 
@@ -23,13 +24,13 @@ With the default look the final tone follows the input photo's own SDR tone (`--
 
 ## Where are the swirl and cat-eye shapes?
 
-They are traced into the shipped blur shapes. Toward the frame edge the rims of the glass clip the cone of light, which gives the cat-eye, and the renderer turns each shape to face away from the frame center, which gives the swirl. Look at out-of-focus point lights near the edges of the frame; `--lens 50` shows the swirl most, and the default 35 mm shows hard clipping in the corners.
+They are traced into the shipped blur shapes. Toward the frame edge the rims of the glass clip the cone of light, which gives the cat-eye, and the renderer turns each shape to face away from the frame center, which gives the swirl. Look at out-of-focus point lights near the edges of the frame; `--lens 50` shows the swirl strongly, `--lens petzval35` stretches the edge shapes more than the default 35 mm does, and the default 35 mm shows hard clipping in the corners.
 
 Two things are not modelled: the corners are not darkened (each shape keeps its full brightness), and the shapes turn in 8 steps of 45° around the frame. See [How it works](how-it-works.md#limits).
 
 ## Which lens should I pick?
 
-The default 35 mm f/2 gives smaller blur and clips hard in the corners. `--lens 50` gives larger blur and stronger swirl toward the edges. The lens changes the blur shapes only; it does not crop or reframe your photo.
+The default 35 mm f/2 gives smaller blur and clips hard in the corners. `--lens 50` gives larger blur and stronger swirl toward the edges. `--lens petzval35` is a 35 mm f/2 Petzval: its shapes toward the edges are stretched into ovals along the circle around the center, more strongly than the 35 mm's, so it is the pick for swirly bokeh (the swirl is most visible in out-of-focus point lights near the frame edge). Its field is extended past the patent's and its aperture stop position is an assumption. The lens changes the blur shapes only; it does not crop or reframe your photo.
 
 ## What happened to the older kernel options?
 

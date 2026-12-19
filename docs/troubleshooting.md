@@ -33,7 +33,7 @@ ISUMMICRON_MAX_BYTES must be an integer > 0 (bytes); got …
 render: … was removed in 0.5.0; …. See 'Migrating to 0.5.0' in CHANGELOG.md.
 ```
 
-The message starts with the flag: `--kernel-family`, `--lens-aperture-mm` or `--psf-norm`. For the first two the reason reads "the only PSF source is the ray-traced lens tensor (use --lens 35|50 or --tensor PATH)"; for `--psf-norm` it reads "PSFs are always L1-normalised". Fix: remove the flag. Choose the lens with `--lens 35` (the default) or `--lens 50`.
+The message starts with the flag: `--kernel-family`, `--lens-aperture-mm` or `--psf-norm`. For the first two the reason reads "the only PSF source is the ray-traced lens tensor (use --lens 35|50|petzval35 or --tensor PATH)"; for `--psf-norm` it reads "PSFs are always L1-normalised". Fix: remove the flag. Choose the lens with `--lens 35` (the default), `--lens 50` or `--lens petzval35`.
 
 ## Tensor not found
 

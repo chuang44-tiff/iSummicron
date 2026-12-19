@@ -406,8 +406,8 @@ def test_new_seeds_not_caught_by_0_3_gate(tmp_path, n):
 
 
 def test_seed_count_matches_expect_table():
-    assert seeds.COUNT == len(seeds.EXPECT) == 57
-    assert seeds.COUNT_COMMON == 52 and seeds.LENS_ONLY == (53, 54, 55, 56, 57)
+    assert seeds.COUNT == len(seeds.EXPECT) == 59
+    assert seeds.COUNT_COMMON == 52 and seeds.LENS_ONLY == (53, 54, 55, 56, 57, 58, 59)
 
 
 # ── static: build scripts ────────────────────────────────────────────────────
@@ -789,6 +789,31 @@ def test_commit_refuses_placeholder_changelog_heading(tmp_path, head):
     assert r.returncode != 0 and "placeholder" in r.stderr, (r.returncode, r.stderr)
 
 
+def test_ensure_clone_refreshes_from_source_by_path_and_adds_no_remote(tmp_path):
+    """A source commit made after public-clone exists must resolve in the clone on the next run; still no remote."""
+    sh = (REL / "build_release.sh").read_text()
+    func = sh[sh.index("ensure_clone() {"):]
+    func = func[:func.index("\n}\n") + 3]
+    pub = tmp_path / "pub"
+    subprocess.run(["git", "init", "-q", str(pub)], check=True)
+    _git_c(pub, "commit", "-q", "--allow-empty", "-m", "a")
+    clone = tmp_path / "clone"
+
+    def run():
+        return subprocess.run(["bash", "-c", f'CLONE="{clone}"\nPUBLIC_SOURCE="{pub}"\n{func}\nensure_clone'],
+                              capture_output=True, text=True)
+
+    r = run()
+    assert r.returncode == 0, r.stderr
+    _git_c(pub, "commit", "-q", "--allow-empty", "-m", "b")
+    new = _git_c(pub, "rev-parse", "HEAD")
+    assert subprocess.run(["git", "-C", str(clone), "cat-file", "-e", new + "^{commit}"]).returncode != 0
+    r = run()
+    assert r.returncode == 0, r.stderr
+    assert subprocess.run(["git", "-C", str(clone), "cat-file", "-e", new + "^{commit}"]).returncode == 0
+    assert _git_c(clone, "remote") == ""
+
+
 @pytest.mark.parametrize("planted", [
     'subprocess.run(["git", "pu' + 'sh", "x"])',
     'subprocess.run(["g' + 'h", "pr", "list"])',
@@ -879,7 +904,8 @@ def test_schemeless_claude_ai_links_are_caught(tmp_path, tokens):
 # ── 0.5.0 two-lens layout (exactly two reviewed npz, each at its reviewed FULL md5) ──
 # The tests run on SYNTHETIC lens tensors (LENS_NPZ is patched to their md5), so dev FAST and the public tree
 # exercise the two-lens rules without the real npz. Real-artifact checks are marked ``needs_real_lens``.
-LENS35_REL, LENS50_REL = list(pg.LENS_NPZ)
+LENS35_REL = next(r for r in pg.LENS_NPZ if "lens35" in r)
+LENS50_REL = next(r for r in pg.LENS_NPZ if "lens50" in r)
 REAL35, REAL50 = ROOT / LENS35_REL, ROOT / LENS50_REL
 needs_real_lens = pytest.mark.skipif(not (REAL35.is_file() and REAL50.is_file()),
                                      reason="single-tensor checkout: the two lens artifacts are not present")
@@ -892,6 +918,46 @@ RENDER_PINS = ('G1_MD5 = "' + "1" * 32 + '"\nON_MD5 = "' + "2" * 32 + '"\nLENS50
 @pytest.fixture
 def syn_lens(monkeypatch):
     monkeypatch.setattr(pg, "LENS_NPZ", {LENS35_REL: (KEY35, _md5(LENS35_SRC)), LENS50_REL: (KEY50, _md5(LENS50_SRC))})
+
+
+# 3-entry ledger: a third lens with NO _bench pin (name None) is checked against its full md5 only.
+LENS3_REL = f"{pg.ARTIFACT_DIR}/psf_lens3x_synthetic_fu0.4.npz"
+LENS3_SRC = _syn_npz("lens3x.npz", 0.7)
+
+
+def _tree3(tmp: Path, extra_npz: bool = False, drop3: bool = False, swap3: Path | None = None) -> Path:
+    t = _ltree(tmp)
+    if not drop3:
+        shutil.copyfile(swap3 or LENS3_SRC, t / LENS3_REL)
+    if extra_npz:
+        shutil.copyfile(LENS3_SRC, t / pg.ARTIFACT_DIR / "psf_lens99_extra.npz")
+    return t
+
+
+@pytest.fixture
+def syn_lens3(monkeypatch, syn_lens):
+    monkeypatch.setattr(pg, "LENS_NPZ", {**pg.LENS_NPZ, LENS3_REL: (None, _md5(LENS3_SRC))})
+
+
+def test_three_entry_ledger_with_none_pin_passes(tmp_path, tokens, syn_lens3):
+    rep = _run_gate(_tree3(tmp_path), tokens)
+    assert not (_checks(rep) & {"P1", "P2", "P5", "P6", "P7"}), rep.fails
+
+
+def test_none_entry_wrong_md5_fails_p1(tmp_path, tokens, syn_lens3):
+    bad = tmp_path / "bad3.npz"
+    shutil.copyfile(_syn_npz("lens3y.npz", 0.9), bad)
+    rep = _run_gate(_tree3(tmp_path, swap3=bad), tokens)
+    assert any(f"{LENS3_REL}" in str(f) for f in rep.fails) and "P1" in _checks(rep), rep.fails
+
+
+def test_extra_unlisted_npz_fails_p1_with_none_entry(tmp_path, tokens, syn_lens3):
+    assert "P1" in _checks(_run_gate(_tree3(tmp_path, extra_npz=True), tokens))
+
+
+def test_missing_listed_none_entry_fails_p1(tmp_path, tokens, syn_lens3):
+    rep = _run_gate(_tree3(tmp_path, drop3=True), tokens)
+    assert any("missing" in str(f) for f in rep.fails), rep.fails
 
 
 def _ltree(tmp: Path, md5_35: str | None = None, md5_50: str | None = None, swap35: Path | None = None,
@@ -1063,7 +1129,7 @@ def test_scratch_dir_and_legacy_psf_code_are_refused_in_a_stage(tmp_path, tokens
 
 
 @pytestmark_lens
-@pytest.mark.parametrize("n", [50, 51, 52, 53, 54, 55, 56, 57])
+@pytest.mark.parametrize("n", [50, 51, 52, 53, 54, 55, 56, 57, 58, 59])
 def test_two_lens_seeds_are_caught_with_the_right_ids(tmp_path, tokens, n):
     t = _ltree(tmp_path)
     seeds.inject(n, t, ROOT)
@@ -1083,16 +1149,16 @@ def test_seed_count_depends_on_the_stage_layout_or_the_flag(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     assert _count(empty) == "52"
-    assert _count(empty, "--lens-layout") == "57"       # the flag forces the full set (S1)
-    assert _count(_ltree(tmp_path)) == "57"
+    assert _count(empty, "--lens-layout") == "59"       # the flag forces the full set (S1)
+    assert _count(_ltree(tmp_path)) == "59"
     # a lens file with a hidden TENSOR_MD5_50 line is still a two-lens stage
     hidden = _ltree(tmp_path / "h", bench='TENSOR_MD5 = "' + "0" * 32 + '"\n')
-    assert _count(hidden) == "57"
+    assert _count(hidden) == "59"
 
 
-def test_selftest_script_passes_the_flag_and_asserts_57():
+def test_selftest_script_passes_the_flag_and_asserts_59():
     txt = (REL / "selftest_privacy_gate.sh").read_text()
-    assert "--lens-layout" in txt and '"$COUNT" != 57' in txt
+    assert "--lens-layout" in txt and '"$COUNT" != 59' in txt
     assert txt.count('${LAYOUT[@]+"${LAYOUT[@]}"}') >= 3          # control, count, every seed
     assert "G-self bash" in (REL / "build_release.sh").read_text()
     assert re.search(r'G-self bash .*GATE_LAYOUT', (REL / "build_release.sh").read_text())
@@ -1162,4 +1228,21 @@ def test_versions_below_0_5_0_refuse_the_0_5_payload(tmp_path):
 def test_build_psf_ship_list_names_the_two_shipped_lens_jsons():
     txt = (REL / "build_release.sh").read_text()
     m = re.search(r"^BUILD_PSF_SHIP_RE='(.*)'$", txt, re.M)
-    assert m and "(us3006249_ex2|optiland_doublegauss_50f2)" in m.group(1) and "[a-z0-9_]+\\.json" not in m.group(1)
+    assert m and "(us3006249_ex2|optiland_doublegauss_50f2|us2500046_fig2)" in m.group(1) and "[a-z0-9_]+\\.json" not in m.group(1)
+
+
+def test_b8prep_stage_test_tree_tracks_the_shipped_files(tmp_path):
+    """stage-test must have the shipped files in the git index (registry check_tracked uses git ls-files)."""
+    sh = (REL / "build_release.sh").read_text()
+    func = sh[sh.index("b8prep() {"):]
+    func = func[:func.index("\n}\n") + 3]
+    stage = tmp_path / "stage"
+    (stage / "summicron/_artifacts").mkdir(parents=True)
+    (stage / "summicron/_artifacts/psf_x.npz").write_bytes(b"x")
+    (stage / ".gitignore").write_text("*.npz\n")
+    w = tmp_path / "w"
+    w.mkdir()
+    r = subprocess.run(["bash", "-c", f'W="{w}"\nSTAGE="{stage}"\n{func}\nb8prep'], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    ls = subprocess.run(["git", "ls-files"], cwd=w / "stage-test", capture_output=True, text=True).stdout.split()
+    assert "summicron/_artifacts/psf_x.npz" in ls

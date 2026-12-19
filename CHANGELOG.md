@@ -2,6 +2,36 @@
 
 All notable changes to **iSummicron** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.5.4.1] — 2026-12-19
+
+A third lens. `--lens petzval35` is a 35 mm f/2 Petzval, ray-traced from the expired US patent 2,500,046, using optiland (the Fig. 2 example). It is the swirly lens: toward the frame edge its blur shapes are stretched into ovals along the circle around the center, more strongly than with the 35 mm. Renders with `--lens 35` and `--lens 50` are unchanged from 0.5.4.
+
+### Added
+
+- **`--lens petzval35`, a 35 mm f/2 Petzval.** A four-element Petzval-type design (a cemented doublet in front, then two single elements), ray-traced from the expired US patent 2,500,046, using optiland (the Fig. 2 example), at f/2 and traced in green light (550 nm) like the other two. The table has the same layout as the other two (schema 2.0): the in-focus slot, 10 traced distances behind the 0.7 m focus (0.1 to 1.379 D) and 12 in front (0.1 to 2.0 D), each 183 × 183 px, in 4.2 MB. The file is `summicron/_artifacts/psf_lenspetzval35_us2500046_fu0.4.npz`; the other two tables are byte-identical to 0.5.4. The same flag exists in the Python API (`RenderOptions(lens="petzval35")`) and in the output name (`_lenspetzval35`).
+- **Two things to know about this lens.** The patent gives no aperture stop position, so the stop position is an assumption. And the field is set to about ±14.3°, past the roughly ±8 to 10° the patent gives. The trace records that about 64% of the light gets through in the corners (against 18 to 28% for the other two lenses); as for every lens, the renderer does not darken the corners. The swirl shows only subtly on the sample kitchen photo and most clearly in out-of-focus point lights near the edges. The 8 hard 45 degree boundaries of the field rotation (see "Known limits" under 0.5.4) are more visible on this lens than on the others.
+- **Bokeh Lab lists the Petzval** as a third lens card with its own drawing.
+- **Adding a lens is a short, checked list.** A shipped lens is now its table file plus one entry in each of three registry tables in `summicron/render/_artifacts.py`; the `--lens` choices, the wheel contents, the error text for an unknown lens and the release checks follow from the registry, and a few manual steps (a checksum line, the `--lens` help text, the lens JSON with its `lens_id`, the NOTICE credit, the GUI drawing) each have a test or release check that stays red until they are done, except the NOTICE credit, which is reviewed by hand. The build takes the lens by identity (`--lens-key`), so a new lens no longer inherits the 35 mm or 50 mm pins. `scripts/build_psf/lenses/us2500046_fig2.json` is the Petzval prescription.
+
+### Changed
+
+- `--lens` accepts `35`, `50` and `petzval35`. An unknown value still prints one `render:` line and exits 2, now listing all three.
+- Tests and CI only: the public CI runs the FAST suite in parallel (`pytest-xdist`, pinned in the `dev` extra), and a few tests were fixed for the CI machines.
+
+### Known limits
+
+- The Petzval's stop position is an assumption and its field is wider than the patent's; its swirl is a property of this ray trace, not a measurement of any production lens.
+- All the 0.5.4 known limits stand.
+
+### Migrating to 0.5.4.1
+
+| If you used | Now |
+|---|---|
+| `--lens 35` or `--lens 50` | Nothing changes; same renders and tables as 0.5.4. |
+| `--lens petzval35` | New. Not combinable with `--tensor`, like the other lenses. |
+| Code that lists the bundled lenses | Read the keys from the registry (`summicron.render._artifacts.LENS_ARTIFACTS`, an internal module whose layout may change) instead of assuming two. |
+| Building your own table | Nothing changes for your own table. To build one under its own lens id, add `--lens-key ID --first-build`; the lens JSON must carry the same `lens_id` and a `half_field_deg`. See "Rebuilding the tables" in `docs/how-it-works.md`. |
+
 ## [0.5.4] — 2026-12-18
 
 Back-of-focus transition fix. Before 0.5.4, a pixel just behind your subject stayed crisp with a halo and then switched to blur within a short distance. Now the blur grows steadily behind the focus plane. This is on by default, and every render changes.
@@ -255,6 +285,7 @@ JPG output is bit-exact at md5 level across 0.1.0 ↔ 0.2.0 on the canonical ben
 - Bring-your-own-tensor format documented in README.
 - Memory guard rejects pathological renders with actionable `--downres N` suggestion.
 
+[0.5.4.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.4...v0.5.4.1
 [0.5.4]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.3.1...v0.5.4
 [0.5.3.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.3...v0.5.3.1
 [0.5.3]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.2.1...v0.5.3

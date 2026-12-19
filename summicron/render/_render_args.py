@@ -77,7 +77,9 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         default=None,
         help="35 = 35 mm f/2 ray-traced from the expired US patent 3,006,249, "
              "Example II (default); 50 = 50 mm f/2 double-Gauss (optiland "
-             "sample). Both ray-traced with optiland.",
+             "sample); petzval35 = 35 mm f/2 Petzval ray-traced from the "
+             "expired US patent 2,500,046, using optiland. All are ray-traced "
+             "with optiland.",
     )
     parser.add_argument(
         "--out-dir",

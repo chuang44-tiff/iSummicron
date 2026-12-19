@@ -307,7 +307,11 @@ def test_determinism_two_runs(tmp_path):
 def test_default_flags_output_name_unchanged(tmp_path):
     r = _cli(["--image", str(HEIC), "--focus-xy", "0.5", "0.5", "--downres", "320",
               "--out-dir", str(tmp_path), "--depth-scale", "10",
-              "--depth-guided", "off", "--depth-mapping", "linear"])
+              "--depth-guided", "off", "--depth-mapping", "linear",
+              # s20 default flip (2026-11-10): tonemap auto -> input-lut on an
+              # HDR input, which adds "_tlut" to the name. The test is about
+              # the legacy-flag name, so pin the tonemap that adds no suffix.
+              "--tonemap", "ci"])
     assert r.returncode == 0
     assert sorted(p.name for p in tmp_path.glob("*.png")) == ["IMG_6651_r320_rendered_ds10.0.png"]
 

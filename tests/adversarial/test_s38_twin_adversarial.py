@@ -31,7 +31,10 @@ def ent(lens_id, focal=35.0, fnum=2.0, citation=PETZVAL):
 
 
 def shipped():
-    return list(lenses.list_lenses())
+    """The required shipped subset (lens 35, lens 50); further registry keys are not these tests' business (s39b TL10)."""
+    es = [e for e in lenses.list_lenses() if e.id in ("35", "50")]
+    assert [e.id for e in es] == ["35", "50"]
+    return es
 
 
 def names(entries, stem="IMG.HEIC"):
@@ -125,6 +128,7 @@ def test_bridge_list_lenses_is_byte_identical_and_untagged(tmp_path):
     b, _ = make_bridge(tmp_path)
     try:
         rows = b.listLenses()
+        rows = [r for r in rows if r["id"] in ("35", "50")]  # s39b TL10: the pair is a required subset of the registry
         assert json.dumps(rows) == LENSES_35_50
         assert all("tag" not in r for r in rows)
     finally:
@@ -136,7 +140,9 @@ def test_bridge_six_lenses_flag_adds_no_tag(tmp_path):
     try:
         b.debugForce("six-lenses")
         rows = b.listLenses()
-        assert len(rows) == 6 and all("tag" not in r for r in rows)
+        assert len(rows) == len(_core.lens_ids()) + 4
+        # the stub's synthetic lenses (and the pair) add no tag; a registry twin of a shipped lens is tagged by design
+        assert all("tag" not in r for r in rows if r["id"] in ("35", "50") or r["id"] not in _core.lens_ids())
         assert json.dumps(rows[:2]) == LENSES_35_50
     finally:
         b._close()

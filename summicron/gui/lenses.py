@@ -28,6 +28,7 @@ class LensEntry:
     aperture_assumed: bool
     tag: str = ""  # set by with_tags() only: this lens must be told apart from another of the same focal length and f-number
     shown_as: str = ""  # with the tag: what the page calls this lens (never the id)
+    design: str = ""  # tagged lens only, when the id starts with letters: the design word ("Petzval"), shown before the focal length on the card
 
     def as_json(self) -> dict:
         """The ``listLenses`` row. ``stripUrl`` is always null (field strip is cut); ``tag`` and ``shownAs`` only on a tagged lens."""
@@ -36,6 +37,8 @@ class LensEntry:
         if self.tag:
             row["tag"] = self.tag
             row["shownAs"] = self.shown_as
+            if self.design:
+                row["design"] = self.design
         return row
 
 
@@ -101,19 +104,29 @@ def with_tags(entries: list[LensEntry]) -> list[LensEntry]:
     Lenses clash when their export names would carry the same focal length and f-number. A clashing
     lens gets a ``tag`` for the file name, unless its id is just its focal length (lens "35" of
     35 mm): that one keeps its plain name forever. The tag is the id made filename-safe (no repeated
-    dashes; "lens" if nothing is left), unique ignoring case ("-2", "-3" in registry order). On
+    dashes; "lens" if nothing is left), unique ignoring case ("-2", "-3" in registry order). A
+    tagged lens whose id starts with letters also gets a design word (those letters, capitalised:
+    "petzval35" -> "Petzval"): its ``name`` becomes "Petzval 35 mm", ``shown_as`` is that name, and the
+    row carries ``design`` for the card title; if that title would equal another lens's title it is
+    skipped. Otherwise, on
     screen a tagged lens is ``shown_as`` its card's line 2 if no other lens of the clash group has
     the same one, else "line 2 · lens N"; never the id. N is the 1-based place in the clash group in
     registry order and counts EVERY lens of the group, the untagged plain one included (so the first
     twin of lens "35" is "lens 2").
     """
+    entries = [replace(e, name=e.name[len(e.design) + 1:], design="") if e.design else e for e in entries]  # idempotent: start from the plain name
     keys = [(int(round(e.focal_mm)), f_number_text(e.f_number)) for e in entries]
     seen = Counter(keys)
     lines = Counter((k, e.line2) for e, k in zip(entries, keys, strict=True))
     place: Counter = Counter()
     used: set[str] = set()
+    words = [(m.group(0).capitalize() if (seen[k] > 1 and e.id != str(k[0]) and (m := re.match(r"[A-Za-z]+", e.id))) else "")
+             for e, k in zip(entries, keys, strict=True)]
+    titles = Counter((f"{w} {e.name}" if w else e.name).casefold() for e, w in zip(entries, words, strict=True))
     out = []
-    for e, k in zip(entries, keys, strict=True):
+    for e, k, word in zip(entries, keys, words, strict=True):
+        if word and titles[f"{word} {e.name}".casefold()] > 1:
+            word = ""  # the title would copy another lens's: keep the plain name
         place[k] += 1
         tag = shown = ""
         if seen[k] > 1 and e.id != str(k[0]):
@@ -124,6 +137,9 @@ def with_tags(entries: list[LensEntry]) -> list[LensEntry]:
                 tag = f"{base}-{n}"
             used.add(tag.casefold())
             shown = e.line2 if e.line2 and lines[k, e.line2] == 1 else " · ".join(filter(None, (e.line2, f"lens {place[k]}")))
+        if tag and word:
+            e = replace(e, name=f"{word} {e.name}", design=word)
+            shown = e.name
         out.append(replace(e, tag=tag, shown_as=shown))
     return out
 
