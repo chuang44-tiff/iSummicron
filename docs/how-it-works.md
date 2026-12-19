@@ -136,7 +136,7 @@ The blur shapes are made once, offline, with **optiland**, an open-source Python
    - **50 mm f/2:** the six-element double-Gauss that ships as an optiland sample (MIT license). A full-frame 50 mm field (about ±23.4°) is wider than the sample was designed for, so its off-center aberration and clipping are large by construction.
    - **35 mm f/2 Petzval (`petzval35`):** a four-element Petzval-type design (a cemented doublet in front, then two single elements), ray-traced from the expired US patent 2,500,046, using optiland (the Fig. 2 example). Its field is set to about ±14.3°, past the roughly ±8 to 10° the patent gives. The patent states no aperture stop position, so the stop position is an assumption.
 
-   Each is scaled to its focal length at f/2 and traced in green light (550 nm). Both are ray-traced design prescriptions, not measurements of any production lens.
+   Each is scaled to its focal length at f/2 and traced in green light (550 nm). All three are ray-traced design prescriptions, not measurements of any production lens.
 2. **Give every glass surface a rim.** Patents list curvatures and spacings, but not how big each piece of glass is. So the clear opening of every surface is set by a simple stated rule, then trimmed so that each element is thick enough at its edge to be made (at least 0.3 mm of glass). These rims are what clip the light toward the frame edge. Keep in mind that they are an assumption, not a measurement.
 3. **Focus at 0.7 m and freeze the sensor.** The sensor distance is solved so that a point at 0.7 m is sharpest at the center of the frame. Then it stays fixed for every other distance, just like a real camera that has focused.
 4. **Trace a dense grid of rays per spot.** This is done for 12 positions from the center to the corner and 10 distances behind the focus, at 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2 and 1.379 diopters behind it (0.753 m to 20 m; the list is evenly spaced in diopters since 0.5.4), and, since 0.5.3, for 12 distances in front of the focus, from 0.654 m to 0.292 m. For each one, a dense, even grid of rays is traced from the point light (about two million launched per spot). Rays that hit any rim are dropped. The pattern of where the survivors land on the sensor is the blur shape.
@@ -335,11 +335,11 @@ Three locks in a row, all pointing at the untouched photo.
 3. **In-focus snap.** At the very end, pixels near focus are faded back to the original photo:
 
    ```text
-   α   = cos²( π/2 × min(r / 0.10, 1) )
+   α   = cos²( π/2 × min(x / k, 1) )
    out = α × photo + (1 − α) × blurred
    ```
 
-   Here *r* is the pixel's place on the slot axis, running from 0 at slot 0 to 1 at slot 10 in equal steps per slot. So the snap is full at the anchor and gone by slot 1, the first traced distance (0.1 D from focus).
+   Here *x* = 1/0.7 − 1/*z_t* is the pixel's diopter gap from the 0.7 m focus slot, and *k* is the first traced layer's distance (0.1 D; a fixed 0.1 D for older tables). Front pixels use the first front distance. So the snap is full at the anchor and gone at the first traced distance.
 
 **How wide the sharp zone is.** The zone is narrow. The snap reaches zero at slot 1, 0.1 D from focus, and the in-focus layer's weight reaches zero at the same place. About 60 to 70% of the fine detail is kept at 0.1 D either side of the focus (measured on a synthetic test plane and the sample photo). Past 0.1 D, only blur remains.
 
@@ -455,13 +455,13 @@ Since 0.5.3 iSummicron knows which side of focus each pixel is on. Things nearer
 
 **The signed depth view.** For each pixel the renderer keeps the sign of the diopter gap from the focus anchor, ΔD = 1/z − 1/anchor. Pixels with ΔD > 0 (nearer) go to the 12 front distances; pixels at or behind focus go to the in-focus slot and the 10 back distances, exactly as before. Front pixels use the same gain as back pixels (1 by default, so the blur is physical) and keep the same in-focus snap as pixels the same number of diopters behind. Estimated depth is signed the same way. With no tap, the anchor is the depth of the nearest 2% of the frame, so that 2% is in front by definition and takes the front path.
 
-**The front shapes.** Both lenses are traced again with the sensor frozen at the 0.7 m focus, at the same 12 rings, for 12 distances in front of focus:
+**The front shapes.** All three lenses are traced again with the sensor frozen at the 0.7 m focus, at the same 12 rings, for 12 distances in front of focus:
 
 | ΔD in front (D) | 0.1 | 0.2 | 0.3 | 0.4 | 0.6 | 0.8 | 1.0 | 1.2 | 1.4 | 1.6 | 1.8 | 2.0 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Object distance (m) | 0.654 | 0.614 | 0.579 | 0.547 | 0.493 | 0.449 | 0.412 | 0.380 | 0.354 | 0.330 | 0.310 | 0.292 |
 
-They are stored as a second block in the same `.npz`, in a larger box: 251 × 251 px (35 mm) and 243 × 243 px (50 mm) at the 5712 px reference size, against 183 × 183 px behind focus. A front pixel is a smooth mix of the neighbouring front distances (the same kind of layer weights as behind focus), blended between rings and turned to its 45° wedge like the back shapes. The front shapes are used as traced, never cropped, smoothed or mirrored; every one keeps at least 99.7% of its light inside its box. A pixel more than 2.0 D in front gets the 2.0 D shape, and the render prints a `note:` line with the fraction of front pixels this applied to.
+They are stored as a second block in the same `.npz`, in a larger box: 251 × 251 px (35 mm), 243 × 243 px (50 mm) and 183 × 183 px (Petzval) at the 5712 px reference size, against 183 × 183 px behind focus. A front pixel is a smooth mix of the neighbouring front distances (the same kind of layer weights as behind focus), blended between rings and turned to its 45° wedge like the back shapes. The front shapes are used as traced, never cropped, smoothed or mirrored; every one keeps at least 99.7% of its light inside its box. A pixel more than 2.0 D in front gets the 2.0 D shape, and the render prints a `note:` line with the fraction of front pixels this applied to.
 
 The front side reaches 2.0 D, further than the back side's 1.3786 D, so the largest front blurs are larger. On the axis the traced spot is about 0.21 mm across on the sensor at 0.1 D and 1.41 mm at 2.0 D for the 35 mm lens, and 0.14 mm and 2.70 mm for the 50 mm lens.
 
@@ -539,9 +539,9 @@ The top-left corner of each version: 35 mm in the top row, 50 mm in the bottom r
 - **No edge darkening.** The trace records how much light gets through at each position (down to roughly 18–28% in the corners for the 35 mm and 50 mm, and about 64% for the Petzval), and the clipping changes the shape. The renderer does not use this to darken the corners: each shape keeps its full brightness.
 - **One foreground group.** Everything in front of the focus point is added together as one layer, so a nearer foreground does not hide a farther one. With `--occlusion-compositing on`, foreground colour can leak into the background blur. See [Objects in front of the focus](#objects-in-front-of-the-focus).
 - **One color of light.** The trace uses green light only, so there is no color fringing in the bokeh.
-- **Assumed rims.** The glass rim sizes follow a stated rule, not a measured lens. Both designs are public prescriptions, not measurements of any production lens.
+- **Assumed rims.** The glass rim sizes follow a stated rule, not a measured lens. All three designs are public prescriptions, not measurements of any production lens.
 - **Depth is the weak link.** The phone's depth sensor can read a window instead of what is behind it, and the blur can only be as right as the depth.
-- **Photos without a depth map are unvalidated.** They render with estimated depth and the straight mapping in meters; results with the new lens tables on such photos have not been checked in 0.5.0.
+- **Photos without a depth map are unvalidated.** They render with estimated depth and the straight mapping in meters; results on such photos have not been checked with the current lens tables.
 
 ## Credits
 

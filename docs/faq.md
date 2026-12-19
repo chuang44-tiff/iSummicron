@@ -50,7 +50,7 @@ Releases only, for now. Install the wheel from the GitHub Release (see the [READ
 
 ## Is the output deterministic?
 
-Yes, for a given version, machine and set of options. Between versions it can change: the default `reference` engine gave byte-identical output in 0.5.1 and 0.5.2, but 0.5.3 turns on the front-of-focus pass, and 0.5.4 retraces the behind-focus shapes and changes the depth weights and the shape box, so every render also differs from 0.5.3 (the 0.5.3 look is reachable only from Python, with a 0.5.3 table and `back_blend="legacy"`, `box_parity="legacy"`), so every render with content in front of the focus point differs from 0.5.2 (nearly every render without `--focus-xy`). With `RenderOptions(front_focus=False)`, 0.5.3 still matches 0.5.2 byte for byte; so does a scene with nothing in front of focus (checked on synthetic scenes). The opt-in `tiled` and `gpu` engines are deterministic on one machine too, but they are not bit-identical to `reference`; they stay within 1 level of it in the 8-bit output. `gpu` bytes can differ across GPU families.
+Yes, for a given version, machine and set of options. Between versions output can change: 0.5.3 turned on the front pass, and 0.5.4 retraced the behind-focus shapes and changed the weights and the shape box, so every render differs from 0.5.3. The 0.5.3 look is reachable from Python with a 0.5.3 table and `back_blend="legacy"`, `box_parity="legacy"`. The opt-in `tiled` and `gpu` engines are deterministic on one machine too, but they are not bit-identical to `reference`; they stay within 1 level of it in the 8-bit output. `gpu` bytes can differ across GPU families.
 
 ## Which engine should I use?
 

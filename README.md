@@ -50,7 +50,7 @@ The sample has its location and time metadata stripped and shows a person; the r
 isummicron render --image iphoneImage/Demo_input.HEIC --focus-xy 0.40 0.39 --depth-source lidar --downres 2048 --hdr-source macos --out-dir runs/render
 ```
 
-This takes about 33 seconds on an Apple M4 Max Mac (see [Speed](#speed) for the faster engines) and writes a `.jpg` and a `.png` into `runs/render`. The result, with the default 35 mm lens (click for full size; the second row is a 1:1 crop toward the right edge of the frame):
+This takes about 40 seconds on an Apple M4 Max Mac (see [Speed](#speed) for the faster engines) and writes a `.jpg` and a `.png` into `runs/render`. The result, with the default 35 mm lens (click for full size; the second row is a 1:1 crop toward the right edge of the frame):
 
 | Before | After |
 | --- | --- |
@@ -132,9 +132,9 @@ Front-of-focus blur, on by default. Both lenses now carry shapes traced for obje
 - **No edge darkening.** The clipping at the frame edge changes the shape, but the renderer does not darken the corners to match.
 - **One foreground group.** Everything in front of the focus point is added together as one layer, so a nearer foreground does not hide a farther one.
 - **One color of light.** The trace uses green light (550 nm) only, so there is no color fringing in the bokeh.
-- **Assumed rims.** The glass rim sizes follow a stated rule, not a measured lens. Both designs are public prescriptions, not measurements of any production lens.
+- **Assumed rims.** The glass rim sizes follow a stated rule, not a measured lens. All three designs are public prescriptions, not measurements of any production lens.
 - **Depth is the weak link.** The phone's depth sensor can read a window pane instead of what is behind it, and the blur can only be as right as the depth.
-- **Photos without a depth map are unvalidated.** They render with estimated depth; results on such photos have not been checked in 0.5.0.
+- **Photos without a depth map are unvalidated.** They render with estimated depth; results on such photos have not been checked with the current lens tables.
 
 Each limit is explained in [How it works](docs/how-it-works.md#limits).
 

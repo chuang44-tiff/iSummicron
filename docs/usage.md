@@ -44,7 +44,8 @@ Core dependencies are numpy, scipy and pillow. Optional extras:
 - `hdr-macos`: pyobjc Quartz (which re-exports Core Image), darwin only.
 - `eval-quality`: scikit-image.
 - `gpu`: mlx, for `--engine gpu`. Apple silicon only; on other machines the extra installs nothing.
-- `dev`: pytest, ruff and pyyaml.
+- `gui`: pywebview 6.2.1, for the Bokeh Lab desktop app (macOS).
+- `dev`: pytest, pytest-xdist, ruff and pyyaml.
 
 A missing extra fails with an actionable `ImportError`.
 
@@ -118,7 +119,7 @@ Depth errors show up as wrong blur. A LiDAR depth image measures the nearest sur
 
 `--engine` chooses how the blur is computed. The lens kernels, the depth layers and the highlight handling are the same in all three, so the blur shapes are the same.
 
-- `reference` (default) is the exact full-frame path. With the front-of-focus pass off (`RenderOptions(front_focus=False)`), its output is byte-identical to 0.5.2; on a scene with nothing in front of focus it is too (checked on synthetic scenes).
+- `reference` (default) is the exact full-frame path. With the front-of-focus pass off (`RenderOptions(front_focus=False)`) it folds front and back together as 0.5.2 did, but with the 0.5.4 weights and shape box; the front-off output equals the 0.5.3 front-off look only with `back_blend="legacy"`, `box_parity="legacy"` and a 0.5.3 table.
 - `tiled` convolves in overlapping tiles on the CPU and skips tiles where a depth layer has no pixels, and runs the highlight pass only on tiles with bright pixels. Same speed class as the GPU engine at 2048 and several times faster than `reference`.
 - `gpu` runs the tile convolutions on the Apple GPU with MLX. Install it by adding `gpu` to the extras of the release install command (`isummicron[heic,hdr-macos,gpu] @ <wheel URL>`, see the [README](../README.md#install)), or `pip install -e '.[gpu]'` from a source checkout. It needs Apple silicon; on other machines the extra installs nothing and `--engine gpu` stops with an error. mlx can be kept in its own virtual environment if you want the rest of your setup untouched.
 
@@ -184,15 +185,19 @@ A tensor is an `.npz` with these required keys (without `object_distances_m`, `i
 
 | Key              | Shape          | Notes                                    |
 | ---------------- | -------------- | ---------------------------------------- |
-| `kernels`        | `(R, D, H, W)` | float32; H == W; odd-sided; non-negative |
-| `radial_edges`   | `(R+1,)`       | float64; strictly increasing in `[0, 1]` |
-| `defocus_ratios` | `(D,)`         | float64; strictly increasing in `[0, 1]` |
+| `kernels`        | `(R, D, H, W)` | float32; H == W; odd-sided (checked at render); non-negative |
+| `radial_edges`   | `(R+1,)`       | float64; strictly increasing (range `[0, 1]` expected, not checked) |
+| `defocus_ratios` | `(D,)`         | float64; strictly increasing (range `[0, 1]` expected, not checked) |
 | `object_distances_m` | `(D,)`     | float; object distances in meters, one per D node |
+| `corpus_ref_long_edge` | scalar   | int; the image long edge in pixels that the kernels are sized for |
+| `efl_mm`         | scalar         | float; focal length in mm, greater than 0 |
+| `pixel_pitch_um` | `(R, D)`       | float; pixel pitch in micrometers (`front_pixel_pitch_um` for the front block of a schema 2.0 file) |
+
+`pixel_pitch_um` must equal `efl_mm * 1000 * 1.4422 / corpus_ref_long_edge` on every element (relative tolerance 1e-3). A file that is missing one of the three scale keys, or whose pitch does not match, is refused with one `render:` line and exit 2 (see [Troubleshooting](troubleshooting.md)).
 
 Recommended extra keys:
 
 - `focus_distance_m`: the in-focus distance in meters. It must equal `object_distances_m[0]`, or loading fails with `TensorValidationError`. If it is missing, 0.7 m is assumed silently.
-- `corpus_ref_long_edge`: the image long edge in pixels that the kernels are sized for. If it is missing, 5976 is assumed silently (the shipped tensor uses 5712).
 - `delta_guard_applied`: if it is missing, the loader warns that in-focus detail will smear.
 
 Add `schema_version='1.0'` to silence the legacy-layout warning. A schema 1.0 table has no front-of-focus shapes, so it renders front and back folded together, as before 0.5.3.

@@ -51,6 +51,16 @@ The `--tensor` path does not exist. The PSF table bundled with earlier versions 
 
 Fix: pass one of them. `--lens` picks a bundled lens; `--tensor` uses your own file.
 
+## Tensor scale is missing or wrong
+
+```text
+render: …has no corpus_ref_long_edge; a --tensor file must store it …
+render: …has no …; a --tensor file must store efl_mm and pixel_pitch_um …
+render: …scale mismatch: … … um != efl_mm … x 1.4422 / corpus_ref_long_edge … = … um (rtol 1e-3); it would render at the wrong blur size
+```
+
+A `--tensor` file must store `corpus_ref_long_edge`, `efl_mm` and `pixel_pitch_um`, and the pitch must equal `efl_mm * 1000 * 1.4422 / corpus_ref_long_edge` to a relative 1e-3. Each line continues the text `tensor 'NAME' ` (the file's name), and the `…` stands for the file's own values; the message names which keys are missing or which value is off. The first two end with a pointer to `summicron/render/README.md`. `efl_mm` must also be finite and greater than 0, or the line says `has an invalid efl_mm`. Fix: add the keys, or rebuild the table with `scripts/build_psf/`, which writes them. See [Bring your own PSF tensor](usage.md#bring-your-own-psf-tensor).
+
 ## Engine not available
 
 ```text
@@ -63,7 +73,7 @@ engine 'gpu' is not available: … (install the [gpu] extra on Apple silicon, or
 engine '…' is not available for …; use --engine reference
 ```
 
-`tiled` and `gpu` handle kernels up to 255 pixels on a side, square, with the standard pad. A custom `--tensor` outside that range (the two bundled lenses are inside it), or a table with fewer than 2 radial bins for `gpu`, stops with this error. Fix: use `--engine reference`.
+`tiled` and `gpu` handle kernels up to 255 pixels on a side, square, with the standard pad. A custom `--tensor` outside that range (all three bundled lenses are inside it), or a table with fewer than 2 radial bins for `gpu`, stops with this error. Fix: use `--engine reference`.
 
 With `--occlusion-compositing on` there is no error: the reference engine runs and one line is printed, `note: engine tiled -> reference (--occlusion-compositing on runs on the reference engine in 0.5.3)` (`gpu` in place of `tiled` if you asked for it). The `gpu` error above comes first when mlx is missing.
 
