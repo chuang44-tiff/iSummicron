@@ -31,6 +31,8 @@ _STAGE_RULES: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), c) for 
     # s35 front-of-focus lines (0.5.3). front-focus is the analysis before the slabs. front-pass and
     # front-composite are printed when the front pass ENDS, so they are the finish. No new stage.
     (r"^front-focus:", "prepare"),
+    # s40 (0.5.5) back_halo notes (on, or auto -> off at the memory guard): printed before the slabs.
+    (r"^note: back_halo\b", "prepare"),
     (r"^front-pass:", "finish"),
     (r"^front-composite:", "finish"),
     (r"^Memory budget\b", "prepare"),

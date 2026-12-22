@@ -130,6 +130,153 @@ def _update_best_donor(best_dist, best_d, best_b, d, sw_d, argmax_d_full,
     return best_dist, best_d, best_b
 
 
+def _halo_spec(src, N):
+    """rfft2 of a (h, w, C) window copied to the origin of a zero N x N buffer:
+    (C, N, N // 2 + 1) complex64 (the H-a masked spectra; same placement as
+    ``_tile_spec``)."""
+    buf = np.zeros((src.shape[-1], N, N), dtype=np.float32)
+    buf[:, : src.shape[0], : src.shape[1]] = np.moveaxis(src, -1, 0)
+    return sp_fft.rfft2(buf, workers=1)
+
+
+def _convolve_chunk_n(spectra_img, spectra_ker, K, th, tw, N):
+    """``_convolve_chunk`` for any channel count (the H-a masked job carries a
+    4th, coverage channel)."""
+    c = len(spectra_ker)
+    ch = spectra_img[0].shape[0]
+    prod = np.empty((c, ch, N, N // 2 + 1), dtype=np.complex64)
+    for j in range(c):
+        np.multiply(spectra_img[j], spectra_ker[j][None], out=prod[j])
+    full = sp_fft.irfft2(prod, s=(N, N), workers=1)
+    return full[:, :, K - 1:K - 1 + th, K - 1:K - 1 + tw]
+
+
+def _tile_mask_window(ctx, tile, sw_tile):
+    """The tile's H-a mask window ``M_d`` over its input window, or ``None``
+    when the tile runs today's job (slab 0, or no mask effect: ``M == 1`` over
+    the reach of the pixels that carry slab weight, or ``M == 0`` there, whose
+    result is the unmasked fallback exactly)."""
+    from summicron.render import _halo
+
+    h = ctx.halo
+    if h is None or ctx.d == 0:
+        return None
+    py0, py1, px0, px1 = ts.input_window(tile, ctx.K)
+    Mw = _halo.mask_weights(h["dsrc_pad"][py0:py1, px0:px1], h["Dn"][ctx.d])
+    rows = np.flatnonzero((sw_tile != 0).any(axis=1))
+    cols = np.flatnonzero((sw_tile != 0).any(axis=0))
+    Mr = Mw[rows[0]:rows[-1] + ctx.K, cols[0]:cols[-1] + ctx.K]
+    if float(Mr.min()) >= 1.0 or float(Mr.max()) <= 0.0:
+        return None
+    return Mw
+
+
+def _tile_unmasked_halo(ctx, tile, active, nd, has_b, win, wsafe):
+    """The unmasked diffuse / bright result of the tile (the H-a fallback;
+    computed only where it is read)."""
+    K, N = ctx.K, ctx.N
+    y0, y1, x0, x1 = tile
+    th, tw = y1 - y0, x1 - x0
+    S_d = _halo_spec(ctx.img_diffuse_padded[win], N) if nd else None
+    S_b = _halo_spec(ctx.img_bright_padded[win], N) if (nd and has_b) else None
+    S_f = _halo_spec(ctx.img_padded[win], N) if len(nd) != len(active) else None
+    out = np.zeros((3, th, tw), dtype=np.float32)
+    for i0 in range(0, len(active), _CHUNK):
+        chunk = active[i0:i0 + _CHUNK]
+        conv = _convolve_chunk_n(
+            [S_f if u.a is None else S_d for u, _ in chunk],
+            [u.spec for u, _ in chunk], K, th, tw, N)
+        for j, (u, w) in enumerate(chunk):
+            out += w * conv[j]
+    out_b = None
+    if has_b:
+        out_b = np.zeros((3, th, tw), dtype=np.float32)
+        for i0 in range(0, len(nd), _CHUNK):
+            chunk = nd[i0:i0 + _CHUNK]
+            conv = _convolve_chunk_n(
+                [S_b] * len(chunk), [u.spec_bright for u, _ in chunk],
+                K, th, tw, N)
+            for j, (u, w) in enumerate(chunk):
+                out_b += w * conv[j]
+        out_b /= wsafe
+    return out / wsafe, out_b
+
+
+def _tile_job_halo(ctx, tile, sl, active, nd, has_b, wsum, sw_tile, Mw):
+    """s40 H-a for one tile of one slab ``d >= 1`` (locked-spec-r9.md §1, the
+    ``effmask2`` design): masked image spectra replace the unmasked ones (same
+    count), the mask's own spectrum rides as a 4th (coverage) channel of the
+    diffuse inverse batch, the bright channel is NOT renormalised, and the
+    unmasked fallback is computed only where ``r < 1`` on a pixel that carries
+    slab weight."""
+    from summicron.render import _halo
+    from summicron.render.api import CancelledError
+
+    K, N = ctx.K, ctx.N
+    y0, y1, x0, x1 = tile
+    th, tw = y1 - y0, x1 - x0
+    py0, py1, px0, px1 = ts.input_window(tile, K)
+    win = (slice(py0, py1), slice(px0, px1))
+    M3 = Mw[..., None]
+    S_m = _halo_spec(M3, N)                       # the one extra 1-channel FFT
+    S_d = (np.concatenate([_halo_spec(ctx.img_diffuse_padded[win] * M3, N), S_m])
+           if nd else None)
+    S_b = (_halo_spec(ctx.img_bright_padded[win] * M3, N)
+           if (nd and has_b) else None)
+    S_f = (np.concatenate([_halo_spec(ctx.img_padded[win] * M3, N), S_m])
+           if len(nd) != len(active) else None)
+    out = np.zeros((4, th, tw), dtype=np.float32)
+    for i0 in range(0, len(active), _CHUNK):
+        if ctx.cancel is not None and ctx.cancel.is_set():
+            raise CancelledError(
+                f"render cancelled inside slab {ctx.d} (tiled engine)")
+        chunk = active[i0:i0 + _CHUNK]
+        conv = _convolve_chunk_n(
+            [S_f if u.a is None else S_d for u, _ in chunk],
+            [u.spec for u, _ in chunk], K, th, tw, N)
+        for j, (u, w) in enumerate(chunk):
+            out += w * conv[j]
+    out_b = None
+    if has_b:
+        out_b = np.zeros((3, th, tw), dtype=np.float32)
+        for i0 in range(0, len(nd), _CHUNK):
+            if ctx.cancel is not None and ctx.cancel.is_set():
+                raise CancelledError(
+                    f"render cancelled inside slab {ctx.d} (tiled engine)")
+            chunk = nd[i0:i0 + _CHUNK]
+            conv = _convolve_chunk_n(
+                [S_b] * len(chunk), [u.spec_bright for u, _ in chunk],
+                K, th, tw, N)
+            for j, (u, w) in enumerate(chunk):
+                out_b += w * conv[j]
+    del S_d, S_b, S_f, S_m
+    wsafe = np.maximum(wsum, 1e-8)
+    out /= wsafe
+    if has_b:
+        out_b /= wsafe
+    cov = out[3]
+    r = _halo.coverage_ratio(cov)
+    sc = (1.0 / np.maximum(cov, _halo.COV_FLOOR)).astype(np.float32)
+    o = out[:3] * sc
+    ob = out_b                                    # bright: not renormalised
+    if bool(((r < 1.0) & (sw_tile != 0)).any()):
+        u_o, u_ob = _tile_unmasked_halo(ctx, tile, active, nd, has_b, win, wsafe)
+        o = r * o + (1.0 - r) * u_o
+        if has_b:
+            ob = r * ob + (1.0 - r) * u_ob
+    mix = sw_tile.astype(np.float32)[..., None]
+    o_cl = np.moveaxis(o.astype(np.float32, copy=False), 0, -1)
+    ctx.output[sl] += o_cl * mix
+    ob_cl = None
+    if has_b:
+        ob_cl = np.moveaxis(ob.astype(np.float32, copy=False), 0, -1)
+        ctx.output_bright[sl] += ob_cl * mix
+    if ctx.hole_d is not None:
+        ctx.hole_d[sl] = o_cl
+        if has_b:
+            ctx.hole_b[sl] = ob_cl
+
+
 def _tile_job(ctx, ti):
     """One output tile of one slab: weights, units, finishing. Writes only the
     tile's own disjoint slices."""
@@ -173,9 +320,15 @@ def _tile_job(ctx, ti):
         return
 
     has_b = bool(st.has_bright[ti])
+    nd = [x for x in active if x[0].a is not None]
+    if ctx.halo is not None and ctx.d >= 1:
+        # s40 H-a: a tile whose mask window has no effect runs today's job below.
+        Mw = _tile_mask_window(ctx, tile, sw_tile)
+        if Mw is not None:
+            _tile_job_halo(ctx, tile, sl, active, nd, has_b, wsum, sw_tile, Mw)
+            return
     out = np.zeros((3, th, tw), dtype=np.float32)
     out_b = np.zeros((3, th, tw), dtype=np.float32) if has_b else None
-    nd = [x for x in active if x[0].a is not None]
     S_d = _tile_spec(ctx.img_diffuse_padded, tile, K, N) if nd else None
     S_b = _tile_spec(ctx.img_bright_padded, tile, K, N) if (nd and has_b) else None
     S_f = (
@@ -245,6 +398,7 @@ def tiled_layered_gather(
     _skip_holes=False,
     box_parity="legacy",
     bank_node=None,
+    src_mask=None,
 ):
     """Tiled overlap-save counterpart of ``convolve._layered_gather_diffuse``.
 
@@ -252,6 +406,11 @@ def tiled_layered_gather(
     accepted and ignored) and the same return
     ``(output, output_bright, weight_sum, delta_weight_sum, acc_alpha)``.
     ``threads`` and ``_tile_n`` are test-only.
+
+    s40 H-a (``back_halo``, locked-spec-r9.md §1): ``src_mask`` is ``None``
+    (today's code path, byte-identical) or the tensor's ``object_distances_m``
+    (an array, or a dict with key ``"od"``); every slab ``d >= 1`` then blurs
+    only the sources behind ``M_d`` (see ``_tile_job_halo``).
     """
     # s37 C2: validate (same messages as ``ts.slab_bank``); the keywords reach
     # ``slab_bank`` only under odd (legacy call list unchanged).
@@ -302,6 +461,23 @@ def tiled_layered_gather(
 
     P = max(1, int(threads)) if threads is not None else min(8, os.cpu_count() or 1)
 
+    halo = None
+    if src_mask is not None and not _skip_holes:
+        from summicron.render import _halo
+
+        od_h = np.asarray(
+            src_mask["od"] if isinstance(src_mask, dict) else src_mask,
+            dtype=np.float64)
+        if od_h.shape != (D_gate,):
+            raise ValueError(
+                f"src_mask: object distances {od_h.shape} != D = {D_gate}")
+        with np.errstate(divide="ignore", invalid="ignore"):
+            dsrc = 1.0 / od_h[0] - 1.0 / np.asarray(depth_m, np.float64)
+        # padded exactly like the image (reflect, same pad), float32
+        halo = {"dsrc_pad": np.pad(dsrc, int(pad), mode="reflect").astype(np.float32),
+                "Dn": _halo.slab_depths_diopters(od_h)}
+        del dsrc
+
     output = np.zeros_like(img_lin)
     output_bright = np.zeros_like(img_lin)
     weight_sum = np.zeros((H, W), dtype=np.float32)
@@ -350,6 +526,7 @@ def tiled_layered_gather(
             output=output, output_bright=output_bright,
             weight_sum=weight_sum, delta_weight_sum=delta_weight_sum,
             d=0, sw_d=None, units=None, hole_d=None, hole_b=None,
+            halo=halo,
         )
 
         for d in range(D_gate):

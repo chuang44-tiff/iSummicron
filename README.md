@@ -4,13 +4,13 @@
 
 A phone's portrait mode computes its blur. A real lens doesn't: its blur spots have bright rims, and toward the frame edge they turn into eggs and cat's eyes that circle the center. iSummicron ray-traces three lens designs to get those shapes (their point spread functions, or PSFs), then paints them into your photo using its depth map.
 
-[![Synthetic Christmas lights: the sharp input, a plain round disc and the real-lens 35 mm f/2 blur, bottom-left corner enlarged 2 times](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_xmas_zoom_input_disc_35.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_xmas_zoom_input_disc_35.jpg)
+[![Synthetic Christmas lights: the sharp input, a plain round disc and the real-lens 35 mm f/2 blur, bottom-left corner enlarged 2 times](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/fig_xmas_zoom_input_disc_35.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/fig_xmas_zoom_input_disc_35.jpg)
 
 Input (point lights enlarged for visibility) | plain round disc of matched size | real-lens blur, 35 mm default. A 2× crop of the bottom-left corner of one synthetic scene: point lights far behind a bauble that is in focus. The real lens turns each light into an oval or rounded box with a bright rim, tilted to face away from the frame center.
 
-The sample Portrait photo, left to right: the input, the iPhone's own Portrait-mode image, and the render with the 50 mm and the default 35 mm lens (click for full size; 0.5.4 changes the blur just behind the subject, see [the 0.5.4 report](docs/reports/0.5.4.md)). The iPhone panel is its Portrait image, upscaled from 600×800.
+The sample Portrait photo, left to right: the input, the iPhone's own Portrait-mode image, and the render with the 50 mm and the default 35 mm lens (click for full size; rendered with 0.5.5). The iPhone panel is its Portrait image, upscaled from 600×800.
 
-[![Kitchen photo: input, iPhone Portrait, iSummicron 50 mm f/2 and 35 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_kitchen_4up.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_kitchen_4up.jpg)
+[![Kitchen photo: input, iPhone Portrait, iSummicron 50 mm f/2 and 35 mm f/2](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/fig_kitchen_4up.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/fig_kitchen_4up.jpg)
 
 **Who it's for:** lens designers and lens enthusiasts who want to see how a lens design's bokeh would look in a photo. iSummicron starts from the lens prescription itself and renders that design's look onto everyday iPhone Portrait photos, including the look of rare or historic lenses. That is why the PSFs are ray-traced from a prescription with optiland, not measured or learned: any published design can be traced, including lenses nobody owns or that are too rare to measure, and the bokeh character (cat-eye, swirl) follows from the optics.
 
@@ -28,10 +28,10 @@ macOS does not ship `python3.12`; install it first (for example `brew install py
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install "isummicron[heic,hdr-macos] @ https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/isummicron-0.5.4.1-py3-none-any.whl"
+pip install "isummicron[heic,hdr-macos] @ https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/isummicron-0.5.5-py3-none-any.whl"
 ```
 
-Or from the tag: `pip install "isummicron[heic,hdr-macos] @ git+https://github.com/chuang44-tiff/iSummicron@v0.5.4.1"`. All three lenses' blur-shape tables are inside the wheel. Installing from source, the optional extras and running the tests are in the [usage guide](docs/usage.md#installing-from-source).
+Or from the tag: `pip install "isummicron[heic,hdr-macos] @ git+https://github.com/chuang44-tiff/iSummicron@v0.5.5"`. All three lenses' blur-shape tables are inside the wheel. Installing from source, the optional extras and running the tests are in the [usage guide](docs/usage.md#installing-from-source).
 
 ## Try it
 
@@ -39,8 +39,8 @@ Download the sample Portrait HEIC from this release and verify it:
 
 ```bash
 mkdir -p iphoneImage && cd iphoneImage
-curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input.HEIC
-curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/SHA256SUMS
+curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input.HEIC
+curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS && cd ..
 ```
 
@@ -50,12 +50,12 @@ The sample has its location and time metadata stripped and shows a person; the r
 isummicron render --image iphoneImage/Demo_input.HEIC --focus-xy 0.40 0.39 --depth-source lidar --downres 2048 --hdr-source macos --out-dir runs/render
 ```
 
-This takes about 40 seconds on an Apple M4 Max Mac (see [Speed](#speed) for the faster engines) and writes a `.jpg` and a `.png` into `runs/render`. The result, with the default 35 mm lens (click for full size; the second row is a 1:1 crop toward the right edge of the frame):
+This takes about 75 seconds on an Apple M4 Max Mac (see [Speed](#speed) for the faster engines) and writes a `.jpg` and a `.png` into `runs/render`. The result, with the default 35 mm lens (click for full size; the second row is a 1:1 crop toward the right edge of the frame):
 
 | Before | After |
 | --- | --- |
-| [![Before: the input](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_before.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_before.jpg) | [![After: rendered with iSummicron](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_after.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_after.jpg) |
-| [![Before, edge crop](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_before_edge.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_before_edge.jpg) | [![After, edge crop](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_after_edge.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/Demo_input_after_edge.jpg) |
+| [![Before: the input](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input_before.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input_before.jpg) | [![After: rendered with iSummicron](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input_after.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input_after.jpg) |
+| [![Before, edge crop](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input_before_edge.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input_before_edge.jpg) | [![After, edge crop](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input_after_edge.jpg)](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/Demo_input_after_edge.jpg) |
 
 On your own Portrait photos on macOS, `isummicron render --image photo.HEIC --focus-xy X Y` picks the same depth and HDR settings automatically and renders at full size; add `--downres 2048` for the fast preview, `--lens 50` for the 50 mm lens and `--lens petzval35` for the Petzval. `--focus-xy X Y` is the in-focus point in normalized image coordinates (X is the column, Y the row, `(0, 0)` is the top-left); without it, the closest subject is in focus.
 
@@ -78,19 +78,21 @@ Since 0.5.3 the default render also blurs content in front of the focus point wi
 | `--downres 2048`, `--focus-xy 0.40 0.39` (2.7% in front of focus) | about 33 s | not measured | not measured |
 | full size, `--focus-xy 0.90 0.60` (99.3% in front of focus) | about 1200–1290 s | 89–107 s | 95–115 s |
 
+Since 0.5.5 the default render also reduces the halo beside the subject, which adds time. At `--downres 2048` and `--focus-xy 0.40 0.39`, `reference` goes from about 40 to about 77 s. At full size and the same focus point, `tiled` goes from about 43 to 47 s and `gpu` from about 38 to 44 s. At full size `reference` skips this fix, because it does not fit the default 12 GiB memory budget; use `tiled` or `gpu` there.
+
 The full-size row covers both lenses for `tiled` and `gpu`. Peak memory at full size stays under the 12 GiB budget for all three engines. Read the times as rough: the 2048 time is the median of 3 runs, and the full-size ranges cover two runs per lens. `tiled` and `gpu` are not bit-identical to `reference`: they match it in linear light to within 1e-5 (`tiled`) or 1e-4 (`gpu`) relative on real photos, and every 8-bit output value is within 1 level. With `--occlusion-compositing on` the reference engine runs and a note is printed. An engine that cannot run is an error, never a silent fallback. Details are in the [usage guide](docs/usage.md#render-engines) and the [changelog](CHANGELOG.md).
 
 ## How it works
 
-There is also an interactive explainer with a draggable animation and lens switches: [open it in your browser](https://chuang44-tiff.github.io/iSummicron/) (its [iPhone Portrait vs a real lens](https://chuang44-tiff.github.io/iSummicron/#phone) section is the same comparison, interactive). The same page is attached to each Release as [isummicron_pipeline.html](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/isummicron_pipeline.html), one self-contained file to download and open offline.
+There is also an interactive explainer with a draggable animation and lens switches: [open it in your browser](https://chuang44-tiff.github.io/iSummicron/) (its [iPhone Portrait vs a real lens](https://chuang44-tiff.github.io/iSummicron/#phone) section is the same comparison, interactive). The same page is attached to each Release as [isummicron_pipeline.html](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/isummicron_pipeline.html), one self-contained file to download and open offline.
 
-![Animation: a point light moves away from the 35 mm lens, then toward the frame corner, then around the frame, with the blur shape shown beside the ray drawing](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_journey_35.gif)
+![Animation: a point light moves away from the 35 mm lens, then toward the frame corner, then around the frame, with the blur shape shown beside the ray drawing](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/fig_journey_35.gif)
 
 The 35 mm design, traced: a point light moves from 0.7 m (in focus) out to 20 m, then to the frame corner, then once around the frame. Left: the rays through the lens. Right: the blur shape on the sensor.
 
 A lens bends the rays from a point of light so that they meet again at one spot. If they meet in front of the sensor, they have spread out again by the time they arrive, and the dot becomes a disc. The lens's aberrations light that disc unevenly, which gives it a bright rim. Toward the frame edge the cone of light is tilted, and the rims of the glass cut it from two sides; what gets through is an off-center slice, the cat-eye.
 
-<img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.4.1/fig_psf_grid_35.png" width="560" alt="Grid of traced 35 mm blur shapes: five positions from the frame center to the corner, by five distances behind the focus, out to 20 m">
+<img src="https://github.com/chuang44-tiff/iSummicron/releases/download/v0.5.5/fig_psf_grid_35.png" width="560" alt="Grid of traced 35 mm blur shapes: five positions from the frame center to the corner, by five distances behind the focus, out to 20 m">
 
 The 35 mm shapes the renderer uses. Rows: frame center (top) to corner (bottom). Columns: distance of the light behind the focus, out to 20 m, with focus at 0.7 m. Up is the direction away from the frame center.
 
@@ -101,6 +103,12 @@ The trace, the render pipeline, the formulas and every figure are in [docs/how-i
 ## Your own lens
 
 The renderer accepts any PSF table in the layout of the three shipped ones, each `(R=12 radial bins, D=11 distances, 183, 183)` float32 in an `.npz`, plus, since 0.5.3, an optional block of front-of-focus shapes: pass it with `--tensor my_tensor.npz`. A table without the front block renders as before 0.5.3, with front and back folded together. In a source checkout, `scripts/build_psf/` traces a new table from a lens prescription (a JSON file) with optiland. The file layout is under [Bring your own PSF tensor](docs/usage.md#bring-your-own-psf-tensor), and the build commands are under [Rebuilding the tables](docs/how-it-works.md#rebuilding-the-tables).
+
+## What's new in 0.5.5
+
+A smaller halo beside your subject, on by default. Where part of the subject sits just behind the focus point and the background is much farther away, the background's blur used to pick up the subject's edge and leave a halo beside it. That halo is now reduced, not fully removed. The three lenses and their tables are unchanged.
+
+`--engine tiled` and `--engine gpu` apply the fix with all three lenses, up to full-size 24-megapixel photos. The default `reference` engine applies it when the render fits the memory budget: it does at `--downres 2048`, but a full-size 24-megapixel render runs without it and prints a note, so use `--engine tiled` for full-size renders. Renders take longer, most of all with `reference` (see [Speed](#speed)). From Python, `RenderOptions(back_halo="off")` gives the 0.5.4.1 look. Details and known limits are in [CHANGELOG.md](CHANGELOG.md) and [Subject edges and occlusion](docs/how-it-works.md#subject-edges-and-occlusion).
 
 ## What's new in 0.5.4.1
 
@@ -127,7 +135,7 @@ Front-of-focus blur, on by default. Both lenses now carry shapes traced for obje
 ## Limits
 
 - **Turning in 8 steps.** Shapes face away from the center to within ±22.5°, in 45° steps around the frame.
-- **Blur crosses the subject's outline.** By default, background blur is not stopped there. This changes only a hairline; see [Occlusion compositing](docs/usage.md#occlusion-compositing).
+- **Blur crosses the subject's outline.** By default, background blur is not stopped there. Since 0.5.5 the halo this could leave beside the subject is reduced, but some of it can remain; see [Subject edges and occlusion](docs/how-it-works.md#subject-edges-and-occlusion).
 - **HDR needs macOS.** Elsewhere renders are SDR and the brightest lights come out dimmer. Linux and Windows are untested.
 - **No edge darkening.** The clipping at the frame edge changes the shape, but the renderer does not darken the corners to match.
 - **One foreground group.** Everything in front of the focus point is added together as one layer, so a nearer foreground does not hide a farther one.

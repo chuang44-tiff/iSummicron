@@ -22,11 +22,11 @@ G1_IMAGE = "iphoneImage/IMG_6915.HEIC"
 G1_FOCUS_XY = (0.40, 0.45)
 
 # OFF (default) canonical render md5 — G1 SHOWSTOPPER pin (35 mm f/2 default).
-G1_MD5 = "fd557dcef74030c4d5b019f4d1c3c244"
+G1_MD5 = "4080d854669f2d0108065b58af3f9794"
 # Same argv + ``--occlusion-compositing on``.
 ON_MD5 = "998396b41401d3330780831e7a78cfe9"
 # Same argv + ``--lens 50`` (OFF).
-LENS50_MD5 = "b00137d327018e1260349263a388db79"
+LENS50_MD5 = "c174103b408a1c9a3c01d843b3478d41"
 # md5 of the shipped tensor files (default_tensor_path("35") / ("50")).
 TENSOR_MD5 = "331947ba3f65b4b0d10c74bfd2fca53b"
 TENSOR_MD5_50 = "a05163557c4b51a1253b0b0b714e66f0"

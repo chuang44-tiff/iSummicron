@@ -23,7 +23,7 @@ import pytest
 from PIL import Image
 
 from summicron.render import convolve
-from summicron.render._resolve import resolve_front
+from summicron.render._resolve import BACK_HALO_NOTE_ON, resolve_front
 from summicron.render.api import RenderOptions, render_image
 from tests.fixtures import front_engine_scenes as fes
 from tests.fixtures.synthetic_tensor_v2 import (
@@ -160,11 +160,17 @@ def test_v2_off_equals_v1_render_of_same_kernels(tmp_path, monkeypatch):
 
 
 def test_v2_on_front_free_equals_v1_off(tmp_path, monkeypatch):
-    """v2 + switch ON on a FRONT-FREE scene == v1 + OFF (E6: prints nothing)."""
+    """v2 + switch ON on a FRONT-FREE scene == v1 + OFF (E6: no front lines;
+    the only extra line is the back_halo note)."""
     v1, v2 = _pair(tmp_path)
     depth = _depth_front_free()
     r_v1, s_v1, e_v1, w_v1 = _drive(tmp_path, monkeypatch, v1, front_focus=False, depth=depth)
     r_v2, s_v2, e_v2, w_v2 = _drive(tmp_path, monkeypatch, v2, front_focus=True, depth=depth)
+    # s40 A2.2: under the default back_halo="auto" the signed (v2, front on) run
+    # turns the halo on and says so; the folded v1 run stays off and silent.
+    assert BACK_HALO_NOTE_ON not in s_v1
+    assert s_v2.splitlines().count(BACK_HALO_NOTE_ON) == 1
+    s_v2 = s_v2.replace(BACK_HALO_NOTE_ON + "\n", "", 1)
     _assert_identical(r_v1, r_v2, s_v1, s_v2, e_v1, e_v2, w_v1, w_v2)
     assert "front-focus" not in s_v2
     assert "front-pass" not in s_v2

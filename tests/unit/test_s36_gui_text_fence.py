@@ -57,6 +57,13 @@ def test_mapper_output_over_recorded_corpus_is_clean():
     assert messages.map_line("something new") == [{"code": "other", "params": {}}]
 
 
+def test_back_halo_notes_map_to_a_stage():
+    from summicron.render._resolve import BACK_HALO_NOTE_GUARD, BACK_HALO_NOTE_ON
+
+    for line in (BACK_HALO_NOTE_ON, BACK_HALO_NOTE_GUARD):
+        assert messages.map_line(line) == [{"code": "prepare", "params": {}}], line
+
+
 def test_negative_control_raw_line_fails_the_fence():
     raw = [t for k, t in _corpus() if t.startswith("Loading tensor")][0]
     with pytest.raises(AssertionError):

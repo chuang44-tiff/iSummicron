@@ -250,3 +250,50 @@ def resolve_engine(engine: str, occlusion_compositing: str):
     if engine == "gpu" and occlusion_compositing == "on":
         return "reference", ENGINE_ON_NOTE_GPU
     return engine, None
+
+
+# s40 (0.5.5) ``back_halo``: H-a per-slab source mask + H-c spill taper.
+BACK_HALO_VALUES = ("off", "on", "auto")
+BACK_HALO_NOTE_ON = "note: back_halo on (per-slab source mask + depth-scaled spill taper)"
+BACK_HALO_NOTE_GUARD = (
+    "note: back_halo auto -> off (the memory guard of the effective engine does "
+    "not admit this render with the halo terms; use --downres N)"
+)
+
+
+def resolve_back_halo(back_halo: str, occlusion_compositing: str,
+                      back_blend: str, engine: str,
+                      front_focus: bool = True) -> str:
+    """Pure. ``engine`` is the EFFECTIVE engine (after ``resolve_engine``); it is currently UNUSED by
+    the resolution (every engine resolves alike since the T2 ports) and is kept for the callers.
+
+    Returns ``"off"``, ``"on"`` or ``"auto"`` (an ``auto`` candidate that
+    still has to pass the memory guard of the effective engine). ``auto`` is off, silently,
+    under occlusion compositing on or ``back_blend="legacy"`` (amendment
+    r9-A1.3). An
+    explicit ``"on"`` raises ``ValueError`` with occlusion compositing on or
+    ``back_blend="legacy"``.
+    Fold mode (A2.2): ``front_focus`` here is the mapping that actually runs
+    (signed), not the user's flag; when it is False (folded mapping: flag off,
+    a schema-1.0 tensor, or no front mask) ``auto`` is off and ``"on"`` raises
+    ``ValueError``, because folded near pixels would be masked as background.
+    """
+    if not isinstance(back_halo, str) or back_halo not in BACK_HALO_VALUES:
+        raise ValueError("back_halo must be 'off', 'on' or 'auto'")
+    if back_halo == "off":
+        return "off"
+    if back_halo == "on":
+        if occlusion_compositing == "on":
+            raise ValueError(
+                "back_halo='on' cannot be combined with --occlusion-compositing on"
+            )
+        if back_blend == "legacy":
+            raise ValueError("back_halo='on' requires back_blend='tent'")
+        if not front_focus:
+            # A2.2: folded near pixels would be masked as if background.
+            raise ValueError("back_halo='on' requires front_focus=True")
+        return "on"
+    if (occlusion_compositing == "on" or back_blend == "legacy"
+            or not front_focus):
+        return "off"
+    return "auto"

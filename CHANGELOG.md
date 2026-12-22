@@ -2,6 +2,38 @@
 
 All notable changes to **iSummicron** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.5.5] — 2026-12-22
+
+A smaller halo beside your subject. Where part of the subject sits just behind the focus point (an arm a little behind the face, for example) and the background is much farther away, the background's blur picked up the subject's edge and left a halo beside it. 0.5.5 reduces that halo. It is on by default. The three lenses and their tables are unchanged from 0.5.4.1.
+
+### Changed
+
+- **The halo fix, `RenderOptions.back_halo`.** Values are `"auto"` (the default), `"on"` and `"off"`. It is Python only, with no command-line flag. It has two parts: when a background layer is blurred, parts of the photo nearer to the focus no longer spill into it, and a narrow soft transition is put back at the edge, sized from the lens's own blur. `"off"` gives the 0.5.4.1 render, byte for byte with the `reference` engine. The low-level `render()` function keeps `"off"` as its own default.
+- **Default renders change a little.** On the private test photo used as the regression check, 1.81% of the pixels change with the 35 mm lens and 2.59% with the 50 mm. The change is at edges with a large depth step behind the focus.
+- **Where `"auto"` turns it on.** With `--engine tiled` and `--engine gpu`, for all three bundled lenses, up to full-size 24-megapixel photos. With the default `reference` engine, only when the render fits the memory budget with the fix. At 2048 px it fits. **A full-size 24-megapixel render with `reference` does not fit the default 12 GiB budget, so it runs without the fix** and prints a `note: back_halo auto -> off` line; use `--engine tiled` or a smaller `--downres` to get it. It is also off with `--occlusion-compositing on`, `back_blend="legacy"`, `front_focus=False` or a table without front-of-focus shapes; asking for `"on"` in those cases raises `ValueError`.
+- **It costs time.** Full size, 35 mm lens, Apple M4 Max: `tiled` takes 1.7% to 7.4% longer (four test scenes) and `gpu` 16.5% to 19.9% longer (two scenes). `reference` at `--downres 2048` on the sample photo goes from about 40 to about 77 seconds.
+- **Bokeh Lab** uses the fix too, and its memory estimate includes it.
+
+### Known limits
+
+- The halo is reduced, not removed. Along the lower arm on the sample photo some of it is still visible, because the depth map's edge does not follow the arm closely enough.
+- The fix lowers the average edge error with all three lenses, but single spots can get worse. In composite test scenes with a known right answer, the share of pixels with a false edge rises from 0.75% to 1.26% (35 mm), 0.85% to 2.05% (50 mm) and 0.83% to 1.68% (Petzval).
+- If a bright object in the background ends exactly at the subject's edge, the strip just outside the subject can look clearly worse than without the fix. From Python, `RenderOptions(back_halo="off")` restores the 0.5.4 edge.
+- Where the depth changes gradually instead of in a step, the fix does not help, and up to 1.6% of the pixels in the test scenes come out slightly worse than before. At hard edges it is up to 0.41%.
+- Lights on the subject's side of such a gradual edge keep their total light less exactly than before: the error grows by 1.7% (35 mm), 2.9% (Petzval) and 6.7% (50 mm).
+- Fine hair can look a little heavier: in the hair test, thin strands widen from 2 to 5 px. Edges at a large depth step are about 1.5 times crisper than before.
+- With the 50 mm lens a faint step can remain where the transition ends. It shows only at about 400 to 500% zoom.
+- All the 0.5.4 and 0.5.4.1 known limits stand.
+
+### Migrating to 0.5.5
+
+| If you used | Now |
+|---|---|
+| The defaults | The halo beside the subject is smaller. No flag to set. |
+| Full-size renders with the default engine | Same as 0.5.4.1, plus a `note:` line. Add `--engine tiled` to get the fix. |
+| Python, and you need the 0.5.4.1 output | `RenderOptions(back_halo="off")`. |
+| `render()` called directly | Nothing changes; its own default is `back_halo="off"`. |
+
 ## [0.5.4.1] — 2026-12-19
 
 A third lens. `--lens petzval35` is a 35 mm f/2 Petzval, ray-traced from the expired US patent 2,500,046, using optiland (the Fig. 2 example). It is the swirly lens: toward the frame edge its blur shapes are stretched into ovals along the circle around the center, more strongly than with the 35 mm. Renders with `--lens 35` and `--lens 50` are unchanged from 0.5.4.
@@ -285,6 +317,7 @@ JPG output is bit-exact at md5 level across 0.1.0 ↔ 0.2.0 on the canonical ben
 - Bring-your-own-tensor format documented in README.
 - Memory guard rejects pathological renders with actionable `--downres N` suggestion.
 
+[0.5.5]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.4.1...v0.5.5
 [0.5.4.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.4...v0.5.4.1
 [0.5.4]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.3.1...v0.5.4
 [0.5.3.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.3...v0.5.3.1

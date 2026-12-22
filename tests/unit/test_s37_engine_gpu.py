@@ -170,7 +170,8 @@ def test_signatures_keyword_only_defaults():
     assert f["box_parity"].default == "legacy" and f["box_parity"].kind is inspect.Parameter.KEYWORD_ONLY
     assert "bank_node" not in f and "_bank_node" not in f                      # the call knows j; never a parameter
     ref = inspect.signature(cv._layered_gather_diffuse).parameters
-    assert set(ref) <= set(p)        # the E6 subset check still holds
+    # s40 T1: ``src_mask`` (back_halo H-a) is reference-only until the gpu port (T2).
+    assert set(ref) - {"src_mask"} <= set(p)        # the E6 subset check still holds
     b = inspect.signature(eg._gather_body).parameters
     assert b["box_parity"].default == "legacy" and b["bank_node"].default is None
 

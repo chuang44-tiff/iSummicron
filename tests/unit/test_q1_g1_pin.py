@@ -6,12 +6,17 @@ Measured 2026-11-09 on IMG_6915 @ (0.40, 0.45), canonical bench, 2048:
 Re-baselined for 0.5.0 (ray-traced 35 mm default tensor, approved default look;
 measured on the committed artifact, tolerance 1e-4):
     ger_band=0.99842  ssim_band=0.99824  ovfrac=0.0
-    ger_rgb=(0.99872, 0.99832, 0.99831)  coverage=0.03221  n_px=2383 Re-baselined for 0.5.4 (REPIN bbe70e4: default front focus on since 0.5.3,
+    ger_rgb=(0.99872, 0.99832, 0.99831)  coverage=0.03221  n_px=2383 Re-baselined for 0.5.5 (s40 REPIN: RenderOptions.back_halo default flipped
+"off" -> "auto", user ruling 2026-12-21, so the G1 render and its md5 pin moved;
+back_halo="off" reproduces the 0.5.4 values below. Tolerance 1e-4):
+    ger_band=0.92151  ssim_band=0.99954  ovfrac=0.0
+    ger_rgb=(0.94504, 0.91258, 0.87202)  coverage=0.27046  n_px=20010
+History (older pins and tensors):
+Re-baselined for 0.5.4 (REPIN bbe70e4: default front focus on since 0.5.3,
 tent back blend + odd zoomed box; measured 4x in fresh processes, identical
 to the last digit, tolerance 1e-4):
     ger_band=0.90898  ssim_band=0.99953  ovfrac=0.0
     ger_rgb=(0.93333, 0.89981, 0.86007)  coverage=0.27046  n_px=20010
-History (older tensors):
 Re-baselined 2026-11-09 by Q-b-flip (exact d0 delta default;
 the old values above are the pre-flip numbers; coverage / n_px unchanged):
     ger_band=0.98002  ssim_band=0.99796  ovfrac=0.0
@@ -67,10 +72,10 @@ def test_q1_metrics_pinned_on_g1(tmp_path):
     assert ff is not None
     assert res.diagnostics.center_ssim == ff["ssim_band"]
     tol = 1e-4
-    assert ff["ger_band"] == pytest.approx(0.90898, abs=tol)
-    assert ff["ssim_band"] == pytest.approx(0.99953, abs=tol)
+    assert ff["ger_band"] == pytest.approx(0.92151, abs=tol)
+    assert ff["ssim_band"] == pytest.approx(0.99954, abs=tol)
     assert ff["ovfrac"] == pytest.approx(0.0, abs=tol)
-    for got, want in zip(ff["ger_rgb"], (0.93333, 0.89981, 0.86007)):
+    for got, want in zip(ff["ger_rgb"], (0.94504, 0.91258, 0.87202)):
         assert got == pytest.approx(want, abs=tol)
     assert ff["coverage"] == pytest.approx(0.27046, abs=tol)
     assert ff["n_px"] == 20010

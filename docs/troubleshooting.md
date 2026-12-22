@@ -27,6 +27,14 @@ A value that is not a positive integer is rejected up front:
 ISUMMICRON_MAX_BYTES must be an integer > 0 (bytes); got …
 ```
 
+## The halo fix is skipped: back_halo auto -> off
+
+```text
+note: back_halo auto -> off (the memory guard of the effective engine does not admit this render with the halo terms; use --downres N)
+```
+
+This is a note, not an error: the render finishes, but without the 0.5.5 fix that reduces the halo beside the subject. It is printed when the render fits the memory budget only without the fix, for example at full size with the default `reference` engine. Fix: use `--engine tiled`, pass a smaller `--downres`, or raise the budget with `ISUMMICRON_MAX_BYTES=<bytes>` if your Mac has the memory.
+
 ## A flag was removed in 0.5.0
 
 ```text

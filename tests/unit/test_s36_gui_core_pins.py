@@ -10,7 +10,8 @@ PINS = {
                             "depth_guided: 'str' = 'off', depth_matte: 'str' = 'off') -> 'np.ndarray | None'"),
     "_estimate_peak_bytes": ("(h: 'int', w: 'int', d: 'int', *, occlusion: 'bool' = False, kernel_size: 'int' = 183, "
                              "n_radial: 'int' = 12, slab_batch_size: 'int | None' = None, "
-                             "front_slabs: 'int' = 0, front_kernel_size: 'int' = 183) -> 'int'"),
+                             "front_slabs: 'int' = 0, front_kernel_size: 'int' = 183, "
+                             "engine: 'str' = 'reference', back_halo: 'bool' = False) -> 'int'"),
     "default_tensor_path": "(lens: 'str' = '35') -> 'Path'",
     "render_image": ("(opts: 'RenderOptions', *, on_progress: 'Callable[[str], None] | None' = None, "
                      "cancel: 'threading.Event | None' = None, _eval_sink: 'dict | None' = None) -> 'RenderResult'"),
@@ -39,7 +40,7 @@ def _renderer_derivation(lens_id, h, w):
     return _estimate_peak_bytes(
         h, w, int(t["kernels"].shape[1]), kernel_size=scaled(int(t["kernels"].shape[2])),
         n_radial=int(t["kernels"].shape[0]), front_slabs=int(f["kernels"].shape[1]) + 1,
-        front_kernel_size=scaled(int(f["box"])))
+        front_kernel_size=scaled(int(f["box"])), engine="tiled", back_halo=True)
 
 
 def test_gui_estimate_replicates_the_renderers_front_derivation():

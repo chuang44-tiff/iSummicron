@@ -60,6 +60,11 @@ _PROFILE_SPLIT = False      # tests/probes only: evaluate contributions before t
 
 _WS_BLOCK = 64              # tiles per block of the weight-sum graphs
 
+# s40 H-a constants, imported from ``_halo`` (numpy / scipy only) so they cannot drift.
+from summicron.render._halo import COV_FLOOR as _HALO_FLOOR  # noqa: E402
+from summicron.render._halo import COV_RAMP_LO as _HALO_RAMP_LO  # noqa: E402
+from summicron.render._halo import COV_RAMP_WIDTH as _HALO_RAMP_W  # noqa: E402
+
 # User ruling 2026-11-14: gpu kernel spectra are float32 transforms computed on
 # the GPU. The constant exists so the contract is one greppable switch; False
 # is not supported by the shipped engine (it would reintroduce the CPU float64
@@ -260,6 +265,21 @@ def _windows(g, img, tids):
     return mx.stack(out)
 
 
+def _windows_masked(g, img, tids, mwin, with_cov):
+    """``_windows`` times the per-tile source-mask windows (GPU multiply); with
+    ``with_cov`` the mask itself is appended as a 4th channel (the coverage)."""
+    import mlx.core as mx
+
+    w = _windows(g, img, tids)
+    ms = np.zeros((len(tids), 1, g.N, g.N), np.float32)
+    for j, ti in enumerate(tids):
+        m = mwin[ti]
+        ms[j, 0, :m.shape[0], :m.shape[1]] = m
+    M = mx.array(ms)
+    w = w * M
+    return mx.concatenate([w, M], axis=1) if with_cov else w
+
+
 def _check_cancel(g, d):
     if g.cancel is not None and g.cancel.is_set():
         from summicron.render.api import CancelledError
@@ -280,7 +300,7 @@ def _run_waves(g, cols, acc, kspec, S, d):
     n = len(loc)
     T, N, K = g.T, g.N, g.K
     c = acc.shape[0]
-    zero_row = mx.zeros((1, 3, T, T), mx.float32)
+    zero_row = mx.zeros((1, acc.shape[1], T, T), mx.float32)
     for w0 in range(0, n, g.pairs):
         _check_cancel(g, d)
         sl = slice(w0, min(n, w0 + g.pairs))
@@ -376,8 +396,14 @@ def gpu_layered_gather(
     _cache_limit=None,
     box_parity="legacy",
     _bank_node=None,
+    src_mask=None,
 ):
     """MLX counterpart of ``convolve._layered_gather_diffuse``.
+
+    s40 H-a (``back_halo``, locked-spec-r9.md §1, item 10): ``src_mask`` is
+    ``None`` (today's code path, byte-identical) or the tensor's
+    ``object_distances_m`` (array, or dict with key ``"od"``); see
+    ``_gather_body`` for the masked tile pass.
 
     Same kwargs (``fft_state``, ``slab_support_skip`` and ``basis_hoist`` are
     accepted and ignored) and the same return
@@ -418,6 +444,26 @@ def gpu_layered_gather(
             "use --engine reference"
         )
     D_gate = slab_w.shape[0]
+
+    # s40 H-a: padded source offsets (same reflect pad as the image) and the
+    # per-slab D_d; nothing is built when src_mask is None.
+    halo = None
+    if src_mask is not None:
+        from summicron.render import _halo
+
+        od_h = np.asarray(
+            src_mask["od"] if isinstance(src_mask, dict) else src_mask,
+            dtype=np.float64,
+        )
+        if od_h.shape != (D_gate,):
+            raise ValueError(
+                f"src_mask: object distances {od_h.shape} != D = {D_gate}"
+            )
+        with np.errstate(divide="ignore", invalid="ignore"):
+            dsrc = 1.0 / od_h[0] - 1.0 / np.asarray(depth_m, np.float64)
+        halo = (np.pad(dsrc, int(pad), mode="reflect").astype(np.float32),
+                _halo.slab_depths_diopters(od_h))
+        del dsrc
 
     if slab_batch_size is None:
         batch_size = _cv._SLAB_BATCH_SIZE
@@ -482,6 +528,7 @@ def gpu_layered_gather(
                 bright_stamp_gain=bright_stamp_gain,
                 **({} if box_parity == "legacy" else
                    {"box_parity": box_parity, "bank_node": _bank_node}),
+                **({} if halo is None else {"halo": halo}),
             )
         _LAST_RUN.clear()
         _LAST_RUN.update({
@@ -506,12 +553,15 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                  img_diffuse_padded, img_bright_padded, kernels, defocus_ratios,
                  radial_frac_map, r_centers, wedge_idx, kH, kW, pix_scale,
                  scaled_ksize, H, W, on_progress, cancel, emit_log,
-                 bright_stamp_gain, box_parity="legacy", bank_node=None):
+                 bright_stamp_gain, box_parity="legacy", bank_node=None,
+                 halo=None):
     """The gather proper. Returns ``(5-tuple, n_waves)``; every MLX array is
     local to this call, so it is released when it returns."""
     from summicron.render.api import CancelledError
 
     NA = _cv.N_ANG
+    if halo is not None:
+        from summicron.render import _halo
     T, tiles = ts.plan_tiles(H, W, K, N)
     nt = len(tiles)
     ny, nx = (H + T - 1) // T, (W + T - 1) // T
@@ -706,51 +756,120 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
             hole_t = np.zeros((nt, 3, T, T), np.float32)
             hole_bt = np.zeros((nt, 3, T, T), np.float32)
 
-        for c0 in range(0, len(act_tiles), chunk_n):
-            _check_cancel(g, d)
-            chunk = act_tiles[c0:c0 + chunk_n]
+        def _halo_window(ti):
+            """The tile's source-mask window, or None when today's job applies
+            (identity mask over the reach of the pixels that carry slab weight,
+            or an all-zero one whose result is the unmasked fallback exactly)."""
+            tile = tiles[ti]
+            y0, y1, x0, x1 = tile
+            py0, py1, px0, px1 = ts.input_window(tile, K)
+            mw = _halo.mask_weights(halo[0][py0:py1, px0:px1], halo[1][d])
+            swt = sw_d[y0:y1, x0:x1] != 0
+            rws = np.flatnonzero(swt.any(1))
+            cls = np.flatnonzero(swt.any(0))
+            mr = mw[rws[0]:rws[-1] + K, cls[0]:cls[-1] + K]
+            if mr.min() >= 1.0 or mr.max() <= 0.0:
+                return None
+            return mw
+
+        def _compute(chunk, mwin):
+            """One tile subset: ``(o, ob, cov)`` mx arrays, already divided by the
+            closed-form weight sum. ``mwin`` is None (today's job) or a dict
+            tile -> source-mask window (s40 H-a: masked image spectra plus a
+            coverage channel on the diffuse stack; the bright stack is masked
+            and NOT renormalised); ``cov`` is then the (c, T, T) masked coverage."""
             c = len(chunk)
+            masked = mwin is not None
             t0 = time.perf_counter()
             need_d = [ti for ti in chunk
                       if any(units[ui].a is not None for ui in dpairs[ti])]
             need_f = [ti for ti in chunk
                       if any(units[ui].a is None for ui in dpairs[ti])]
             need_b = [ti for ti in chunk if bpairs[ti]]
-            srow, stacks, base = {}, [], 0
+            srow, stacks, stacks3, base = {}, [], [], 0
             for kind, img, need in (("d", img_diffuse_padded, need_d),
                                     ("f", img_padded, need_f),
                                     ("b", img_bright_padded, need_b)):
                 if not need:
                     continue
-                stacks.append(_windows(g, img, need))
+                # masked: d/f carry the coverage as a 4th channel (4-ch stack),
+                # the bright stack stays 3-ch and is NOT renormalised
+                w3 = kind == "b" and masked
+                win = (_windows_masked(g, img, need, mwin, kind != "b") if masked
+                       else _windows(g, img, need))
+                (stacks3 if w3 else stacks).append(win)
                 for j, ti in enumerate(need):
-                    srow[(kind, ti)] = base + j
-                base += len(need)
+                    srow[(kind, ti)] = (0 if w3 else base) + j
+                if not w3:
+                    base += len(need)
             _t("windows", t0)
             t0 = time.perf_counter()
-            S = mx.fft.rfft2(mx.concatenate(stacks) if len(stacks) > 1 else stacks[0])
-            mx.eval(S)
+            S = mx.fft.rfft2(mx.concatenate(stacks) if len(stacks) > 1 else stacks[0]) \
+                if stacks else None
+            if masked and need_b:
+                S3 = mx.fft.rfft2(stacks3[0])
+                mx.eval(S3)
+            else:
+                S3 = S
+            if S is not None:
+                mx.eval(S)
             _t("tile_spec", t0)
 
-            acc_d = mx.zeros((c, 3, T, T), mx.float32)
+            acc_d = mx.zeros((c, 4 if masked else 3, T, T), mx.float32)
             acc_b = mx.zeros((c, 3, T, T), mx.float32)
             cd = _chunk_columns(units, chunk, dpairs, bpairs, srow, kidx_d, kidx_b, False)
             cb = _chunk_columns(units, chunk, dpairs, bpairs, srow, kidx_d, kidx_b, True)
             if cd is not None:
                 acc_d = _run_waves(g, cd, acc_d, g_kspec, S, d)
             if cb is not None:
-                acc_b = _run_waves(g, cb, acc_b, g_kspec, S, d)
+                acc_b = _run_waves(g, cb, acc_b, g_kspec, S3, d)
 
-            t0 = time.perf_counter()
             cids = mx.array(np.array(chunk, dtype=np.int32))
             wsafe = mx.maximum(mx.take(g_wsum, cids, axis=0), 1e-8)[:, None]
-            mix = mx.take(g_sw, cids, axis=0)[:, None]
             o = acc_d / wsafe
+            ob = (acc_b / wsafe) if cb is not None else None
+            if not masked:
+                return o, ob, None
+            return o[:, :3], ob, o[:, 3]
+
+        def _combine(chunk, o3, ob, cov):
+            """H-a: coverage division and the unmasked fallback (only where read)."""
+            c = len(chunk)
+            cids = mx.array(np.array(chunk, dtype=np.int32))
+            r = mx.minimum(mx.maximum((cov - _HALO_RAMP_LO) / _HALO_RAMP_W, 0.0), 1.0)  # (no clip: the field-adversarial AST gate)
+            o = o3 * (1.0 / mx.maximum(cov, _HALO_FLOOR))[:, None]
+            sw_c = mx.take(g_sw, cids, axis=0)
+            need = (r < 1.0) & (sw_c != 0)
+            fb = np.nonzero(np.array(mx.any(need, axis=(1, 2))))[0]
+            if len(fb):
+                fbt = [chunk[i] for i in fb]
+                u_o, u_ob, _ = _compute(fbt, None)
+                src = np.full(c, len(fbt), dtype=np.int32)
+                src[fb] = np.arange(len(fbt), dtype=np.int32)
+                s_fb = mx.array(src)
+                zero1 = mx.zeros((1, 3, T, T), mx.float32)
+                u_o_f = mx.take(mx.concatenate([u_o, zero1]), s_fb, axis=0)
+                r3 = r[:, None]
+                o = r3 * o + (1.0 - r3) * u_o_f
+                if u_ob is not None:
+                    u_ob_f = mx.take(mx.concatenate([u_ob, zero1]), s_fb, axis=0)
+                    ob = (r3 * ob + (1.0 - r3) * u_ob_f) if ob is not None else \
+                        (1.0 - r3) * u_ob_f
+                elif ob is not None:
+                    ob = r3 * ob
+            return o, ob
+
+        def _finish(chunk, o, ob):
+            """Per-tile mix, accumulation and hole donors (today's epilogue)."""
+            t0 = time.perf_counter()
+            c = len(chunk)
+            cids = mx.array(np.array(chunk, dtype=np.int32))
+            mix = mx.take(g_sw, cids, axis=0)[:, None]
             osw = o * mix
-            ob = obsw = None
-            if cb is not None:
-                ob = acc_b / wsafe
+            obsw = None
+            if ob is not None:
                 obsw = ob * mix
+            nonlocal g_output, g_output_b
             if host_acc:
                 mx.eval(osw, *( [obsw] if obsw is not None else [] ))
                 ids = np.array(chunk, dtype=np.int64)
@@ -774,8 +893,32 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                 if ob is not None:
                     mx.eval(ob)
                     hole_bt[ids] = np.array(ob)
-            del S, acc_d, acc_b, o, osw, ob, obsw, stacks
             _t("epilogue", t0)
+
+        for c0 in range(0, len(act_tiles), chunk_n):
+            _check_cancel(g, d)
+            chunk = act_tiles[c0:c0 + chunk_n]
+            plain, aff = chunk, []
+            if halo is not None and d >= 1:
+                t0 = time.perf_counter()
+                plain, aff, mwin = [], [], {}
+                for ti in chunk:
+                    mw = _halo_window(ti)
+                    if mw is None:
+                        plain.append(ti)
+                    else:
+                        aff.append(ti)
+                        mwin[ti] = mw
+                _t("halo_mask", t0)
+            if plain:
+                o, ob, _ = _compute(plain, None)
+                _finish(plain, o, ob)
+                del o, ob
+            if aff:
+                o3, ob, cov = _compute(aff, mwin)
+                o, ob = _combine(aff, o3, ob, cov)
+                _finish(aff, o, ob)
+                del o3, o, ob, cov, mwin
 
         acc_alpha += sw_d.astype(np.float32)
         if holes_predicted:
@@ -786,7 +929,8 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                 best_dist, best_d, best_b, d, sw_d, argmax_d_full, hd, hb, HUGE)
             del hole_t, hole_bt, hd, hb
             _t("holes", t0)
-        del g_kspec, g_wsum, g_sw, units, bank
+        # (rebound, not ``del``: the per-chunk closures above read these names)
+        g_kspec = g_wsum = g_sw = units = bank = None
 
     t0 = time.perf_counter()
     if host_acc:

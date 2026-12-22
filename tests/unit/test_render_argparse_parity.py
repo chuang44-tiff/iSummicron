@@ -75,7 +75,7 @@ def test_render_dests_match_render_options_fields():
     # no CLI flag). s37 B2 adds ``box_parity`` the same way (flagged to the
     # auditor). The test still pins dest-set equality; it is not weakened.
     names = {f.name for f in dataclasses.fields(RenderOptions)} - {
-        "return_linear", "save", "front_focus", "back_blend", "box_parity",
+        "return_linear", "save", "front_focus", "back_blend", "box_parity", "back_halo",
     }
     assert dests == names
 

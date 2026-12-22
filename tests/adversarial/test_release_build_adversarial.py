@@ -814,6 +814,53 @@ def test_ensure_clone_refreshes_from_source_by_path_and_adds_no_remote(tmp_path)
     assert _git_c(clone, "remote") == ""
 
 
+def _branch_harness(tmp_path):
+    """Source repo with 2 commits; clone made when the source had 1 (old release branch checked out)."""
+    sh = (REL / "build_release.sh").read_text()
+    ens = sh[sh.index("ensure_clone() {"):]
+    ens = ens[:ens.index("\n}\n") + 3]
+    prb = sh[sh.index("prepare_release_branch() {"):]
+    prb = prb[:prb.index("\n}\n") + 3]
+    pub = tmp_path / "pub"
+    subprocess.run(["git", "init", "-q", str(pub)], check=True)
+    _git_c(pub, "commit", "-q", "--allow-empty", "-m", "a")
+    clone = tmp_path / "clone"
+
+    def bash(body):
+        return subprocess.run(["bash", "-c", f'CLONE="{clone}"\nPUBLIC_SOURCE="{pub}"\nBR=release/9.9.9\n{ens}\n{prb}\n{body}'],
+                              capture_output=True, text=True)
+
+    assert bash("ensure_clone").returncode == 0
+    # the clone sits on an old release branch (old tip = the first source commit)
+    _git_c(clone, "checkout", "-q", "-b", "release/0.5.4")
+    _git_c(pub, "commit", "-q", "--allow-empty", "-m", "b")
+    _git_c(pub, "commit", "-q", "--allow-empty", "-m", "c")
+    return pub, clone, bash
+
+
+def test_release_branch_is_created_on_the_live_public_base_not_the_clone_head(tmp_path):
+    pub, clone, bash = _branch_harness(tmp_path)
+    base = _git_c(pub, "rev-parse", "HEAD")
+    r = bash(f'ensure_clone && prepare_release_branch {base}')
+    assert r.returncode == 0, r.stderr
+    assert _git_c(clone, "rev-parse", "HEAD") == base
+    assert _git_c(clone, "rev-parse", "--abbrev-ref", "HEAD") == "release/9.9.9"
+    _git_c(clone, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "rel")
+    assert _git_c(clone, "rev-parse", "HEAD^") == base
+    # re-running with the branch one commit on top of the base is accepted (idempotent path)
+    r = bash(f'prepare_release_branch {base}')
+    assert r.returncode == 0, r.stderr
+
+
+def test_stale_existing_release_branch_is_refused_with_a_remedy(tmp_path):
+    pub, clone, bash = _branch_harness(tmp_path)
+    base = _git_c(pub, "rev-parse", "HEAD")
+    _git_c(clone, "branch", "release/9.9.9", "release/0.5.4")   # tip is the old base, 2 commits behind
+    r = bash(f'ensure_clone && prepare_release_branch {base}')
+    assert r.returncode != 0 and "stale" in r.stderr and "branch -D" in r.stderr, (r.returncode, r.stderr)
+    assert _git_c(clone, "rev-parse", "release/9.9.9") == _git_c(clone, "rev-parse", "release/0.5.4")
+
+
 @pytest.mark.parametrize("planted", [
     'subprocess.run(["git", "pu' + 'sh", "x"])',
     'subprocess.run(["g' + 'h", "pr", "list"])',

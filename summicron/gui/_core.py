@@ -149,15 +149,25 @@ def estimate_peak_bytes(h: int, w: int, lens_id: str) -> int:
     (odd, at least 3, only when ``pix_scale < 0.95``). The renderer adds the front phase only when the
     frame has front pixels; the GUI cannot know that before rendering, so it always includes it
     (conservative). A schema 1.0 tensor has no front block and gets ``front_slabs = 0``.
+
+    ``engine`` and ``back_halo`` follow the same guard: the GUI renders with the tiled engine and the
+    default ``back_halo="auto"``, which the renderer turns on only for a front block (a schema 1.0
+    tensor folds) with a stored ``corpus_ref_long_edge``. The GUI includes the halo terms whenever those
+    hold (conservative: the renderer drops them again if its guard does not admit them).
+
+    The estimate is for the tiled engine. It does not model the page's retry with the exact
+    (reference) engine after a tiled refusal; no shipped lens triggers that retry.
     """
     from summicron.render.convolve import _estimate_peak_bytes
 
     t = _tensor_shapes(lens_id)
     long_edge = max(int(h), int(w))
-    kw = {"kernel_size": _scaled_side(t["kH"], long_edge, t["corpus_ref"]), "n_radial": t["R"]}
+    kw = {"kernel_size": _scaled_side(t["kH"], long_edge, t["corpus_ref"]), "n_radial": t["R"],
+          "engine": "tiled"}
     if t["front_slabs"] > 0:
         kw["front_slabs"] = t["front_slabs"]
         kw["front_kernel_size"] = _scaled_side(t["front_k"], long_edge, t["corpus_ref"])
+        kw["back_halo"] = t["corpus_ref"] > 0
     return int(_estimate_peak_bytes(int(h), int(w), t["D"], **kw))
 
 

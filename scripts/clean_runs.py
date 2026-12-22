@@ -50,6 +50,10 @@ ON_MD5_PRE_S35 = "3659beff1f331b6d041ca50d90421718"
 G1_MD5_PRE_S37 = "fb3fa6dec678604ff6a26bb2dc2b714b"
 ON_MD5_PRE_S37 = "0786293178b678091b2de1b8eb540083"
 
+# Pre-s40 (0.5.5 back_halo flip) pin: the 0.5.4 G1 render, frozen for the
+# ``_s37`` local file. ON_MD5 did not move.
+G1_MD5_PRE_S40 = "fd557dcef74030c4d5b019f4d1c3c244"
+
 ON_STALE_MD5 = "2529c3272016390507836bf1098625d0"
 OTF_EXPLICIT_MD5 = "9eb07890c9d5e7ac0e24acf28f97cf87"
 
@@ -107,6 +111,7 @@ PINS = {
     "vibe_bench/IMG_6915_occ_ON_pin_s20.jpg": ON_MD5_PRE_S35,
     "vibe_bench/IMG_6915_G1_baseline_s35.jpg": G1_MD5_PRE_S37,
     "vibe_bench/IMG_6915_occ_ON_pin_s35.jpg": ON_MD5_PRE_S37,
+    "vibe_bench/IMG_6915_G1_baseline_s37.jpg": G1_MD5_PRE_S40,
     "vibe_bench/IMG_6915_G1_baseline_default.jpg": G1_MD5_PRE_QB,
     "vibe_bench/IMG_6915_occ_ON_pin.jpg": ON_MD5_PRE_QB,
     "render/current_check/IMG_6915_occ_on.jpg": ON_MD5_PRE_QB,

@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BASELINE_JPG = ROOT / "runs" / "vibe_bench" / "IMG_6915_R2_layered.jpg"
 CANONICAL_IMAGE = ROOT / G1_IMAGE
 RESTORE_CMD = (
-    "cp runs/vibe_bench/IMG_6915_G1_baseline_s37.jpg "
+    "cp runs/vibe_bench/IMG_6915_G1_baseline_s40.jpg "
     "runs/vibe_bench/IMG_6915_R2_layered.jpg  # a fresh canonical render, "
     "see runs/vibe_bench/README.md"
 )

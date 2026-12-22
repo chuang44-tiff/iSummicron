@@ -377,6 +377,18 @@ _SMALL_ALLOC = 1 << 20
 # at native, that is a user STOP under RULINGS.md, not a constant to tune.
 _FRONT_UNMODELLED_PLANES = 6
 _FRONT_UNMODELLED_BASE = int(0.65 * _GIB)
+# s40 T2 (item 5): tiled ``back_halo`` terms, fitted to measured tiled peak RSS at native
+# (scripts/s40/mem_phases.py, runs/s40/t2A, kitchen and kitchen_front x lenses 35 / 50 / petzval35):
+#   * gather: halo on minus off measured +0.20..+0.34 GiB RSS at back_done and +0.44 GiB peak at
+#     v2b_done; the term is 3 Pp (the float32 padded source offsets + the float64 transient) plus
+#     ``_HALO_TILED_BASE`` = 0.25 GiB of per-thread masked-spectra scratch, ~0.56 GiB >= 1.10 x 0.44;
+#   * taper (H-c): RSS right after the taper is 7.66..7.89 GiB in all six rows (the back / front
+#     residue is still resident); the taper phase carries ``_HALO_TILED_TAPER_PLANES`` = 60 P
+#     (5.5 GiB at native) of that residue next to its own planes, so pipeline + phase + base =
+#     8.8 GiB >= 1.10 x 7.89 at native (checked at 2048 and 3072 too, runs/s40/t2A).
+# Never lowered below a measurement; the 12 GiB cap is unchanged.
+_HALO_TILED_BASE = int(0.25 * _GIB)
+_HALO_TILED_TAPER_PLANES = 60
 
 
 class MemoryBudgetError(RuntimeError):
@@ -447,8 +459,18 @@ def _estimate_peak_breakdown(
     slab_batch_size: int | None = None,
     front_slabs: int = 0,
     front_kernel_size: int = 183,
+    engine: str = "reference",
+    back_halo: bool = False,
 ) -> dict:
     """Structural plane-sum projection of the render's peak working set.
+
+    s40 (0.5.5): ``engine`` names the engine the estimate is for. Every
+    constant here is the REFERENCE engine's and stays untouched. ``back_halo``
+    adds the ``back_halo`` term of the named engine: reference = the per-slab
+    masked buffer set + its spectra inside the back gather and both V2b
+    gathers, plus the H-c taper phase; tiled and gpu = their own measured fit
+    (``_HALO_TILED_*``, see the comment there; gpu: runs/s40/t2B/gpu_mem_halo_{a,c}.json). With ``back_halo=False`` every number
+    is exactly as before.
 
     Units: ``P`` = one unpadded float32 plane (``H*W*4`` B), ``Pp`` = one
     padded plane, ``S`` = one complex64 rfft2 spectrum (``fshape0 *
@@ -533,7 +555,27 @@ def _estimate_peak_breakdown(
     #     w_ang P, two kernel spectra 2S, product S + irfft2 out S + 1S pocketfft
     #     internals (:1155-1166), crop astype P + w_ang*crop P.
     fft_step = nr * P + 5 * P + 5 * S
-    gather_slab = r_loop + slab_cur + max(basis_build, fft_step)
+    # s40 H-a (reference term): one masked buffer set (9 Pp) + the mask and
+    # padded dsrc (2 Pp) + its 9 spectra + the held masked outputs and the
+    # coverage / fallback results (28 P after the T1 refit) sit on top of the slab step.
+    halo_on = bool(back_halo) and engine in ("reference", "tiled", "gpu")
+    if bool(back_halo) and engine in ("tiled", "gpu"):
+        # T2 tiled / gpu term, a MEASURED fit (item 5). tiled: runs/s40/t2A. gpu: runs/s40/t2B/
+        # gpu_mem_halo_{a,c}.json (native and 2048, 3 lenses x kitchen / kitchen_front): unified
+        # peak 10.0-10.26 GiB with halo on == off (front phase, estimate 11.77), back_main RSS
+        # <= 7.90 GiB, v2b <= 8.14 GiB, taper <= 7.62 GiB (CPU), MLX +0.06 GiB; the fit gives 9.93 GiB
+        # front-free (>= 1.10 x the 8.14 GiB back phase) and 11.77 with the front phase.
+        # Per-tile masked spectra live per worker thread, so the full-frame cost is the padded source offsets (float32 dsrc_pad + the float64 dsrc
+        # transient, 3 Pp) plus ``_HALO_TILED_BASE`` of thread scratch (fitted to measured tiled
+        # RSS, see the constants' comment).
+        halo_slab = 3 * Pp + _HALO_TILED_BASE
+    elif halo_on:
+        # engine == "reference" (T1 fit).
+        # T1 fix-round refit: +16 P so est delta >= measured 0.535 GiB (front-free 2048).
+        halo_slab = 11 * Pp + 9 * S + 28 * P
+    else:
+        halo_slab = 0
+    gather_slab = r_loop + slab_cur + max(basis_build, fft_step) + halo_slab
     # batch-boundary streaming holes-fill (:1357-1378): all batch slabs held
     # (7P each) + per-slab int32 temporaries (~5P) + np.where colour copies 3P.
     gather_fill = r_loop + 9 * P + batch * 7 * P + 9 * P
@@ -639,7 +681,7 @@ def _estimate_peak_breakdown(
         loop_b = 9 * P + 8 * P + (9 * P + 7 * P // 2)
         v2b_colour = hold_b + kf_b + 9 * Pp + 9 * S + loop_b
         v2b_cov = hold_b + kf_b + 6 * Pp + 9 * S + loop_b + 6 * P
-        v2b = max(v2b_colour, v2b_cov)
+        v2b = max(v2b_colour, v2b_cov) + halo_slab
         # FIX-4 (RULINGS 2026-11-20, STOP-4): the front_slab_weights
         # temporaries, counted as rendered (two sequential calls; max is
         # one call's peak on the post-snap resident set, before any padded
@@ -664,16 +706,30 @@ def _estimate_peak_breakdown(
             + _FRONT_UNMODELLED_PLANES * P + _FRONT_UNMODELLED_BASE
         )
 
+    # s40 H-c (all engines; tiled / gpu add a term): after the back / front passes, on the final
+    # linear output: ``out`` 3P + its float32 copy 3P + dmap P + the taper
+    # temporaries (k == 1: float64 depth/filters/EDT planes ~30 P; k > 1:
+    # native float32 maps and masks ~14 P).
+    halo_taper = 0
+    if halo_on:
+        _k_t = max(1, -(-max(h, w) // 2048))
+        halo_taper = 7 * P + (30 if _k_t == 1 else 14) * P + _SMALL_ALLOC
+        if engine in ("tiled", "gpu"):
+            halo_taper += _HALO_TILED_TAPER_PLANES * P
+
     out = {
         "pipeline": pipeline,
         "prep": prep,
         "gather": gather,
         "over": over,
         "base": PLATFORM_BASE,
-        "total": pipeline + max(prep, gather, over, front) + PLATFORM_BASE,
+        "total": pipeline + max(prep, gather, over, front, halo_taper)
+        + PLATFORM_BASE,
     }
     if int(front_slabs) > 0:
         out["front"] = front
+    if halo_on:
+        out["back_halo"] = halo_taper
     return out
 
 
@@ -685,6 +741,8 @@ def _estimate_peak_bytes(
     slab_batch_size: int | None = None,
     front_slabs: int = 0,
     front_kernel_size: int = 183,
+    engine: str = "reference",
+    back_halo: bool = False,
 ) -> int:
     """Projected peak bytes (``_estimate_peak_breakdown(...)["total"]``).
 
@@ -694,6 +752,7 @@ def _estimate_peak_bytes(
         h, w, d, occlusion=occlusion, kernel_size=kernel_size,
         n_radial=n_radial, slab_batch_size=slab_batch_size,
         front_slabs=front_slabs, front_kernel_size=front_kernel_size,
+        engine=engine, back_halo=back_halo,
     )["total"])
 
 
@@ -760,6 +819,8 @@ def _memory_guard(
     slab_batch_size: int | None = None,
     front_slabs: int = 0,
     front_kernel_size: int = 183,
+    engine: str = "reference",
+    back_halo: bool = False,
 ) -> None:
     """Reject renders projected to exceed the byte budget.
 
@@ -776,7 +837,8 @@ def _memory_guard(
     """
     kw = dict(occlusion=occlusion, kernel_size=kernel_size,
               n_radial=n_radial, slab_batch_size=slab_batch_size,
-              front_slabs=front_slabs, front_kernel_size=front_kernel_size)
+              front_slabs=front_slabs, front_kernel_size=front_kernel_size,
+              engine=engine, back_halo=back_halo)
     _pixel_guard(h, w, d, **kw)
     budget = _budget_bytes()
     peak_bytes = _estimate_peak_bytes(h, w, d, **kw)
@@ -2173,6 +2235,18 @@ def _scatter_one_slab_fixed_d_basis(
 _SKIP_IDLE_DONORS = contextvars.ContextVar("_skip_idle_donors", default=False)
 
 
+# s40: optional RSS marker hook (tests / scripts/s40 set it to a callable
+# taking the marker name: "back_done", "v2b_done", "taper_done"). None by
+# default: a render with no hook does nothing at a marker.
+_RSS_MARK_HOOK = None
+
+
+def _rss_mark(name: str) -> None:
+    hook = _RSS_MARK_HOOK
+    if hook is not None:
+        hook(name)
+
+
 def _holes_possible(slab_w) -> bool:
     """``(acc_alpha < 0.02).any()`` of the layered gather's own ascending-d
     float32 sum over the non-empty-skipped slabs (the same expression as
@@ -2200,8 +2274,15 @@ def _layered_gather_diffuse(
     slab_support_skip=True,
     basis_hoist=True,
     box_parity="legacy",
+    src_mask=None,
 ):
     """The P1.12 depth-layered-gather diffuse assembly — the LIVE OFF path.
+
+    s40 H-a (``back_halo``, locked-spec-r9.md §1): ``src_mask`` is ``None``
+    (today's code path, byte-identical) or the tensor's ``object_distances_m``
+    (an array, or a dict with key ``"od"``). Then every slab ``d >= 1`` blurs
+    only the sources behind ``M_d = smoothstep((dsrc / D_d - 0.4) / 0.2)``,
+    ``dsrc = 1/od[0] - 1/depth_m`` (see ``_halo.coverage_combine``).
 
     R-occlusion-layering round-2 fix: extracted VERBATIM from the OFF
     ``else:`` (layered) block inside :func:`render` so that BOTH the OFF
@@ -2282,6 +2363,26 @@ def _layered_gather_diffuse(
         if basis_hoist else None
     )
 
+    # s40 H-a: the padded source offsets (same reflect pad as the image) and
+    # the per-slab D_d; nothing is built when src_mask is None.
+    _dsrc_pad = _Dn = None
+    if src_mask is not None:
+        from summicron.render import _halo
+
+        _od_h = np.asarray(
+            src_mask["od"] if isinstance(src_mask, dict) else src_mask,
+            dtype=np.float64,
+        )
+        if _od_h.shape != (D_gate,):
+            raise ValueError(
+                f"src_mask: object distances {_od_h.shape} != D = {D_gate}"
+            )
+        with np.errstate(divide="ignore", invalid="ignore"):
+            _dsrc = 1.0 / _od_h[0] - 1.0 / np.asarray(depth_m, np.float64)
+        _dsrc_pad = np.pad(_dsrc, pad, mode="reflect").astype(np.float32)
+        _Dn = _halo.slab_depths_diopters(_od_h)
+        del _dsrc
+
     for batch_start in range(0, D_gate, batch_size):
         batch_end = min(batch_start + batch_size, D_gate)
         batch_alpha: list[np.ndarray | None] = [None] * (batch_end - batch_start)
@@ -2309,42 +2410,107 @@ def _layered_gather_diffuse(
                 )
                 _warned_cap = True
 
-            out_d = np.zeros((H, W, 3), dtype=np.float32)
-            out_b_d = np.zeros((H, W, 3), dtype=np.float32)
             wsum_d = np.zeros((H, W), dtype=np.float32)
             delta_wsum_d = np.zeros((H, W), dtype=np.float32)
 
             # S33 WP1: slab support mask (False reproduces the reference).
             support_d = (sw_d != 0) if slab_support_skip else None
-            with sp_fft.set_workers(-1):
-                _scatter_one_slab_fixed_d_basis(
-                    d_idx=d,
-                    img_diffuse_pad=img_diffuse_padded,
-                    img_bright_pad=img_bright_padded,
-                    img_full_pad=img_padded,
-                    kernels=kernels, defocus_ratios=defocus_ratios,
-                    radial_frac_map=radial_frac_map,
-                    r_centers=r_centers, wedge_idx=wedge_idx,
-                    kH=kH, kW=kW, pad=pad, pix_scale=pix_scale,
-                    scaled_ksize=scaled_ksize,
-                    H=H, W=W,
-                    output=out_d, output_bright=out_b_d,
-                    weight_sum=wsum_d, delta_weight_sum=delta_wsum_d,
-                    cancel=cancel,
-                    fft_state=fft_state,
-                    bright_stamp_gain=bright_stamp_gain,
-                    slab_support=support_d,
-                    basis_crops=basis_crops,
-                    **({"box_parity": box_parity}
-                       if box_parity != "legacy" else {}),
-                )
-            del support_d
+            # s40 H-a: the slab's source mask (None = today's job: slab 0, an
+            # all-ones mask, or an all-zero mask whose result is the unmasked
+            # fallback exactly).
+            M_pad = None
+            if _dsrc_pad is not None and d >= 1:
+                M_pad = _halo.mask_weights(_dsrc_pad, _Dn[d])
+                if float(M_pad.min()) >= 1.0 or float(M_pad.max()) <= 0.0:
+                    M_pad = None
+            if M_pad is not None:
+                def _halo_pass(img_f, img_d, img_b, fs, _d=d, _sup=support_d):
+                    o_ = np.zeros((H, W, 3), dtype=np.float32)
+                    ob_ = np.zeros((H, W, 3), dtype=np.float32)
+                    ws_ = np.zeros((H, W), dtype=np.float32)
+                    dws_ = np.zeros((H, W), dtype=np.float32)
+                    with sp_fft.set_workers(-1):
+                        _scatter_one_slab_fixed_d_basis(
+                            d_idx=_d,
+                            img_diffuse_pad=img_d, img_bright_pad=img_b,
+                            img_full_pad=img_f,
+                            kernels=kernels, defocus_ratios=defocus_ratios,
+                            radial_frac_map=radial_frac_map,
+                            r_centers=r_centers, wedge_idx=wedge_idx,
+                            kH=kH, kW=kW, pad=pad, pix_scale=pix_scale,
+                            scaled_ksize=scaled_ksize, H=H, W=W,
+                            output=o_, output_bright=ob_,
+                            weight_sum=ws_, delta_weight_sum=dws_,
+                            cancel=cancel, fft_state=fs,
+                            bright_stamp_gain=bright_stamp_gain,
+                            slab_support=_sup, basis_crops=basis_crops,
+                            **({"box_parity": box_parity}
+                               if box_parity != "legacy" else {}),
+                        )
+                    wsafe_ = np.maximum(ws_, 1e-8)
+                    for c_ in range(3):
+                        o_[:, :, c_] /= wsafe_
+                        ob_[:, :, c_] /= wsafe_
+                    return o_, ob_, ws_, dws_
 
-            # Per-slab normalize by spatial-slab weight_sum (radial partition).
-            wsum_d_safe = np.maximum(wsum_d, 1e-8)
-            for c in range(3):
-                out_d[:, :, c] /= wsum_d_safe
-                out_b_d[:, :, c] /= wsum_d_safe
+                M3p = M_pad[..., None]
+                _im = img_padded * M3p
+                _df = img_diffuse_padded * M3p
+                _br = img_bright_padded * M3p
+                _fs = (None if fft_state is None else _build_image_fft_state(
+                    _im, _df, _br, scaled_ksize))
+                o_m, ob_m, wsum_d, delta_wsum_d = _halo_pass(_im, _df, _br, _fs)
+                del _im, _df, _br, _fs
+                _m3 = np.repeat(M3p, 3, axis=2)
+                _z3 = np.zeros_like(_m3)
+                _fs = (None if fft_state is None else _build_image_fft_state(
+                    _m3, _m3, _z3, scaled_ksize))
+                cov_o, _cb, _w2, _dw2 = _halo_pass(_m3, _m3, _z3, _fs)
+                del _m3, _z3, _fs, _cb, _w2, _dw2, M3p, M_pad
+                cov_d = cov_o[..., 0].copy()
+                del cov_o
+
+                def _halo_fallback():
+                    o_, ob_, _w, _dw = _halo_pass(
+                        img_padded, img_diffuse_padded, img_bright_padded,
+                        fft_state)
+                    return o_, ob_
+
+                out_d, out_b_d = _halo.coverage_combine(
+                    o_m, ob_m, cov_d, support_d if support_d is not None
+                    else (sw_d != 0), _halo_fallback)
+                del o_m, ob_m, cov_d, _halo_pass, _halo_fallback
+            else:
+                out_d = np.zeros((H, W, 3), dtype=np.float32)
+                out_b_d = np.zeros((H, W, 3), dtype=np.float32)
+                with sp_fft.set_workers(-1):
+                    _scatter_one_slab_fixed_d_basis(
+                        d_idx=d,
+                        img_diffuse_pad=img_diffuse_padded,
+                        img_bright_pad=img_bright_padded,
+                        img_full_pad=img_padded,
+                        kernels=kernels, defocus_ratios=defocus_ratios,
+                        radial_frac_map=radial_frac_map,
+                        r_centers=r_centers, wedge_idx=wedge_idx,
+                        kH=kH, kW=kW, pad=pad, pix_scale=pix_scale,
+                        scaled_ksize=scaled_ksize,
+                        H=H, W=W,
+                        output=out_d, output_bright=out_b_d,
+                        weight_sum=wsum_d, delta_weight_sum=delta_wsum_d,
+                        cancel=cancel,
+                        fft_state=fft_state,
+                        bright_stamp_gain=bright_stamp_gain,
+                        slab_support=support_d,
+                        basis_crops=basis_crops,
+                        **({"box_parity": box_parity}
+                           if box_parity != "legacy" else {}),
+                    )
+                # Per-slab normalize by spatial-slab weight_sum (radial partition).
+                wsum_d_safe = np.maximum(wsum_d, 1e-8)
+                for c in range(3):
+                    out_d[:, :, c] /= wsum_d_safe
+                    out_b_d[:, :, c] /= wsum_d_safe
+            del support_d
 
             # Gather weight: slab_w[d] at the output.
             alpha_d = sw_d.astype(np.float32)
@@ -2425,6 +2591,7 @@ def _v2b_behind(
     slab_batch_size, bright_stamp_gain, cancel, a_f,
     gather_fn=None, hoisted_spectra=True,
     box_parity="legacy",
+    src_mask=None,
 ):
     """s35 B3 V2b masked behind (locked-spec-s35-composite.md §2.4, OFF only).
 
@@ -2503,6 +2670,10 @@ def _v2b_behind(
     )
     if box_parity != "legacy":
         kw["box_parity"] = box_parity
+    if src_mask is not None:
+        # s40 H-a: both B_m gathers apply the per-slab source mask (the od
+        # array is passed explicitly; depth_m is the back view's).
+        kw["src_mask"] = src_mask
     def _run_gather(**a):
         # C7b: the reference V2b gathers skip the idle donor buffers (exact:
         # taken only when no hole is possible); engines are called as before.
@@ -2804,8 +2975,15 @@ def render(
     front_mask: np.ndarray | None = None,
     back_blend: str = "legacy",
     box_parity: str = "legacy",
+    back_halo: str = "off",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Bin-and-convolve render pipeline.
+
+    s40 (0.5.5, locked-spec-r9.md): ``back_halo`` ("off" default, "on",
+    "auto"; API-only) adds H-a, the per-slab source mask inside the back and
+    V2b gathers (``_halo.mask_weights``), and H-c, the depth-scaled spill
+    taper on the final linear output (``_halo.spill_taper``). All three
+    engines (reference, tiled, gpu); see ``_resolve.resolve_back_halo``.
 
     s35 A5 (locked-spec-s35.md §3, the fixed front switch): ``front_focus``
     (default False) only has an effect for a schema 2.0 tensor together with a
@@ -3269,37 +3447,68 @@ def render(
                 f"use --engine reference"
             )
 
-    # R-native-mem item 7: byte-budget guard (D is known; the "Memory budget"
-    # line is routed through ``on_progress`` and silenced on the CLI path so
-    # canonical-bench stdout, and therefore the G1 md5 pins, are unchanged).
-    _memory_guard(
-        H, W, int(kernels.shape[1]),
-        on_progress=on_progress,
-        occlusion=(occlusion_compositing == "on"),
-        kernel_size=scaled_ksize,
-        n_radial=int(kernels.shape[0]),
-        slab_batch_size=slab_batch_size,
+    # s40: resolve ``back_halo`` (pure; explicit "on" is strict). "auto" is a
+    # candidate until the effective engine's memory guard (with the halo terms) admits.
+    from summicron.render._resolve import (
+        BACK_HALO_NOTE_GUARD, BACK_HALO_NOTE_ON, resolve_back_halo,
     )
 
-    # s35 A5 (E7): SECOND guard call with the new ``front`` phase, ONLY when
-    # front.any() — a front-free render near the budget cannot newly raise.
-    # The budget line is not re-emitted (on_progress stays None here).
-    if front_any:
-        _front_box = int(_front_block["box"])
-        _front_scaled_guard = (
-            max(3, int(round(_front_box * pix_scale)) | 1)
-            if pix_scale < 0.95 else int(_front_box)
-        )
+    _halo_mode = resolve_back_halo(
+        back_halo, occlusion_compositing, back_blend, _engine_eff,
+        front_focus=_signed)   # the mapping that actually runs (A2.2), not the flag
+    if _halo_mode != "off" and tensor.get("corpus_ref_long_edge") is None:
+        if _halo_mode == "on":
+            raise ValueError(
+                "back_halo='on' needs corpus_ref_long_edge in the tensor")
+        _halo_mode = "off"
+
+    def _guards(halo: bool, progress) -> None:
+        # R-native-mem item 7: byte-budget guard (D is known; the "Memory
+        # budget" line is routed through ``on_progress`` and silenced on the
+        # CLI path so canonical-bench stdout, and therefore the G1 md5 pins,
+        # are unchanged).
+        _hk = {"engine": _engine_eff, "back_halo": True} if halo else {}
         _memory_guard(
             H, W, int(kernels.shape[1]),
-            on_progress=None,
+            on_progress=progress,
             occlusion=(occlusion_compositing == "on"),
             kernel_size=scaled_ksize,
             n_radial=int(kernels.shape[0]),
             slab_batch_size=slab_batch_size,
-            front_slabs=int(np.asarray(_front_block["kernels"]).shape[1]) + 1,
-            front_kernel_size=_front_scaled_guard,
+            **_hk,
         )
+        # s35 A5 (E7): SECOND guard call with the new ``front`` phase, ONLY
+        # when front.any() — a front-free render near the budget cannot newly
+        # raise. The budget line is not re-emitted (on_progress stays None).
+        if front_any:
+            _front_box = int(_front_block["box"])
+            _front_scaled_guard = (
+                max(3, int(round(_front_box * pix_scale)) | 1)
+                if pix_scale < 0.95 else int(_front_box)
+            )
+            _memory_guard(
+                H, W, int(kernels.shape[1]),
+                on_progress=None,
+                occlusion=(occlusion_compositing == "on"),
+                kernel_size=scaled_ksize,
+                n_radial=int(kernels.shape[0]),
+                slab_batch_size=slab_batch_size,
+                front_slabs=int(np.asarray(_front_block["kernels"]).shape[1]) + 1,
+                front_kernel_size=_front_scaled_guard,
+                **_hk,
+            )
+
+    if _halo_mode == "auto":
+        try:
+            _guards(True, None)
+            _halo_mode = "on"
+        except MemoryBudgetError:
+            _halo_mode = "off"
+            _emit(on_progress, BACK_HALO_NOTE_GUARD)
+    _guards(_halo_mode == "on", on_progress)
+    _halo_on = _halo_mode == "on"
+    if _halo_on:
+        _emit(on_progress, BACK_HALO_NOTE_ON)
 
     # Mirror-pad image
     img_padded = np.pad(img_lin, ((pad, pad), (pad, pad), (0, 0)), mode="reflect")
@@ -3449,9 +3658,11 @@ def render(
             emit_log=True, bright_stamp_gain=bright_stamp_gain,
             active_slab_cap=active_slab_cap,
             **({"box_parity": box_parity} if box_parity != "legacy" else {}),
+            **({"src_mask": object_distances_m} if _halo_on else {}),
         )
         if stats is not None:
             stats["acc_alpha"] = acc_alpha
+    _rss_mark("back_done")
 
     # P1.11 R1 (I7): bright-pass logging before α-blend.
     _bpp = 100.0 * float((img_bright_padded > 0.0).any(axis=-1).mean())
@@ -3731,7 +3942,9 @@ def render(
                 hoisted_spectra=_v2b_hoist,
                 **({"box_parity": box_parity}
                    if box_parity != "legacy" else {}),
+                **({"src_mask": object_distances_m} if _halo_on else {}),
             )
+            _rss_mark("v2b_done")
         # E7 hygiene: the back pass's padded planes and FFT spectra are dead
         # by here (the bright-percent stat and the V2b gathers were their last
         # uses), so the true peak is not back planes + front planes. The
@@ -3845,6 +4058,18 @@ def render(
         # consumed by the gates/stats/lines above; free them and the dead
         # front-phase locals before output_linear is copied.
         del fr, A_F, den, B_m, w_f, alpha_f, S, S_b, _fb_kernels
+
+    if _halo_on:
+        # s40 H-c: the depth-scaled spill taper on the final linear output
+        # (after the front composite and the bright add, before tonemap).
+        from summicron.render import _halo
+
+        output = _halo.spill_taper(
+            output, depth_m, front_mask if front_any else None,
+            float(object_distances_m[0]),
+            _halo.lsf_slope(tensor) * max(H, W) / 2048.0,
+        )
+        _rss_mark("taper_done")
 
     output_linear = output.copy()
 
@@ -4481,6 +4706,9 @@ def _run_render_pipeline(
            if getattr(opts, "back_blend", "legacy") != "legacy" else {}),
         **({"box_parity": getattr(opts, "box_parity", "legacy")}
            if getattr(opts, "box_parity", "legacy") != "legacy" else {}),
+        # s40: the back-halo switch (API only); passed ONLY when not "off".
+        **({"back_halo": getattr(opts, "back_halo", "off")}
+           if getattr(opts, "back_halo", "off") != "off" else {}),
     )
 
     # Q-a: focus-fidelity metrics on the pre-shadow-match linear output.

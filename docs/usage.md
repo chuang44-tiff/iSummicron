@@ -16,7 +16,7 @@ With conda:
 
 ```bash
 git clone https://github.com/chuang44-tiff/iSummicron.git && cd iSummicron
-git checkout v0.5.4.1
+git checkout v0.5.5
 conda env create -f environment.yml && conda activate isummicron
 pip install -e '.[heic,depth,hdr-macos,eval-quality,dev]'
 ```
@@ -155,7 +155,9 @@ Since 0.5.3 the default render also blurs content in front of the focus point wi
 
 The fast engines run the same front pass. At native size with `--focus-xy 0.90 0.60`, both lenses, `--engine tiled` took 89–107 seconds and `--engine gpu` 95–115 seconds. At that setting, with the 50 mm lens, the reference engine peaked at 10.5 GiB; every engine stays under the unchanged 12 GiB budget. The reference engine comes closest to the budget on the heaviest test photos but stays under it. The fast engines were not timed at 2048 with the front pass.
 
-Times are the whole render (after start-up) and rough: the 2048 rows are medians of 3 runs, the native `0.40 0.39` row and the native `0.90 0.60` front-off time (about 97 seconds) are single runs, and the native `0.90 0.60` front-on, tiled and gpu ranges cover two runs per lens. Use `--downres 2048` while iterating on the focus point and flags. A built-in guard estimates peak memory before rendering and stops with an error that names a `--downres` that fits. The budget is 12 GiB; change it with `ISUMMICRON_MAX_BYTES=<bytes>`.
+Since 0.5.5 the default render also reduces the halo beside the subject, which adds time to the numbers above. On the sample photo at `--focus-xy 0.40 0.39` with the 35 mm lens: `reference` at `--downres 2048` goes from about 40 to about 77 seconds, and at native size `tiled` goes from about 43 to 47 seconds and `gpu` from about 38 to 44 seconds. The `reference` engine skips the fix when it does not fit the memory budget. That is the case for a native 24-megapixel render with the default 12 GiB (about 15.3 GiB estimated); it then prints a `note: back_halo auto -> off` line. Use `--engine tiled` for native renders with the fix.
+
+Times in the table are the whole render (after start-up) and rough: the 2048 rows are medians of 3 runs, the native `0.40 0.39` row and the native `0.90 0.60` front-off time (about 97 seconds) are single runs, and the native `0.90 0.60` front-on, tiled and gpu ranges cover two runs per lens. Use `--downres 2048` while iterating on the focus point and flags. A built-in guard estimates peak memory before rendering and stops with an error that names a `--downres` that fits. The budget is 12 GiB; change it with `ISUMMICRON_MAX_BYTES=<bytes>`.
 
 ```bash
 export ISUMMICRON_MAX_BYTES=17179869184

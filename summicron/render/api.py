@@ -110,6 +110,17 @@ class RenderOptions:
     # is_delta is true only for the focus delta node; "legacy" = the 0.5.3 box.
     # Default "odd" after the s37 REPIN flip (R15.1); ``render()`` keeps "legacy".
     box_parity: Literal["legacy", "odd"] = "odd"
+    # s40 (0.5.5, locked-spec-r9.md): API-only (no CLI flag).
+    # H-a per-slab source mask + H-c depth-scaled spill taper. Default "auto"
+    # after the s40 REPIN flip (user ruling 2026-12-21); "off" = the 0.5.4
+    # render byte-for-byte; "on" is strict (refused
+    # with occlusion compositing on or back_blend="legacy"); "auto" is off,
+    # silently, under those two, and otherwise on only when the memory guard
+    # of the effective engine (reference, tiled or gpu) admits. Fold mode (A2.2): when the signed front
+    # mapping is not the one that runs (front_focus False, a schema-1.0 tensor,
+    # or no front mask), "auto" is off and an explicit "on" raises ValueError.
+    # ``render()`` keeps it off.
+    back_halo: Literal["off", "on", "auto"] = "auto"
 
     def __post_init__(self) -> None:
         """CLI-1b C4: invariants formerly enforced only by ``_validate_args``.
@@ -133,6 +144,21 @@ class RenderOptions:
             "legacy", "odd",
         ):
             raise ValueError("box_parity must be 'legacy' or 'odd'")
+        # s40: the back-halo switch; an explicit "on" is strict.
+        if not isinstance(self.back_halo, str) or self.back_halo not in (
+            "off", "on", "auto",
+        ):
+            raise ValueError("back_halo must be 'off', 'on' or 'auto'")
+        if self.back_halo == "on":
+            if self.occlusion_compositing == "on":
+                raise ValueError(
+                    "back_halo='on' cannot be combined with "
+                    "--occlusion-compositing on"
+                )
+            if self.back_blend == "legacy":
+                raise ValueError("back_halo='on' requires back_blend='tent'")
+            if not self.front_focus:
+                raise ValueError("back_halo='on' requires front_focus=True")
         if self.focus_xy is not None:
             x, y = self.focus_xy
             if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):

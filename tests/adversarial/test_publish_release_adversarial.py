@@ -552,6 +552,58 @@ def test_t14d_static_scan_of_publisher():
 
 
 # ---------------------------------------------------------------- T15
+def _stale_ref_world(w):
+    """refs/publish/public-main is stale (at the old base); public main moved on by a non-noreply commit
+    that the release commit sits on top of. Only the stale-ref range scan would refuse this."""
+    _git("update-ref", "refs/publish/public-main", w.base, cwd=w.clone)
+    _git("checkout", "-q", "-b", "tmp", w.base, cwd=w.clone)
+    (w.clone / "x.txt").write_text("x\n")
+    _git("add", "-A", cwd=w.clone)
+    _git("commit", "-q", "-m", "already public", cwd=w.clone, env=_ident(PERSONAL))
+    c = w.rev("tmp")
+    _git("push", "-q", "--no-verify", "--force", str(w.fake), f"{c}:refs/heads/main", cwd=w.clone)
+    _git("cherry-pick", w.tip, cwd=w.clone, env={"GIT_COMMITTER_NAME": "x", "GIT_COMMITTER_EMAIL": NOREPLY})
+    _git("branch", "-f", f"release/{V}", "HEAD", cwd=w.clone)
+    _git("checkout", "-q", f"release/{V}", cwd=w.clone)
+    tip = w.rev(f"release/{V}")
+    tree = _git("rev-parse", f"{tip}^{{tree}}", cwd=w.clone).stdout.strip()
+    (w.ws / "gates-passed").write_text(tree + "\n")
+    (w.ws / "tree.sha").write_text(tree + "\n")
+    _git("push", "-q", "--no-verify", "--force", str(w.fake), f"{tip}:refs/heads/release/{V}", cwd=w.clone)
+    return tip
+
+
+@pytest.mark.parametrize("mode", ["--open-pr", "--finish"])
+def test_stale_public_main_ref_does_not_refuse_on_identity(w, mode):
+    tip = _stale_ref_world(w)
+    before = w.refs()
+    r = w.run(mode, "--dry-run", inp=None, env_drop=("RELEASE_AUTHOR",))
+    assert "is not a noreply address" not in r.stderr, r.stderr
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert w.log() == [] and w.refs() == before
+    assert tip in r.stdout
+
+
+def test_stale_public_main_ref_finish_proceeds(w):
+    _stale_ref_world(w)
+    r = w.run("--finish", inp=f"{V}\n")
+    assert "is not a noreply address" not in r.stderr, r.stderr
+    assert r.returncode == 0, r.stderr + r.stdout
+
+
+def test_non_noreply_release_commit_refused_offline(w):
+    # the release commit itself carries a personal identity: refused in PS1, before any remote contact
+    _git("checkout", "-q", f"release/{V}", cwd=w.clone)
+    _git("commit", "-q", "--amend", "--no-edit", "--reset-author", cwd=w.clone, env=_ident(PERSONAL))
+    tip = w.rev(f"release/{V}")
+    tree = _git("rev-parse", f"{tip}^{{tree}}", cwd=w.clone).stdout.strip()
+    (w.ws / "gates-passed").write_text(tree + "\n")
+    (w.ws / "tree.sha").write_text(tree + "\n")
+    r = w.run("--finish", "--dry-run", inp=None, env_drop=("RELEASE_AUTHOR",))
+    assert r.returncode == 4 and "is not a noreply address" in r.stderr, r.stderr + r.stdout
+    assert w.log() == []
+
+
 def _pushed_refs(w):
     return set(ln.split()[-1] for ln in w.refs().splitlines())
 

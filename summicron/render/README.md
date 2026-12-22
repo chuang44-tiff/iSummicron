@@ -109,7 +109,17 @@ on output) and uses `scipy.signal.fftconvolve` per depth slab.
 
 ## Tensor evolution
 
-**Current (0.5.4):** ray-traced (optiland) PSF tensors, schema 2.0. The back
+**0.5.5 (not yet released):** `RenderOptions.back_halo` (`"off"`, `"on"`,
+`"auto"`; default `"auto"`; API only, no CLI flag) reduces the halo just behind
+the subject. `_halo.py` holds its two parts: a per-slab source mask in the back
+gather and a depth-scaled spill taper on the final linear output. `auto` is on
+in the tiled and gpu engines, and in the reference engine only when the memory
+guard admits the render (otherwise off, with a `note:`). It is silently off with
+occlusion compositing on, `back_blend="legacy"`, or a folded front mapping
+(`front_focus=False` or a schema 1.0 tensor). `"off"` reproduces 0.5.4 byte for
+byte, and `render()` keeps `"off"`. The tensors are unchanged.
+
+**Current tensors (0.5.4):** ray-traced (optiland) PSF tensors, schema 2.0. The back
 block is `kernels(R, D, H, W)` = `(12, 11, 183, 183)` float32 at iPhone pixel
 pitch (`corpus_ref_long_edge=5712`). RAW (not OTF-normalized); center
 `(r=0, d=0)` is an exact single-pixel delta, shared as the focus node. The 10

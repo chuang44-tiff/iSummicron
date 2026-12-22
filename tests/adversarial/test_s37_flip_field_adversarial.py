@@ -52,6 +52,7 @@ from scipy import ndimage
 from summicron.psf_model import ray_kernel as rk
 from summicron.render import convolve
 from tests.fixtures import front_expect as fx
+from tests.fixtures.synthetic_tensor_v2 import fixture_pitch_um, fixture_scale_keys
 
 FOCUS = 0.7
 R, D = 12, 11
@@ -167,10 +168,11 @@ def _tensor_dict(corpus_ref, crop=False):
         base, _front_kernels(crop=crop), FRONT_DD.copy(),
         front_transmission=np.full((R, F), 0.98),
         front_transmission_nominal_disc=np.full((R, F), 1.0),
-        front_pixel_pitch_um=np.full((R, F), 0.8),
+        front_pixel_pitch_um=np.full((R, F), fixture_pitch_um(corpus_ref)),
         front_build=np.array("optiland 0.6.3 seed=24 rays_grid=1600 git=s37-flip-field"))
     d["back_diopters"] = BACK_DD.copy()
     d["corpus_ref_long_edge"] = np.int64(corpus_ref)
+    d.update(fixture_scale_keys(R, D, corpus_ref))
     return d
 
 
