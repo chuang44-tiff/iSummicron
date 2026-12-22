@@ -1,5 +1,7 @@
 # iSummicron
 
+[![CI](https://github.com/chuang44-tiff/iSummicron/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuang44-tiff/iSummicron/actions/workflows/ci.yml)
+
 **Real-lens bokeh for iPhone Portrait photos: blur shapes ray-traced from public lens designs, changing with position in the frame and with depth.**
 
 A phone's portrait mode computes its blur. A real lens doesn't: its blur spots have bright rims, and toward the frame edge they turn into eggs and cat's eyes that circle the center. iSummicron ray-traces three lens designs to get those shapes (their point spread functions, or PSFs), then paints them into your photo using its depth map.

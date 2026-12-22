@@ -22,7 +22,7 @@ A smaller halo beside your subject. Where part of the subject sits just behind t
 - Where the depth changes gradually instead of in a step, the fix does not help, and up to 1.6% of the pixels in the test scenes come out slightly worse than before. At hard edges it is up to 0.41%.
 - Lights on the subject's side of such a gradual edge keep their total light less exactly than before: the error grows by 1.7% (35 mm), 2.9% (Petzval) and 6.7% (50 mm).
 - Fine hair can look a little heavier: in the hair test, thin strands widen from 2 to 5 px. Edges at a large depth step are about 1.5 times crisper than before.
-- With the 50 mm lens a faint step can remain where the transition ends. It shows only at about 400 to 500% zoom.
+- A faint step can remain about 4 pixels outside the subject's edge at 2048 px (about 12 at full size), where the transition ends. All three lenses can show it, the 50 mm most. On the sample photo with the 50 mm it shows only at about 400 to 500% zoom.
 - All the 0.5.4 and 0.5.4.1 known limits stand.
 
 ### Migrating to 0.5.5

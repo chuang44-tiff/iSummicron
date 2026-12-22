@@ -109,7 +109,7 @@ on output) and uses `scipy.signal.fftconvolve` per depth slab.
 
 ## Tensor evolution
 
-**0.5.5 (not yet released):** `RenderOptions.back_halo` (`"off"`, `"on"`,
+**Halo fix (0.5.5):** `RenderOptions.back_halo` (`"off"`, `"on"`,
 `"auto"`; default `"auto"`; API only, no CLI flag) reduces the halo just behind
 the subject. `_halo.py` holds its two parts: a per-slab source mask in the back
 gather and a depth-scaled spill taper on the final linear output. `auto` is on
