@@ -314,6 +314,10 @@ def _capture(monkeypatch, tmp_path, img, depth, npz, sw, *, plant=None, **kw):
     monkeypatch.setattr(
         est, "extract_lidar_depth",
         lambda p, target_hw=None, **k: depth.copy())
+    # s42: the spies below see the path without edge layers (the default's path
+    # when no depth step is found); the layers build their kernels elsewhere.
+    from summicron.render import _layers
+    monkeypatch.setattr(_layers, "find_cuts", lambda D, *a, **k: [])
     kernels = {}
     rots = set()
     cur = {}

@@ -126,8 +126,9 @@ def test_bridge_list_lenses_six_lenses_has_no_note(tmp_path):
         rows = b.listLenses()
         assert len(rows) == len(_core.lens_ids()) + 4  # the registry plus the stub's four synthetic lenses (s39b TL10)
         for r in rows:
-            keys = set(r) if r["id"] in ("35", "50") else set(r) - {"tag", "shownAs", "design"}
+            keys = set(r) if r["id"] in ("35", "50") else set(r) - {"tag", "shownAs", "design", "maxLongEdge"}
             assert keys == {"id", "name", "focalMm", "fNumber", "citation", "line1", "line2", "apertureAssumed", "stripUrl"}
+            assert ("maxLongEdge" in r) == (_core.lens_cap_px(r["id"]) is not None)  # s41: the key is there iff the lens has a cap
             assert "\n" not in r["citation"]
     finally:
         b._close()

@@ -22,11 +22,11 @@ G1_IMAGE = "iphoneImage/IMG_6915.HEIC"
 G1_FOCUS_XY = (0.40, 0.45)
 
 # OFF (default) canonical render md5 — G1 SHOWSTOPPER pin (35 mm f/2 default).
-G1_MD5 = "4080d854669f2d0108065b58af3f9794"
+G1_MD5 = "5400b79988a88d7080fb16975270d550"
 # Same argv + ``--occlusion-compositing on``.
-ON_MD5 = "998396b41401d3330780831e7a78cfe9"
+ON_MD5 = "538daea2de23976fb5fb7b7356863788"
 # Same argv + ``--lens 50`` (OFF).
-LENS50_MD5 = "c174103b408a1c9a3c01d843b3478d41"
+LENS50_MD5 = "7844462e360f56a323a45583b2a721e8"
 # md5 of the shipped tensor files (default_tensor_path("35") / ("50")).
 TENSOR_MD5 = "331947ba3f65b4b0d10c74bfd2fca53b"
 TENSOR_MD5_50 = "a05163557c4b51a1253b0b0b714e66f0"
@@ -34,6 +34,7 @@ TENSOR_MD5_50 = "a05163557c4b51a1253b0b0b714e66f0"
 EXTRA_ARTIFACT_MD5 = {
     "psf_lens50_doublegauss_fu0.4.npz": "a05163557c4b51a1253b0b0b714e66f0",
     "psf_lenspetzval35_us2500046_fu0.4.npz": "3027acbf32d91bd12606b6d2674f970e",
+    "psf_lenspetzval85_us2500046_fu0.4.npz": "4e89085a378f44cffc2ce6c114294d08",
 }
 
 # s35 (0.5.3) front-content pin (Q14): the public kitchen image tapped at
@@ -41,4 +42,4 @@ EXTRA_ARTIFACT_MD5 = {
 # default 35 mm f/2 tensor (OFF), front_focus default True.
 KITCHEN_FRONT_IMAGE = "iphoneImage/Demo_input.HEIC"
 KITCHEN_FRONT_XY = (0.90, 0.60)
-KITCHEN_FRONT_MD5 = "e222e3cfeabb9787ae31b076ce6afd7c"
+KITCHEN_FRONT_MD5 = "21782c0097a20d0d681091b8d56a6d9a"

@@ -1,10 +1,11 @@
 """Wheel-shipped tensor artifact resolver, and the checklist for adding a shipped lens.
 
 Ray-traced PSF tensors are bundled inside the wheel at ``summicron/_artifacts/``.
-Today three lenses ship: ``"35"`` (35 mm f/2, from the expired US patent 3,006,249,
+Today four lenses ship: ``"35"`` (35 mm f/2, from the expired US patent 3,006,249,
 Example II; the default), ``"50"`` (50 mm f/2 double-Gauss, optiland sample
 objective) and ``"petzval35"`` (35 mm f/2 Petzval, ray-traced from the expired US
-patent 2,500,046), all built by ``scripts/build_psf``. `default_tensor_path()` resolves a lens key to
+patent 2,500,046) and ``"petzval85"`` (85 mm f/2 Petzval from the same patent, a
+coarse-pitch build, refused above 2713 px long edge), all built by ``scripts/build_psf``. `default_tensor_path()` resolves a lens key to
 the bundled file via ``importlib.resources``; a missing artifact (mis-built
 wheel) raises a typed :class:`FileNotFoundError` with an actionable reinstall
 message.
@@ -63,6 +64,7 @@ LENS_ARTIFACTS: dict[str, str] = {
     "35": "psf_lens35_us3006249_fu0.4.npz",
     "50": "psf_lens50_doublegauss_fu0.4.npz",
     "petzval35": "psf_lenspetzval35_us2500046_fu0.4.npz",
+    "petzval85": "psf_lenspetzval85_us2500046_fu0.4.npz",
 }
 DEFAULT_LENS = "35"
 
@@ -75,6 +77,7 @@ KERNELS_SHA256: dict[str, str] = {
     "35": "845f39137280fab1a4f3bdf50cb4033d84c3ecdbb965540e27f752ab5ba4bd84",
     "50": "3de1385cb1e6f02efb800082994b8afc93f7e573c8ee984a8e0401e502909046",
     "petzval35": "829d60e8d441e46d3515a3516653293f68f471144b458abb3134dff8e3bc21e8",
+    "petzval85": "fae5dfa1ca7469476d8f43c0714f22b7242c29125cab5a1a3be5d9dae763f492",
 }
 
 # sha256 of the float32 ``kernels_front`` array of each shipped schema-2.0
@@ -83,6 +86,7 @@ KERNELS_FRONT_SHA256: dict[str, str] = {
     "35": "18ea0003b121f1a74c5ab7aa27978672ba6ebc0aa36809e4708603de79300636",
     "50": "69d557f0953cc130b6ac84c67aad2dee46c94889269db37c1f566dd6a6316c96",
     "petzval35": "ba1807f92735eaa34e572e5e60efacbb677fb3e648d2a9f14373fe4cfc403783",
+    "petzval85": "318e90e6c355abfd5fdbc32aad096b23ed61aab16ca7ab3977c0afbceb04d436",
 }
 
 

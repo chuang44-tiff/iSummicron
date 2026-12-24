@@ -259,6 +259,14 @@ BACK_HALO_NOTE_GUARD = (
     "note: back_halo auto -> off (the memory guard of the effective engine does "
     "not admit this render with the halo terms; use --downres N)"
 )
+BACK_HALO_NOTE_STRONG = (
+    "note: back_halo auto -> off (this lens blurs too strongly for the halo fix)"
+)
+
+# s42 (0.6.0) ``edge_layers``: depth-ordered edge layers, replacing the halo fix and the front pass.
+EDGE_LAYERS_VALUES = ("off", "on", "auto")
+EDGE_LAYERS_LINE_ON = "render: edge_layers on, depth layers cut at {cuts} D"
+EDGE_LAYERS_NOTE_SKIP = "note: edge_layers auto -> off (layers need {})"
 
 
 def resolve_back_halo(back_halo: str, occlusion_compositing: str,
@@ -273,6 +281,8 @@ def resolve_back_halo(back_halo: str, occlusion_compositing: str,
     r9-A1.3). An
     explicit ``"on"`` raises ``ValueError`` with occlusion compositing on or
     ``back_blend="legacy"``.
+    The blur-strength rule (``_halo.AUTO_MAX_SLOPE``) needs the tensor, so ``render``
+    applies it to an ``"auto"`` result; it never changes an explicit ``"on"``.
     Fold mode (A2.2): ``front_focus`` here is the mapping that actually runs
     (signed), not the user's flag; when it is False (folded mapping: flag off,
     a schema-1.0 tensor, or no front mask) ``auto`` is off and ``"on"`` raises
@@ -297,3 +307,50 @@ def resolve_back_halo(back_halo: str, occlusion_compositing: str,
             or not front_focus):
         return "off"
     return "auto"
+
+
+def edge_layers_auto_acts(back_halo_mode: str) -> bool:
+    """Pure. Whether ``edge_layers="auto"`` acts for this render (before the options of
+    :func:`edge_layers_auto_skip`): every lens, when ``back_halo`` resolves to "auto".
+    It does not for an explicit ``back_halo`` value (the 0.5.5 path stays reachable),
+    occlusion compositing, a legacy blend or fold mode. The renderer and the GUI memory
+    estimate both ask here.
+    """
+    return back_halo_mode == "auto"
+
+
+def edge_layers_auto_skip(*, linear_depth: bool, box_parity: str,
+                          peak_stamp: bool) -> str | None:
+    """Pure. The ``note:`` line when ``"auto"`` acts for this render but layers cannot
+    apply, or None. A legacy blend, occlusion and fold mode are silent: ``back_halo``
+    "auto" is silent there too.
+    """
+    if linear_depth:
+        return EDGE_LAYERS_NOTE_SKIP.format("the diopter depth mapping")
+    if box_parity == "legacy":
+        return EDGE_LAYERS_NOTE_SKIP.format("box_parity='odd'")
+    if peak_stamp:
+        return EDGE_LAYERS_NOTE_SKIP.format("the l1 bright stamp, not peak")
+    return None
+
+
+def edge_layers_refusal(*, occlusion_compositing: str, back_blend: str, box_parity: str,
+                        back_halo: str, front_focus: bool, peak_stamp: bool) -> str | None:
+    """Pure. Why ``edge_layers="on"`` cannot be honoured, or None.
+
+    ``front_focus`` is the mapping that actually runs (signed), not the flag:
+    False covers fold mode, a schema 1.0 tensor and a missing front mask.
+    """
+    if occlusion_compositing == "on":
+        return "edge_layers='on' cannot be combined with --occlusion-compositing on"
+    if back_blend == "legacy":
+        return "edge_layers='on' requires back_blend='tent'"
+    if box_parity == "legacy":
+        return "edge_layers='on' requires box_parity='odd'"
+    if back_halo == "on":
+        return "edge_layers='on' cannot be combined with back_halo='on'"
+    if not front_focus:
+        return "edge_layers='on' requires front_focus=True and a schema 2.0 tensor"
+    if peak_stamp:
+        return "edge_layers='on' requires the l1 bright stamp, not peak"
+    return None

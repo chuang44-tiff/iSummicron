@@ -334,6 +334,10 @@ def test_auto_memory_guard_branch(monkeypatch):
     """R-MEM: with the budget between the off and on estimates, "auto" is byte-equal to "off" and
     prints BACK_HALO_NOTE_GUARD exactly once; with room it is byte-equal to "on"."""
     from summicron.render._resolve import BACK_HALO_NOTE_GUARD
+    from summicron.render import _halo as halo_rule
+    # s41 R-HO: the tiny tensor (128 px reference) is far above the blur-strength limit; lift it so
+    # "auto" reaches the memory guard, which is what this test is about.
+    monkeypatch.setattr(halo_rule, "AUTO_MAX_SLOPE", float("inf"))
     T = s37.tiny_v3_tensor()
     calls = []
     og = cv._memory_guard

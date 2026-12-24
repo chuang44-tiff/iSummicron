@@ -23,6 +23,7 @@ if not (REL / "render_notes.py").is_file() or not OVERLAY.is_dir():
     pytest.skip("scripts/release or the overlay is not present (public tree)", allow_module_level=True)
 sys.path.insert(0, str(REL))
 sys.path.insert(0, str(ROOT / "tests" / "unit"))
+import demo_photo as dp  # noqa: E402
 import privacy_gate as pg  # noqa: E402
 import render_notes as rn  # noqa: E402
 import test_public_docs as tpd  # noqa: E402
@@ -158,7 +159,10 @@ def test_md5_in_notes_fails_the_gate(tmp_path):
 
 
 def test_wrong_version_url_in_notes_refused():
-    src = (NOTES / f"{CUR}.md").read_text().replace("v{{VERSION}}/Demo_input.HEIC", "v0.2.9/Demo_input.HEIC", 1)
+    name = dp.demo(CUR).input
+    src = (NOTES / f"{CUR}.md").read_text()
+    assert f"v{{{{VERSION}}}}/{name}" in src
+    src = src.replace(f"v{{{{VERSION}}}}/{name}", f"v0.2.9/{name}", 1)
     with pytest.raises(ValueError):
         _render(src)
 
@@ -202,10 +206,11 @@ def _gallery(tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
 def _assets(tmp_path: Path, listed: bool) -> Path:
     a = tmp_path / "assets"
     a.mkdir()
-    heic = a / "Demo_input.HEIC"
+    name = dp.demo(CUR).input
+    heic = a / name
     heic.write_bytes(b"not really a heic, unstripped stand-in")
     digest = hashlib.md5(heic.read_bytes()).hexdigest() if listed else "0" * 32
-    (a / "MANIFEST.txt").write_text(f"Demo_input.HEIC {digest}\npost-checks (i)-(v): all passed\n")
+    (a / "MANIFEST.txt").write_text(f"{name} {digest}\npost-checks (i)-(v): all passed\n")
     return a
 
 

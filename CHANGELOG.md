@@ -2,6 +2,65 @@
 
 All notable changes to **iSummicron** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.6.0] — 2026-12-23
+
+Cleaner subject edges with every lens, and an experimental 85 mm Petzval. The photo is now cut into layers by depth, each layer is blurred on its own, and the layers are stacked with the nearest on top. This replaces the halo fix of 0.5.5. It is on by default, so most renders change at the subject's edge. The blur shapes also turn smoothly around the frame instead of in 8 steps, which changes every render a little. The tables of the 35 mm, the 50 mm and the 35 mm Petzval are unchanged.
+
+### Added
+
+- **Depth layers, `RenderOptions.edge_layers`.** Values are `"auto"` (the default), `"on"` and `"off"`. It is Python only, with no command-line flag.
+  - The photo is split where the depth jumps clearly: up to three times, plus up to two more for things in front of the focus. If the photo's own color shows that the subject ends a little outside the depth edge, the edge moves there, by at most 10 px at 2048 px. The hole behind a near layer is filled with the color of the nearest visible background. A small bright spot in dark surroundings is treated as a light: it is kept whole, and it is never used to fill in the hidden background. The color and the opacity of each layer are blurred with the same traced lens shapes, unmodified, and the layers are stacked.
+  - The depth map decides where the layers are. Color corrects the outline, and brightness is used only to recognize small lights. The phone's cut-out of the person is not used.
+  - `"off"` gives the 0.5.5 edges; add `wedge_blend="legacy"` for the full 0.5.5 render. `"on"` is strict: it raises `ValueError` together with settings that rule layers out. The low-level `render()` function keeps `"off"` as its own default.
+- **`--lens petzval85`, an experimental 85 mm f/2 Petzval.** Ray-traced from the expired US patent 2,500,046, using optiland (the Fig. 2 example, scaled to 85 mm). It gives by far the largest blur of the four lenses, with discs that stay close to round across the frame. The field stays inside the patent's; the patent gives no aperture stop position, so the stop position is an assumption. The table is stored at half the pixel resolution (6.1 MB), so the lens renders up to 2713 px on the long edge from the command line and Python, and up to 2048 px in Bokeh Lab. A larger render stops with one `render:` line and exit 2; add `--downres 2048`.
+- **Tables stored at half resolution.** A `--tensor` file may carry `pitch_mult`; a value of 2 marks such a table, and the renderer refuses sizes it is not correct for.
+
+### Changed
+
+- **One edge method everywhere.** All four lenses and all three engines use depth layers, at every size they can render. The renderer does not go back to the old method to save memory: a render that does not fit the budget stops and names a smaller `--downres`. With the 35 mm, 50 mm and 35 mm Petzval lenses, the default memory budget, now 12.5 GiB (it was 12), allows a full 24-megapixel photo on every engine. `reference` is much slower at that size and is meant for smaller ones.
+- **Blur shapes turn in 64 blended directions, `RenderOptions.wedge_blend`.** Before, the frame was cut into 8 slices of 45°, and every pixel in a slice got the same turn. The jump from one slice to the next could leave faint straight lines out from the image center: horizontal, vertical and diagonal. Now there are 64 directions, 5.6° apart, and each pixel blends the results of the two nearest. This is on by default (`"linear"`) for all lenses and engines, and it costs render time. `"legacy"` gives the 8 steps back. Python only, with no command-line flag; the low-level `render()` function keeps `"legacy"` as its own default.
+- **What still renders its edges the way 0.5.5 did.** A photo with no clear depth step, a photo with estimated depth, `--depth-mapping linear`, `--occlusion-compositing on`, `--bright-stamp peak`, `front_focus=False`, a table without front-of-focus shapes, the legacy `back_blend` and `box_parity` values, and any explicit `back_halo="on"` or `"off"`.
+- **Things in front of the focus** are handled by the same layers. The separate front pass from 0.5.3 remains for photos without a clear depth step.
+- **Render times** change with the number of layers and with the 64 blur directions. `reference` got slower. The two fast engines got faster on the sample photo (35 mm lens, Apple M4 Max, one run each; 0.5.5 first, then 0.6.0): `gpu` 10.9 s and 6.0 s at 2048 px, 55.4 s and 22.9 s at full size; `tiled` 10.7 s and 7.5 s at 2048 px, 57.1 s and 34.9 s at full size. `reference` takes 99 s at 2048 px on the kitchen photo.
+- **Bokeh Lab** uses the layers too. It labels the 85 mm as experimental, estimates its memory correctly, and its progress bar no longer starts again for each layer.
+- **New sample photo.** `Demo_tree_input.HEIC` and `Demo_tree_portraitmode.HEIC` replace the kitchen photo in the release and the docs. The interactive page still shows the kitchen photo.
+
+### Speed
+
+- **`--engine gpu` does the layer work on the Apple GPU.** The search for the background pixels that fill the hidden area, the smoothing filters and the layer weights now run there, not only the lens blur.
+
+### Corrections
+
+- **The `gpu` engine on extreme lights.** Since 0.5.2 the docs said that the p99.9 error of `--engine gpu` on extreme inputs is at most 7 times the reference engine's own float32 error. In our tests with the 50 mm lens and lights 16 to 100 times white it reaches about 8 times, in 0.5.5 too. The errors themselves are tiny (p99.9 about 4e-6 to 9e-6) and not visible in a picture.
+
+### Known limits
+
+- Loose hair that the depth map misses is blurred away with the background, and very thin straps can break up into pieces.
+- A cut can run through a near object instead of around it, so its two parts are blurred as separate layers.
+- The background behind the subject is guessed. If a strip of the subject was left outside the edge, the guess can copy its color, and the halo gets stronger.
+- Lights right beside a near object lose energy, so they come out too dim. Where the cut misses the outline by a few pixels, a light can also stay behind as a tiny sharp dot; at full size the sample photo shows some at the sign, the fingers and the hair.
+- Moving the edge needs clear contrast. An edge only about 3 px off is moved in some places and not in others, and one that lies outside the subject is never corrected.
+- Sometimes no clear depth step is found, even where there is one. The edges are then rendered as in 0.5.5, halo fix included.
+- On a synthetic test edge, an artificial hard depth step 3 px inside the subject comes out worse than in 0.5.5: a mean error of 11.3 against 8.9 brightness levels (35 mm) and 16.3 against 9.9 (50 mm). At 1 and 2 px they are slightly worse, too. On phone-like depth maps the layers did better, or the same where no step was found.
+- The 85 mm is experimental, and its stop position is an assumption. The 0.5.5 halo fix is off for this lens, so a photo without a clear depth step can show a halo with it.
+- The 0.5.4 and 0.5.4.1 known limits that are not about the subject's edge stand.
+
+### Credits
+
+Layered blur is earlier work by others. Blurring layers separately and compositing them goes back to Scofield (1992), using the matte algebra of Porter and Duff (1984). The full list is under "Subject edges and occlusion" in `docs/how-it-works.md`.
+
+### Migrating to 0.6.0
+
+| If you used | Now |
+|---|---|
+| The defaults | Subject edges look different, and the blur shapes turn smoothly around the frame. No flag to set. |
+| Python, and you need the 0.5.5 output | `RenderOptions(edge_layers="off", wedge_blend="legacy")`. |
+| `RenderOptions(back_halo="off")` | Still gives the 0.5.4.1 edges; an explicit `back_halo` value turns the layers off. Add `wedge_blend="legacy"` for the full 0.5.4.1 render. |
+| `RenderOptions(back_halo="on")` | Still gives the 0.5.5 fix. Remove it to get the layers. |
+| `render()` called directly | Nothing changes; its own defaults are `edge_layers="off"` and `wedge_blend="legacy"`. |
+| `--lens petzval85` | New and experimental. Add `--downres 2048`. |
+| Links to `Demo_input.HEIC` of the latest release | The sample is now `Demo_tree_input.HEIC`, focus `0.41 0.46`. |
+
 ## [0.5.5] — 2026-12-22
 
 A smaller halo beside your subject. Where part of the subject sits just behind the focus point (an arm a little behind the face, for example) and the background is much farther away, the background's blur picked up the subject's edge and left a halo beside it. 0.5.5 reduces that halo. It is on by default. The three lenses and their tables are unchanged from 0.5.4.1.
@@ -317,6 +376,7 @@ JPG output is bit-exact at md5 level across 0.1.0 ↔ 0.2.0 on the canonical ben
 - Bring-your-own-tensor format documented in README.
 - Memory guard rejects pathological renders with actionable `--downres N` suggestion.
 
+[0.6.0]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.5...v0.6.0
 [0.5.5]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.4.1...v0.5.5
 [0.5.4.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.4...v0.5.4.1
 [0.5.4]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.3.1...v0.5.4

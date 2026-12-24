@@ -45,10 +45,10 @@ _SPEC_BATCH = 16                # kernels per batched forward FFT
 
 def _tile_spec(img, tile, K, N):
     """rfft2 of the tile's input window (copied to the origin of a zero
-    N x N buffer), per channel: (3, N, N // 2 + 1) complex64."""
+    N x N buffer), per channel: (C, N, N // 2 + 1) complex64."""
     py0, py1, px0, px1 = ts.input_window(tile, K)
     src = img[py0:py1, px0:px1]
-    buf = np.zeros((3, N, N), dtype=np.float32)
+    buf = np.zeros((img.shape[-1], N, N), dtype=np.float32)
     buf[:, : src.shape[0], : src.shape[1]] = np.moveaxis(src, -1, 0)
     return sp_fft.rfft2(buf, workers=1)
 
@@ -299,6 +299,7 @@ def _tile_job(ctx, ti):
     wsum = np.zeros((th, tw), dtype=np.float32)
     dwsum = np.zeros((th, tw), dtype=np.float32)
     active = []                      # (unit, w) of tile-active bank units
+    hats = {} if wt.dtype.kind == "f" else None     # s44: one hat per wedge
     for u in ctx.units:
         if u.a is None:
             if not st.bpos[ti, u.ri]:
@@ -309,7 +310,7 @@ def _tile_job(ctx, ti):
         else:
             if not st.wpos[ti, u.ri, u.a]:
                 continue
-            w = ts.wedge_weight(basis[u.ri], wt, u.a)
+            w = ts.wedge_weight(basis[u.ri], wt, u.a, hats)
             wsum += w
         if u.bank and tile_has_sw:
             active.append((u, w))
@@ -327,8 +328,11 @@ def _tile_job(ctx, ti):
         if Mw is not None:
             _tile_job_halo(ctx, tile, sl, active, nd, has_b, wsum, sw_tile, Mw)
             return
-    out = np.zeros((3, th, tw), dtype=np.float32)
-    out_b = np.zeros((3, th, tw), dtype=np.float32) if has_b else None
+    C, Cb = ctx.output.shape[2], ctx.output_bright.shape[2]     # s42: any channel count
+    conv_d = _convolve_chunk if C == 3 else _convolve_chunk_n
+    conv_b = _convolve_chunk if Cb == 3 else _convolve_chunk_n
+    out = np.zeros((C, th, tw), dtype=np.float32)
+    out_b = np.zeros((Cb, th, tw), dtype=np.float32) if has_b else None
     S_d = _tile_spec(ctx.img_diffuse_padded, tile, K, N) if nd else None
     S_b = _tile_spec(ctx.img_bright_padded, tile, K, N) if (nd and has_b) else None
     S_f = (
@@ -342,7 +346,7 @@ def _tile_job(ctx, ti):
                 f"render cancelled inside slab {ctx.d} (tiled engine)"
             )
         chunk = active[i0:i0 + _CHUNK]
-        conv = _convolve_chunk(
+        conv = conv_d(
             [S_f if u.a is None else S_d for u, _ in chunk],
             [u.spec for u, _ in chunk], K, th, tw, N,
         )
@@ -356,7 +360,7 @@ def _tile_job(ctx, ti):
                     f"render cancelled inside slab {ctx.d} (tiled engine)"
                 )
             chunk = nd_chunks[i0:i0 + _CHUNK]
-            conv = _convolve_chunk(
+            conv = conv_b(
                 [S_b] * len(chunk), [u.spec_bright for u, _ in chunk],
                 K, th, tw, N,
             )
@@ -364,10 +368,9 @@ def _tile_job(ctx, ti):
                 out_b += w * conv[j]
 
     wsafe = np.maximum(wsum, 1e-8)
-    for c in range(3):
-        out[c] /= wsafe
-        if has_b:
-            out_b[c] /= wsafe
+    out /= wsafe
+    if has_b:
+        out_b /= wsafe
     alpha = sw_tile.astype(np.float32)
     mix = alpha[..., None]
     out_cl = np.moveaxis(out, 0, -1)
@@ -399,6 +402,7 @@ def tiled_layered_gather(
     box_parity="legacy",
     bank_node=None,
     src_mask=None,
+    exact_empty_skip=False,
 ):
     """Tiled overlap-save counterpart of ``convolve._layered_gather_diffuse``.
 
@@ -406,6 +410,11 @@ def tiled_layered_gather(
     accepted and ignored) and the same return
     ``(output, output_bright, weight_sum, delta_weight_sum, acc_alpha)``.
     ``threads`` and ``_tile_n`` are test-only.
+
+    s42: ``img_lin`` / the padded images may carry any number of channels
+    (the edge layers pass colour + opacity); the bright pair may have its own
+    count. ``src_mask`` needs exactly 3. ``exact_empty_skip`` skips a slab only
+    when its weights are all exactly zero (default: today's threshold).
 
     s40 H-a (``back_halo``, locked-spec-r9.md §1): ``src_mask`` is ``None``
     (today's code path, byte-identical) or the tensor's ``object_distances_m``
@@ -436,6 +445,9 @@ def tiled_layered_gather(
         )
     D_gate = slab_w.shape[0]
     nr = int(len(r_centers))
+    C, Cb = img_lin.shape[2], img_bright_padded.shape[2]
+    if src_mask is not None and (C != 3 or Cb != 3):
+        raise ValueError("src_mask needs 3-channel images")
 
     if slab_batch_size is None:
         batch_size = _cv._SLAB_BATCH_SIZE
@@ -479,7 +491,7 @@ def tiled_layered_gather(
         del dsrc
 
     output = np.zeros_like(img_lin)
-    output_bright = np.zeros_like(img_lin)
+    output_bright = np.zeros((H, W, Cb), dtype=img_lin.dtype)
     weight_sum = np.zeros((H, W), dtype=np.float32)
     delta_weight_sum = np.zeros((H, W), dtype=np.float32)
     acc_alpha = np.zeros((H, W), dtype=np.float32)
@@ -500,8 +512,8 @@ def tiled_layered_gather(
         argmax_d_full = np.argmax(slab_w, axis=0).astype(np.int32)
         HUGE = np.int32(D_gate * 10)
         best_dist = np.full((H, W), HUGE, dtype=np.int32)
-        best_d = np.zeros((H, W, 3), dtype=np.float32)
-        best_b = np.zeros((H, W, 3), dtype=np.float32)
+        best_d = np.zeros((H, W, C), dtype=np.float32)
+        best_b = np.zeros((H, W, Cb), dtype=np.float32)
 
     active_count = 0
     _warned_cap = False
@@ -535,7 +547,8 @@ def tiled_layered_gather(
             if on_progress is not None:
                 on_progress(f"  Slab {d + 1}/{D_gate}")
             sw_d = slab_w[d]
-            if float(sw_d.max()) < _cv._EMPTY_SKIP_THRESH:
+            if (not sw_d.any() if exact_empty_skip
+                    else float(sw_d.max()) < _cv._EMPTY_SKIP_THRESH):
                 continue
             active_count += 1
             if active_count > effective_cap and not _warned_cap:
@@ -565,6 +578,9 @@ def tiled_layered_gather(
                 gmax_ri=stats.gmax_ri, gmax_ria=stats.gmax_ria,
                 bank_flags=bank_flags,
                 **_bp_kw,
+                # s44: blended wedges mean many more kernels; rotate on the threads
+                **({"stamp": any_bright, "pool": ex}
+                   if wedge_idx.dtype.kind == "f" else {}),
             )
             bank = [u for u in units if u.bank]
             if bank:
@@ -591,8 +607,8 @@ def tiled_layered_gather(
                     u.kernel = u.kernel_bright = None
 
             if holes_predicted:
-                hole_d = np.zeros((H, W, 3), dtype=np.float32)
-                hole_b = np.zeros((H, W, 3), dtype=np.float32)
+                hole_d = np.zeros((H, W, C), dtype=np.float32)
+                hole_b = np.zeros((H, W, Cb), dtype=np.float32)
             ctx.d, ctx.sw_d, ctx.units = d, sw_d, units
             ctx.hole_d, ctx.hole_b = hole_d, hole_b
             job = partial(_tile_job, ctx)

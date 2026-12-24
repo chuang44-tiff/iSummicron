@@ -59,6 +59,7 @@ _TIMES: dict = {}           # INDICATIVE per-stage wall split of the last gather
 _PROFILE_SPLIT = False      # tests/probes only: evaluate contributions before the add
 
 _WS_BLOCK = 64              # tiles per block of the weight-sum graphs
+_STAT_BLOCK = 8             # tiles per block of the planning maxima
 
 # s40 H-a constants, imported from ``_halo`` (numpy / scipy only) so they cannot drift.
 from summicron.render._halo import COV_FLOOR as _HALO_FLOOR  # noqa: E402
@@ -145,14 +146,19 @@ def to_tiles(a, ny, nx, T):
         p.reshape(ny, T, nx, T, C).transpose(0, 2, 4, 1, 3).reshape(ny * nx, C, T, T))
 
 
-def from_tiles(t, ny, nx, T, H, W):
-    """(nt, [C,] T, T) -> (H, W[, C])."""
-    if t.ndim == 3:
-        return np.ascontiguousarray(
-            t.reshape(ny, nx, T, T).transpose(0, 2, 1, 3).reshape(ny * T, nx * T)[:H, :W])
-    C = t.shape[1]
-    return np.ascontiguousarray(
-        t.reshape(ny, nx, C, T, T).transpose(0, 3, 1, 4, 2).reshape(ny * T, nx * T, C)[:H, :W])
+def from_tiles(t, ny, nx, T, H, W, ex=None):
+    """(nt, [C,] T, T) -> (H, W[, C]), one tile at a time (one copy of the frame);
+    with ``ex`` the tiles, which are disjoint, are copied on its threads."""
+    out = np.empty((H, W, *t.shape[1:-2]), t.dtype)
+
+    def one(i):
+        y, x = i // nx * T, i % nx * T
+        part = out[y:y + T, x:x + T]
+        a = t[i] if t.ndim == 3 else t[i].transpose(1, 2, 0)
+        part[...] = a[:part.shape[0], :part.shape[1]]
+
+    list((ex.map if ex is not None else map)(one, range(ny * nx)))
+    return out
 
 
 def _compact_basis(radial_frac_map, r_centers, tiles, *, wedge_idx=None, T=None, ex=None):
@@ -160,8 +166,8 @@ def _compact_basis(radial_frac_map, r_centers, tiles, *, wedge_idx=None, T=None,
 
     Returns ``(ri_lo uint8, w_lo f32, w_hi f32, wedge uint8 | None)``, each
     ``(nt, T, T)`` (``wedge`` is None when ``wedge_idx`` is not given).
-    ``ri_lo`` uses the verbatim bracket lines of ``convolve._radial_basis_weights``;
-    the VALUES are gathered from ``ts.tile_weights`` (the shared function), so no
+    The planes come from ``ts._tile_compact`` (the schedule's compact form of
+    ``convolve._radial_basis_weights``, checked plane for plane against it), so no
     second weight formula exists. At most two basis planes are non-zero per pixel
     (``ri_lo`` and ``ri_lo + 1``).
     """
@@ -175,24 +181,21 @@ def _compact_basis(radial_frac_map, r_centers, tiles, *, wedge_idx=None, T=None,
     nt = len(tiles)
     if T is None:
         T = max(max(t[1] - t[0], t[3] - t[2]) for t in tiles)
+    blend = wedge_idx is not None and wedge_idx.dtype.kind == "f"     # s44
     wi = wedge_idx if wedge_idx is not None else np.zeros(np.shape(radial_frac_map), np.uint8)
     o_ri = np.zeros((nt, T, T), np.uint8)
     o_lo = np.zeros((nt, T, T), np.float32)
     o_hi = np.zeros((nt, T, T), np.float32)
-    o_wd = np.zeros((nt, T, T), np.uint8)
+    o_wd = np.zeros((nt, T, T), np.float32 if blend else np.uint8)
 
     def one(ti):
         y0, y1, x0, x1 = tiles[ti]
         th, tw = y1 - y0, x1 - x0
-        rf = np.asarray(radial_frac_map[y0:y1, x0:x1], dtype=np.float32)
-        ri_lo = np.clip(
-            np.searchsorted(rc, rf, side="right") - 1, 0, nr - 2
-        ).astype(np.int32)
-        basis, wt = ts.tile_weights(radial_frac_map, wi, r_centers, tiles[ti])
+        ri_lo, lo, hi = ts._tile_compact(radial_frac_map[y0:y1, x0:x1], rc)
         o_ri[ti, :th, :tw] = ri_lo
-        o_lo[ti, :th, :tw] = np.take_along_axis(basis, ri_lo[None], axis=0)[0]
-        o_hi[ti, :th, :tw] = np.take_along_axis(basis, (ri_lo + 1)[None], axis=0)[0]
-        o_wd[ti, :th, :tw] = wt
+        o_lo[ti, :th, :tw] = lo
+        o_hi[ti, :th, :tw] = hi
+        o_wd[ti, :th, :tw] = wi[y0:y1, x0:x1]
 
     if ex is None:
         for ti in range(nt):
@@ -201,6 +204,42 @@ def _compact_basis(radial_frac_map, r_centers, tiles, *, wedge_idx=None, T=None,
         for _ in ex.map(one, range(nt)):
             pass
     return o_ri, o_lo, o_hi, (o_wd if wedge_idx is not None else None)
+
+
+# s43: planning statistics on the GPU, from the uploaded compact planes. The
+# basis is >= 0, so a max over a (bin, wedge) set also tells whether any of it
+# is positive; maxima and flags are exact.
+
+def _gpu_wedge_max(mx, g, tids, nr, *, nz=None, per_tile=False):
+    """Max of ``basis[ri]`` over each wedge of the tiles ``tids`` (numpy ids),
+    shaped (radial bins, wedges), or one row per tile with ``per_tile``. ``nz`` limits
+    the pixels to a tile-layout bool mask. Scatter-free: a few neighbouring
+    tiles span few bins and wedges, so each present pair is one reduction."""
+    out = np.zeros((len(tids), nr, _cv.N_ANG), np.float32)
+    for b0 in range(0, len(tids), _STAT_BLOCK):
+        ids = mx.array(np.asarray(tids[b0:b0 + _STAT_BLOCK], np.int32))
+        ri = mx.take(g.rilo, ids, axis=0).astype(mx.int32)
+        wd = mx.take(g.wedge, ids, axis=0).astype(mx.int32)
+        lo, hi = mx.take(g.wlo, ids, axis=0), mx.take(g.whi, ids, axis=0)
+        if nz is not None:
+            m = mx.take(nz, ids, axis=0)
+            lo, hi = mx.where(m, lo, 0), mx.where(m, hi, 0)
+        r0, r1 = int(mx.min(ri).item()), int(mx.max(ri).item()) + 1      # +1: the upper plane
+        a0, a1 = int(mx.min(wd).item()), int(mx.max(wd).item())
+        rows = []
+        for r in range(r0, r1 + 1):
+            plane = mx.where(ri == r, lo, mx.where(ri == r - 1, hi, 0))
+            rows.append(mx.stack([mx.max(mx.where(wd == a, plane, 0), axis=(1, 2))
+                                  for a in range(a0, a1 + 1)], axis=1))
+        out[b0:b0 + _STAT_BLOCK, r0:r1 + 1, a0:a1 + 1] = np.array(mx.stack(rows, axis=1))
+    return out if per_tile else out.max(axis=0, initial=0)
+
+
+def _gpu_tiles(mx, a, ny, nx, T):
+    """``to_tiles`` of a 2-D plane, on the GPU."""
+    H, W = a.shape
+    p = mx.pad(mx.array(a), ((0, ny * T - H), (0, nx * T - W)))
+    return p.reshape(ny, T, nx, T).transpose(0, 2, 1, 3).reshape(ny * nx, T, T)
 
 
 def _build_take_src(local_tiles, c, count):
@@ -221,6 +260,13 @@ def _build_take_src(local_tiles, c, count):
     return src
 
 
+def _angle_weight(mx, u, a):
+    """``cv._angle_weight`` of a float wedge map, on the GPU (same float32 expression)."""
+    d = mx.abs(u - a.astype(mx.float32))
+    d = mx.minimum(d, float(_cv.N_ANG_BLEND) - d)
+    return mx.maximum(1.0 - d, 0.0)
+
+
 def _pair_weights(rilo, wlo, whi, wedge, tid, ri, a):
     """Per-pair weight planes ``(P, T, T)``, bit-equal to ``ts.wedge_weight``.
 
@@ -233,13 +279,17 @@ def _pair_weights(rilo, wlo, whi, wedge, tid, ri, a):
     rl = mx.take(rilo, tid, axis=0).astype(mx.int32)
     wl = mx.take(wlo, tid, axis=0)
     wh = mx.take(whi, tid, axis=0)
-    wd = mx.take(wedge, tid, axis=0).astype(mx.int32)
+    blend = wedge.dtype == mx.float32                   # s44: angular positions
+    wd = mx.take(wedge, tid, axis=0)
+    if not blend:
+        wd = wd.astype(mx.int32)
     rr = ri[:, None, None]
     aa = a[:, None, None]
     zero = mx.zeros((1, 1, 1), mx.float32)
     one = mx.ones((1, 1, 1), mx.float32)
     b = mx.where(rl == rr, wl, mx.where(rl + 1 == rr, wh, zero))
-    m = mx.where(aa < 0, one, (wd == aa).astype(mx.float32))
+    m = _angle_weight(mx, wd, aa) if blend else (wd == aa).astype(mx.float32)
+    m = mx.where(aa < 0, one, m)
     return b * m
 
 
@@ -400,6 +450,10 @@ def gpu_layered_gather(
 ):
     """MLX counterpart of ``convolve._layered_gather_diffuse``.
 
+    s42: ``img_lin`` / the padded images may carry any number of channels (the
+    edge layers pass colour + opacity); the bright pair may have its own count.
+    ``src_mask`` needs exactly 3.
+
     s40 H-a (``back_halo``, locked-spec-r9.md §1, item 10): ``src_mask`` is
     ``None`` (today's code path, byte-identical) or the tensor's
     ``object_distances_m`` (array, or dict with key ``"od"``); see
@@ -444,6 +498,8 @@ def gpu_layered_gather(
             "use --engine reference"
         )
     D_gate = slab_w.shape[0]
+    if src_mask is not None and (img_lin.shape[2] != 3 or img_bright_padded.shape[2] != 3):
+        raise ValueError("src_mask needs 3-channel images")
 
     # s40 H-a: padded source offsets (same reflect pad as the image) and the
     # per-slab D_d; nothing is built when src_mask is None.
@@ -559,7 +615,9 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
     local to this call, so it is released when it returns."""
     from summicron.render.api import CancelledError
 
-    NA = _cv.N_ANG
+    blend = wedge_idx.dtype.kind == "f"                     # s44: 64 blended wedges
+    NA = _cv.N_ANG_BLEND if blend else _cv.N_ANG
+    C, Cb = img_lin.shape[2], img_bright_padded.shape[2]     # s42: any channel count
     if halo is not None:
         from summicron.render import _halo
     T, tiles = ts.plan_tiles(H, W, K, N)
@@ -567,57 +625,79 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
     ny, nx = (H + T - 1) // T, (W + T - 1) // T
     if ny * nx != nt:
         raise RuntimeError("gpu engine: tile grid mismatch (internal error)")
-    holes_predicted = ts.predict_holes(slab_w, _cv._EMPTY_SKIP_THRESH)
-    if _SKIP_HOLES.get():
-        holes_predicted = False  # C7b: front call, donors never read
+    # C7b: front and layer calls never read donors
+    holes_predicted = (not _SKIP_HOLES.get()
+                       and ts.predict_holes(slab_w, _cv._EMPTY_SKIP_THRESH))
 
     argmax_d_full = HUGE = best_dist = best_d = best_b = None
     if holes_predicted:
         argmax_d_full = np.argmax(slab_w, axis=0).astype(np.int32)
         HUGE = np.int32(D_gate * 10)
         best_dist = np.full((H, W), HUGE, dtype=np.int32)
-        best_d = np.zeros((H, W, 3), dtype=np.float32)
-        best_b = np.zeros((H, W, 3), dtype=np.float32)
+        best_d = np.zeros((H, W, C), dtype=np.float32)
+        best_b = np.zeros((H, W, Cb), dtype=np.float32)
 
     # ---- per-render CPU planning -----------------------------------------
     t0 = time.perf_counter()
-    rows = list(ex.map(
-        lambda ti: ts.tile_stats_row(
-            radial_frac_map, wedge_idx, r_centers, tiles[ti],
-            img_bright_padded, K),
-        range(nt),
-    ))
-    stats = ts.assemble_stats(rows)
-    del rows
-    any_bright = bool(stats.has_bright.any())
-    _t("plan_stats", t0)
-
-    t0 = time.perf_counter()
     h_ri, h_lo, h_hi, h_wd = _compact_basis(
         radial_frac_map, r_centers, tiles, wedge_idx=wedge_idx, T=T, ex=ex)
+    if h_wd.max() > NA if blend else int(h_wd.max()) >= NA:
+        raise RuntimeError("gpu engine: wedge id out of range (internal error)")
     g = SimpleNamespace(
         K=K, N=N, T=T, tiles=tiles, cancel=cancel, pairs=pairs, n_waves=0,
         rilo=mx.array(h_ri), wlo=mx.array(h_lo), whi=mx.array(h_hi),
         wedge=mx.array(h_wd),
     )
     del h_ri, h_lo, h_hi, h_wd
+    mx.eval(g.rilo, g.wlo, g.whi, g.wedge)
+    _t("plan_upload", t0)
+
+    one_value = not any(img_bright_padded.strides)      # a broadcast constant (the layers' zeros)
+
+    def has_bright(tile):
+        if one_value:
+            return bool(img_bright_padded.flat[0] != 0)
+        py0, py1, px0, px1 = ts.input_window(tile, K)
+        return bool(np.count_nonzero(img_bright_padded[py0:py1, px0:px1]) > 0)
+
+    t0 = time.perf_counter()
+    if blend:
+        # s44: a pixel is in two wedges and a tile spans dozens, so the
+        # schedule's sort-based statistics (CPU threads) beat GPU reductions
+        stats = ts.assemble_stats(list(ex.map(
+            lambda tile: ts.tile_stats_row(
+                radial_frac_map, wedge_idx, r_centers, tile, img_bright_padded, K),
+            tiles)))
+    else:
+        wmax = _gpu_wedge_max(mx, g, range(nt), nr, per_tile=True)
+        wpos = wmax > 0
+        stats = ts.TileStats(
+            bmax=wmax.max(axis=2), bpos=wpos.any(axis=2), wmax=wmax, wpos=wpos,
+            has_bright=np.array(list(ex.map(has_bright, tiles)), dtype=bool))
+    any_bright = bool(stats.has_bright.any())
+    _t("plan_stats", t0)
+
+    t0 = time.perf_counter()
     if host_acc:
-        h_output = np.zeros((nt, 3, T, T), np.float32)
-        h_output_b = np.zeros((nt, 3, T, T), np.float32)
+        h_output = np.zeros((nt, C, T, T), np.float32)
+        h_output_b = np.zeros((nt, Cb, T, T), np.float32)
         g_output = g_output_b = None
     else:
-        g_output = mx.zeros((nt, 3, T, T), mx.float32)
-        g_output_b = mx.zeros((nt, 3, T, T), mx.float32)
+        g_output = mx.zeros((nt, C, T, T), mx.float32)
+        g_output_b = mx.zeros((nt, Cb, T, T), mx.float32)
     g_wsum_tot = mx.zeros((nt, T, T), mx.float32)
     g_dwsum_tot = mx.zeros((nt, T, T), mx.float32)
-    mx.eval(g.rilo, g.wlo, g.whi, g.wedge, g_wsum_tot, g_dwsum_tot,
+    mx.eval(g_wsum_tot, g_dwsum_tot,
             *( [g_output, g_output_b] if not host_acc else []))
     _t("plan_upload", t0)
 
     acc_alpha = np.zeros((H, W), dtype=np.float32)
     active_count = 0
     warned_cap = False
-    zero_out = mx.zeros((1, 3, T, T), mx.float32)
+    zero_out = mx.zeros((1, C, T, T), mx.float32)
+    zero_out_b = mx.zeros((1, Cb, T, T), mx.float32)
+    wkey = g_wsum = g_dw = None
+    tile_px = np.array([(y1 - y0) * (x1 - x0) for y0, y1, x0, x1 in tiles])
 
     for d in range(D_gate):
         if cancel is not None and cancel.is_set():
@@ -638,17 +718,25 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
             )
             warned_cap = True
 
-        # Bank-support flags (full-frame OR of per-tile joint support).
         t0 = time.perf_counter()
-        joint = list(ex.map(
-            lambda ti: ts.joint_support_row(
-                stats, ti, sw_d[tiles[ti][0]:tiles[ti][1],
-                                tiles[ti][2]:tiles[ti][3]],
-                radial_frac_map, wedge_idx, r_centers, tiles[ti]),
-            range(nt),
-        ))
-        bank_flags = np.logical_or.reduce(joint, axis=0)
-        del joint
+        g_sw = _gpu_tiles(mx, sw_d.astype(np.float32), ny, nx, T)
+        nz = g_sw != 0
+        count = np.array(mx.sum(nz, axis=(1, 2)))
+        tile_has_sw = count > 0
+        # Bank-support flags (full-frame OR of the per-tile joint support). A
+        # tile with weight everywhere has the support the statistics already hold.
+        full = count == tile_px
+        if blend:
+            bank_flags = np.logical_or.reduce(list(ex.map(
+                lambda ti: ts.joint_support_row(
+                    stats, ti, sw_d[tiles[ti][0]:tiles[ti][1], tiles[ti][2]:tiles[ti][3]],
+                    radial_frac_map, wedge_idx, r_centers, tiles[ti]),
+                range(nt))), axis=0)
+        else:
+            wp = _gpu_wedge_max(mx, g, np.flatnonzero(tile_has_sw & ~full), nr, nz=nz) > 0
+            wp |= stats.wpos[full].any(axis=0)
+            bank_flags = np.concatenate([wp, wp.any(axis=1, keepdims=True)], axis=1)
+        nz = None
         _t("plan_slab", t0)
         t0 = time.perf_counter()
         try:
@@ -660,6 +748,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                 bank_flags=bank_flags,
                 **({} if box_parity == "legacy" else
                    {"box_parity": box_parity, "bank_node": bank_node}),
+                **({"stamp": any_bright, "pool": ex} if blend else {}),
             )
         except ValueError as e:
             raise ValueError(_retag(str(e))) from None
@@ -705,32 +794,45 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                 Ld[u.ri, :] = 1.0
             else:
                 L[u.ri, u.a] = 1.0
-        gL = mx.array(L.reshape(-1))
-        gLd = mx.array(Ld.reshape(-1))
-        wblocks, dblocks = [], []
-        for b0 in range(0, nt, _WS_BLOCK):
-            b1 = min(nt, b0 + _WS_BLOCK)
-            f0 = (g.rilo[b0:b1].astype(mx.int32) * NA
-                  + g.wedge[b0:b1].astype(mx.int32))
-            wl, wh = g.wlo[b0:b1], g.whi[b0:b1]
-            wb = wl * gL[f0] + wh * gL[f0 + NA]
-            db = wl * gLd[f0] + wh * gLd[f0 + NA]
-            mx.eval(wb, db)
-            wblocks.append(wb)
-            dblocks.append(db)
-        g_wsum = mx.concatenate(wblocks) if len(wblocks) > 1 else wblocks[0]
-        g_dw = mx.concatenate(dblocks) if len(dblocks) > 1 else dblocks[0]
+        if (L.tobytes(), Ld.tobytes()) != wkey:
+            wkey = (L.tobytes(), Ld.tobytes())
+            g_wsum = g_dw = None
+            gL = mx.array(L.reshape(-1))
+            gLd = mx.array(Ld.reshape(-1))
+            wblocks, dblocks = [], []
+            for b0 in range(0, nt, _WS_BLOCK):
+                b1 = min(nt, b0 + _WS_BLOCK)
+                f0 = (g.rilo[b0:b1].astype(mx.int32) * NA
+                      + g.wedge[b0:b1].astype(mx.int32))
+                wl, wh = g.wlo[b0:b1], g.whi[b0:b1]
+                if blend:
+                    # the pixel's two wedges, each with its angular weight
+                    u = g.wedge[b0:b1]
+                    base = g.rilo[b0:b1].astype(mx.int32) * NA
+                    a_lo = mx.floor(u).astype(mx.int32)
+                    wb = db = 0
+                    for a in (a_lo % NA, (a_lo + 1) % NA):
+                        hat = _angle_weight(mx, u, a)
+                        fa = base + a
+                        wb = wb + hat * (wl * gL[fa] + wh * gL[fa + NA])
+                        db = db + hat * (wl * gLd[fa] + wh * gLd[fa + NA])
+                else:
+                    wb = wl * gL[f0] + wh * gL[f0 + NA]
+                    db = wl * gLd[f0] + wh * gLd[f0 + NA]
+                mx.eval(wb, db)
+                wblocks.append(wb)
+                dblocks.append(db)
+            g_wsum = mx.concatenate(wblocks) if len(wblocks) > 1 else wblocks[0]
+            g_dw = mx.concatenate(dblocks) if len(dblocks) > 1 else dblocks[0]
+            mx.eval(g_wsum, g_dw)
+            del wblocks, dblocks, gL, gLd
         g_wsum_tot = g_wsum_tot + g_wsum
         g_dwsum_tot = g_dwsum_tot + g_dw
-        sw_t = to_tiles(sw_d.astype(np.float32), ny, nx, T)
-        g_sw = mx.array(sw_t)
         mx.eval(g_wsum_tot, g_dwsum_tot, g_sw)
-        del wblocks, dblocks, g_dw, gL, gLd
         _t("gpu_wsum", t0)
 
         # Per-tile pair lists, in the reference unit order (rank = list index).
         t0 = time.perf_counter()
-        tile_has_sw = (sw_t != 0).reshape(nt, -1).any(axis=1)
         dpairs, bpairs, act_tiles = {}, {}, []
         for ti in range(nt):
             if not tile_has_sw[ti]:
@@ -753,8 +855,8 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
         _t("plan_pairs", t0)
 
         if holes_predicted:
-            hole_t = np.zeros((nt, 3, T, T), np.float32)
-            hole_bt = np.zeros((nt, 3, T, T), np.float32)
+            hole_t = np.zeros((nt, C, T, T), np.float32)
+            hole_bt = np.zeros((nt, Cb, T, T), np.float32)
 
         def _halo_window(ti):
             """The tile's source-mask window, or None when today's job applies
@@ -793,8 +895,9 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                 if not need:
                     continue
                 # masked: d/f carry the coverage as a 4th channel (4-ch stack),
-                # the bright stack stays 3-ch and is NOT renormalised
-                w3 = kind == "b" and masked
+                # the bright stack stays 3-ch and is NOT renormalised.
+                # s42: a bright stack of another channel count is its own too.
+                w3 = kind == "b" and (masked or Cb != C)
                 win = (_windows_masked(g, img, need, mwin, kind != "b") if masked
                        else _windows(g, img, need))
                 (stacks3 if w3 else stacks).append(win)
@@ -806,7 +909,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
             t0 = time.perf_counter()
             S = mx.fft.rfft2(mx.concatenate(stacks) if len(stacks) > 1 else stacks[0]) \
                 if stacks else None
-            if masked and need_b:
+            if (masked or Cb != C) and need_b:
                 S3 = mx.fft.rfft2(stacks3[0])
                 mx.eval(S3)
             else:
@@ -815,8 +918,8 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                 mx.eval(S)
             _t("tile_spec", t0)
 
-            acc_d = mx.zeros((c, 4 if masked else 3, T, T), mx.float32)
-            acc_b = mx.zeros((c, 3, T, T), mx.float32)
+            acc_d = mx.zeros((c, 4 if masked else C, T, T), mx.float32)
+            acc_b = mx.zeros((c, Cb, T, T), mx.float32)
             cd = _chunk_columns(units, chunk, dpairs, bpairs, srow, kidx_d, kidx_b, False)
             cb = _chunk_columns(units, chunk, dpairs, bpairs, srow, kidx_d, kidx_b, True)
             if cd is not None:
@@ -884,7 +987,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                     mx.concatenate([osw, zero_out]), s_nt, axis=0)
                 if obsw is not None:
                     g_output_b = g_output_b + mx.take(
-                        mx.concatenate([obsw, zero_out]), s_nt, axis=0)
+                        mx.concatenate([obsw, zero_out_b]), s_nt, axis=0)
                 mx.eval(g_output, g_output_b)
             if holes_predicted:
                 ids = np.array(chunk, dtype=np.int64)
@@ -930,17 +1033,22 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
             del hole_t, hole_bt, hd, hb
             _t("holes", t0)
         # (rebound, not ``del``: the per-chunk closures above read these names)
-        g_kspec = g_wsum = g_sw = units = bank = None
+        g_kspec = g_sw = units = bank = None
 
     t0 = time.perf_counter()
     if host_acc:
-        output = from_tiles(h_output, ny, nx, T, H, W)
-        output_bright = from_tiles(h_output_b, ny, nx, T, H, W)
+        # each accumulator is freed as soon as its frame exists; without a bright
+        # pixel the bright frame is all zeros and is never written (memory, s42)
+        output = from_tiles(h_output, ny, nx, T, H, W, ex)
+        h_output = None
+        output_bright = (from_tiles(h_output_b, ny, nx, T, H, W) if any_bright
+                         else np.zeros((H, W, Cb), np.float32))
+        h_output_b = None
     else:
         output = from_tiles(np.array(g_output), ny, nx, T, H, W)
         output_bright = from_tiles(np.array(g_output_b), ny, nx, T, H, W)
-    weight_sum = from_tiles(np.array(g_wsum_tot), ny, nx, T, H, W)
-    delta_weight_sum = from_tiles(np.array(g_dwsum_tot), ny, nx, T, H, W)
+    weight_sum = from_tiles(np.array(g_wsum_tot), ny, nx, T, H, W, ex)
+    delta_weight_sum = from_tiles(np.array(g_dwsum_tot), ny, nx, T, H, W, ex)
     _t("download", t0)
     n_waves = g.n_waves
 
@@ -977,6 +1085,37 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
         acc_alpha = np.where(holes & ~has_valid, np.float32(1.0), acc_alpha)
 
     return (output, output_bright, weight_sum, delta_weight_sum, acc_alpha), n_waves
+
+
+def gpu_layers_gather(*, _skip_holes, exact_empty_skip, slab_w, on_progress=None, **kw):
+    """:func:`gpu_layered_gather` under the keyword names of
+    ``_engine_tiled.tiled_layered_gather``, so that ``_layers.blur_surface`` has
+    one gather call for both engines (s42). Holes must be skipped.
+
+    ``exact_empty_skip``: the gather skips a slab whose largest weight is below
+    ``_EMPTY_SKIP_THRESH``; the layers need every non-zero slab. Its output is
+    linear in each slab's weights, so such a slab gets its own one-slab gather
+    (its kernel column, as ``gpu_front_call`` does) with the weights scaled up
+    to 1 and the result scaled back. Of the returned tuple only ``output``
+    includes those slabs (the layers read nothing else).
+    """
+    assert _skip_holes
+    tok = _SKIP_HOLES.set(True)
+    try:
+        res = gpu_layered_gather(slab_w=slab_w, on_progress=on_progress, **kw)
+        if not exact_empty_skip:
+            return res
+        output = res[0]
+        for d in range(len(slab_w)):
+            top = float(slab_w[d].max())
+            if 0.0 < top < _cv._EMPTY_SKIP_THRESH:
+                one = {**kw, "kernels": kw["kernels"][:, d:d + 1],     # a view
+                       "defocus_ratios": np.zeros(1), "_bank_node": d}
+                part = gpu_layered_gather(slab_w=slab_w[d:d + 1] / np.float32(top), **one)[0]
+                output += part * np.float32(top)
+        return (output, *res[1:])
+    finally:
+        _SKIP_HOLES.reset(tok)
 
 
 # ---------------------------------------------------------------------------

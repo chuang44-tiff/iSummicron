@@ -15,7 +15,9 @@ colour edges are not snapped (the RGB variant would help there).
 from __future__ import annotations
 
 import numpy as np
-from scipy.ndimage import uniform_filter
+from scipy.ndimage import uniform_filter1d
+
+from summicron._strips import pmap, strips
 
 _DEPTH_MIN_M = 0.1
 _DEPTH_MAX_M = 1e3
@@ -33,7 +35,20 @@ def luminance(rgb: np.ndarray) -> np.ndarray:
 
 
 def _box(x: np.ndarray, r: int) -> np.ndarray:
-    return uniform_filter(x, size=2 * r + 1, mode="nearest")
+    """``uniform_filter(x, 2 * r + 1, mode="nearest")`` on threads, same bytes:
+    its two 1-D passes, the first in column strips, the second in row strips."""
+    cols = np.empty_like(x)
+    out = np.empty_like(x)
+
+    def down(s):
+        uniform_filter1d(x[:, s], 2 * r + 1, axis=0, output=cols[:, s], mode="nearest")
+
+    def across(s):
+        uniform_filter1d(cols[s], 2 * r + 1, axis=1, output=out[s], mode="nearest")
+
+    pmap(down, strips(x.shape[1]))
+    pmap(across, strips(x.shape[0]))
+    return out
 
 
 def guided_filter(guide: np.ndarray, src: np.ndarray, r: int, eps: float) -> np.ndarray:
@@ -46,25 +61,27 @@ def guided_filter(guide: np.ndarray, src: np.ndarray, r: int, eps: float) -> np.
         raise ValueError("r must be >= 1")
     if eps <= 0:
         raise ValueError("eps must be > 0")
-    # S33 WP5 (byte-exact): the box passes of one stage are independent calls
-    # of the same function on the same inputs, so they run on threads (scipy
-    # releases the GIL); every arithmetic expression is unchanged.
-    from concurrent.futures import ThreadPoolExecutor
+    # s43 (byte-exact): the boxes and the per-pixel arithmetic run in strips on
+    # threads; every expression is unchanged.
+    mean_I, mean_p = _box(I, r), _box(p, r)
+    mean_Ip = _box(_each(lambda s: I[s] * p[s], I), r)
+    mean_II = _box(_each(lambda s: I[s] * I[s], I), r)
+    a = _each(lambda s: (mean_Ip[s] - mean_I[s] * mean_p[s])
+              / (mean_II[s] - mean_I[s] * mean_I[s] + eps), I)
+    b = _each(lambda s: mean_p[s] - a[s] * mean_I[s], I)
+    box_a, box_b = _box(a, r), _box(b, r)
+    return _each(lambda s: box_a[s] * I[s] + box_b[s], I)
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        f_mi = ex.submit(_box, I, r)
-        f_mp = ex.submit(_box, p, r)
-        f_ip = ex.submit(lambda: _box(I * p, r))
-        f_ii = ex.submit(lambda: _box(I * I, r))
-        mean_I, mean_p = f_mi.result(), f_mp.result()
-        cov_Ip = f_ip.result() - mean_I * mean_p
-        var_I = f_ii.result() - mean_I * mean_I
-        a = cov_Ip / (var_I + eps)
-        b = mean_p - a * mean_I
-        f_a = ex.submit(_box, a, r)
-        box_b = _box(b, r)
-        box_a = f_a.result()
-    return box_a * I + box_b
+
+def _each(f, like):
+    """``f(rows)`` for row strips of ``like``, gathered into an array like it."""
+    out = np.empty_like(like)
+
+    def one(s):
+        out[s] = f(s)
+
+    pmap(one, strips(len(like)))
+    return out
 
 
 def guided_upsample_depth(
@@ -91,14 +108,14 @@ def guided_upsample_depth(
     g = luminance(guide)
     if g.shape != d.shape:
         raise ValueError(f"guide {g.shape} != depth {d.shape}")
-    disp = 1.0 / np.clip(d, _DEPTH_MIN_M, _DEPTH_MAX_M)
+    disp = _each(lambda s: 1.0 / np.clip(d[s], _DEPTH_MIN_M, _DEPTH_MAX_M), d)
     q = guided_filter(g, disp, r, eps)
     # Keep the output inside the input disparity range (a/b extrapolation
     # near edges can overshoot) so no new near/far extremes appear.
-    q = np.clip(q, float(disp.min()), float(disp.max()))
-    q = np.maximum(q, _DISP_FLOOR)
-    out = 1.0 / q
-    out = np.clip(out, _DEPTH_MIN_M, _DEPTH_MAX_M).astype(np.float32)
+    lo, hi = float(disp.min()), float(disp.max())
+    out = _each(lambda s: np.clip(
+        1.0 / np.maximum(np.clip(q[s], lo, hi), _DISP_FLOOR),
+        _DEPTH_MIN_M, _DEPTH_MAX_M), d)
     if not np.all(np.isfinite(out)):
         raise ValueError("guided depth produced non-finite values")
     return out
@@ -138,7 +155,9 @@ def load_luma_guide(heic_path, target_hw: tuple[int, int]) -> np.ndarray | None:
             )
         else:
             im = im.resize((width, height), Image.BILINEAR)
-            rgb = np.asarray(im, dtype=np.float32) / 255.0
+            u8 = np.asarray(im)
+            luma = _each(lambda s: luminance(u8[s].astype(np.float32) / 255.0),
+                         np.empty((height, width), np.float32))
     except Exception as exc:  # never raise on bad input
         warnings.warn(
             f"depth-guided: could not decode guide ({exc!r}); guide skipped.", stacklevel=2
@@ -147,7 +166,7 @@ def load_luma_guide(heic_path, target_hw: tuple[int, int]) -> np.ndarray | None:
     if msg is not None:
         warnings.warn(msg, stacklevel=2)
         return None
-    return luminance(rgb).astype(np.float32)
+    return luma
 
 
 def smooth_lidar_staircase(

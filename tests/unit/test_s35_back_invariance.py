@@ -98,6 +98,8 @@ def _render(tmp_path, monkeypatch, img_or_path, tensor_p, *, focus_xy,
         depth_mapping="diopter", depth_gain=1.0, hdr_source="none",
         tonemap="ci", downres=DOWNRES if patch_depth is None else None,
         occlusion_compositing=occlusion, front_focus=front_focus,
+        edge_layers="off",      # s42: the oracle is the front pass, which the layers replace
+        back_halo="off", wedge_blend="legacy",   # the goldens predate back_halo (0.5.5) and blended angles
         save=False, return_linear=True, out_dir=tmp_path / "o",
     )
     buf = io.StringIO()

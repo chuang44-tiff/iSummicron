@@ -399,7 +399,9 @@ def test_valid_back_blend_values_and_defaults():
     assert RenderOptions(image_path=Path("x.png"), back_blend="tent").back_blend == "tent"
     assert inspect.signature(cv.render).parameters["back_blend"].default == "legacy"
     f = {f.name for f in dataclasses.fields(RenderOptions)}
-    assert "back_blend" in f and "wedge_blend" not in f
+    assert "back_blend" in f and "wedge_blend" in f
+    assert RenderOptions(image_path=Path("x.png")).wedge_blend == "linear"               # s44
+    assert inspect.signature(cv.render).parameters["wedge_blend"].default == "legacy"
 
 
 # ---------------------------------------------------------------------------

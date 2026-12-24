@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import io
 import warnings
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -164,6 +165,10 @@ def test_tiled_halo_resolution():
 def test_tiled_auto_follows_the_memory_guard(monkeypatch):
     """R-MEM for tiled: on when the guard admits it, off with one note when it does not."""
     from summicron.render._resolve import BACK_HALO_NOTE_GUARD
+    from summicron.render import _halo as halo_rule
+    # s41 R-HO: the tiny tensor (128 px reference) is far above the blur-strength limit; lift it so
+    # "auto" reaches the memory guard, which is what this test is about.
+    monkeypatch.setattr(halo_rule, "AUTO_MAX_SLOPE", float("inf"))
     T = s37.tiny_v3_tensor()
     img, depth = ht.tiny_cliff()
     calls = []
@@ -288,12 +293,14 @@ def test_g_t_three_layer_strap(lens, edge):
 
 
 @pytest.mark.slow
+@pytest.mark.skipif(not all((Path(__file__).resolve().parents[2] / p).is_file()
+                            for p in ("iphoneImage/Demo_input.HEIC", "scripts/s40/_common.py")),
+                    reason="kitchen image or scripts/s40/_common.py absent")
 @pytest.mark.parametrize("lens", LENSES)
 @pytest.mark.parametrize("scene,xy", [("kitchen", (0.40, 0.39)), ("kitchen_front", (0.90, 0.60))])
 def test_g_t_kitchen_2048(lens, scene, xy):
     import importlib.util
     import sys
-    from pathlib import Path
     # Unique module name: scripts/s33 has its own _common (bare import would collide).
     C = sys.modules.get("s40_common")
     if C is None:

@@ -76,6 +76,7 @@ def test_render_dests_match_render_options_fields():
     # auditor). The test still pins dest-set equality; it is not weakened.
     names = {f.name for f in dataclasses.fields(RenderOptions)} - {
         "return_linear", "save", "front_focus", "back_blend", "box_parity", "back_halo",
+        "edge_layers", "wedge_blend",
     }
     assert dests == names
 

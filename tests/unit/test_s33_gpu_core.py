@@ -60,10 +60,10 @@ def _run_gpu(kw, **extra):
         return eg.gpu_layered_gather(**k), lines
 
 
-def _assert_tier_c(ref5, got5, what=""):
-    res = tol.evaluate(_total(ref5), _total(got5), "C")
+def _assert_tier_c(ref5, got5, what="", p999_e=None):
+    res = tol.evaluate(_total(ref5), _total(got5), "C", p999_e=p999_e)
     assert res["ok"], f"{what}: {tol.summary(res)}"
-    res_d = tol.evaluate(ref5[0], got5[0], "C")
+    res_d = tol.evaluate(ref5[0], got5[0], "C", p999_e=p999_e)
     assert res_d["ok"], f"{what} (diffuse): {tol.summary(res_d)}"
     eb = np.abs(got5[1].astype(np.float64) - ref5[1]) / np.maximum(ref5[1], 1.0)
     assert float(eb.max()) <= _TOL_C["max_e"], f"{what} (bright)"

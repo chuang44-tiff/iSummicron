@@ -15,6 +15,8 @@ from dataclasses import dataclass, replace
 from . import _core
 from .identity import f_number_text
 
+EXPERIMENTAL = ("petzval85",)   # s42: said on the card, in front of the focal length
+
 
 @dataclass(frozen=True)
 class LensEntry:
@@ -28,17 +30,20 @@ class LensEntry:
     aperture_assumed: bool
     tag: str = ""  # set by with_tags() only: this lens must be told apart from another of the same focal length and f-number
     shown_as: str = ""  # with the tag: what the page calls this lens (never the id)
-    design: str = ""  # tagged lens only, when the id starts with letters: the design word ("Petzval"), shown before the focal length on the card
+    design: str = ""  # the word shown before the focal length on the card: a tagged lens's design ("Petzval"), or "Experimental"
 
     def as_json(self) -> dict:
-        """The ``listLenses`` row. ``stripUrl`` is always null (field strip is cut); ``tag`` and ``shownAs`` only on a tagged lens."""
+        """The ``listLenses`` row. ``stripUrl`` is always null (field strip is cut); ``tag`` and ``shownAs`` only on a tagged lens, ``maxLongEdge`` only on a lens with a GUI cap."""
         row = {"id": self.id, "name": self.name, "focalMm": self.focal_mm, "fNumber": self.f_number,
                 "citation": self.citation, "line1": self.line1, "line2": self.line2, "apertureAssumed": self.aperture_assumed, "stripUrl": None}
         if self.tag:
             row["tag"] = self.tag
             row["shownAs"] = self.shown_as
-            if self.design:
-                row["design"] = self.design
+        if self.design:
+            row["design"] = self.design
+        cap = _core.lens_cap_px(self.id)
+        if cap is not None:
+            row["maxLongEdge"] = cap   # a coarse-tensor lens only (additive; contract stays 1)
         return row
 
 
@@ -108,7 +113,7 @@ def with_tags(entries: list[LensEntry]) -> list[LensEntry]:
     tagged lens whose id starts with letters also gets a design word (those letters, capitalised:
     "petzval35" -> "Petzval"): its ``name`` becomes "Petzval 35 mm", ``shown_as`` is that name, and the
     row carries ``design`` for the card title; if that title would equal another lens's title it is
-    skipped. Otherwise, on
+    skipped. A lens in ``EXPERIMENTAL`` carries that word too, tagged or not. Otherwise, on
     screen a tagged lens is ``shown_as`` its card's line 2 if no other lens of the clash group has
     the same one, else "line 2 · lens N"; never the id. N is the 1-based place in the clash group in
     registry order and counts EVERY lens of the group, the untagged plain one included (so the first
@@ -123,6 +128,8 @@ def with_tags(entries: list[LensEntry]) -> list[LensEntry]:
     words = [(m.group(0).capitalize() if (seen[k] > 1 and e.id != str(k[0]) and (m := re.match(r"[A-Za-z]+", e.id))) else "")
              for e, k in zip(entries, keys, strict=True)]
     titles = Counter((f"{w} {e.name}" if w else e.name).casefold() for e, w in zip(entries, words, strict=True))
+    words = [(f"{w} experimental" if w else "Experimental") if e.id in EXPERIMENTAL else w
+             for e, w in zip(entries, words, strict=True)]
     out = []
     for e, k, word in zip(entries, keys, words, strict=True):
         if word and titles[f"{word} {e.name}".casefold()] > 1:
@@ -137,9 +144,9 @@ def with_tags(entries: list[LensEntry]) -> list[LensEntry]:
                 tag = f"{base}-{n}"
             used.add(tag.casefold())
             shown = e.line2 if e.line2 and lines[k, e.line2] == 1 else " · ".join(filter(None, (e.line2, f"lens {place[k]}")))
-        if tag and word:
+        if word:
             e = replace(e, name=f"{word} {e.name}", design=word)
-            shown = e.name
+            shown = e.name if tag else ""
         out.append(replace(e, tag=tag, shown_as=shown))
     return out
 

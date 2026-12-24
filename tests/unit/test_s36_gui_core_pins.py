@@ -11,7 +11,7 @@ PINS = {
     "_estimate_peak_bytes": ("(h: 'int', w: 'int', d: 'int', *, occlusion: 'bool' = False, kernel_size: 'int' = 183, "
                              "n_radial: 'int' = 12, slab_batch_size: 'int | None' = None, "
                              "front_slabs: 'int' = 0, front_kernel_size: 'int' = 183, "
-                             "engine: 'str' = 'reference', back_halo: 'bool' = False) -> 'int'"),
+                             "engine: 'str' = 'reference', back_halo: 'bool' = False, edge_layers: 'bool' = False) -> 'int'"),
     "default_tensor_path": "(lens: 'str' = '35') -> 'Path'",
     "render_image": ("(opts: 'RenderOptions', *, on_progress: 'Callable[[str], None] | None' = None, "
                      "cancel: 'threading.Event | None' = None, _eval_sink: 'dict | None' = None) -> 'RenderResult'"),
@@ -27,7 +27,8 @@ def test_signatures_pinned():
 
 def _renderer_derivation(lens_id, h, w):
     """What ``convolve.render`` passes to its second ``_memory_guard`` (front block present), read from load_tensor."""
-    from summicron.render.convolve import _estimate_peak_bytes, load_tensor
+    from summicron.render import _halo
+    from summicron.render.convolve import _EDGE_LAYERS_BLEND, _estimate_peak_bytes, load_tensor
 
     t = load_tensor(_core.tensor_path(lens_id))
     ref = t["corpus_ref_long_edge"]
@@ -37,10 +38,15 @@ def _renderer_derivation(lens_id, h, w):
         return max(3, int(round(k * ps)) | 1) if ps < 0.95 else int(k)
 
     f = t["front"]
-    return _estimate_peak_bytes(
-        h, w, int(t["kernels"].shape[1]), kernel_size=scaled(int(t["kernels"].shape[2])),
-        n_radial=int(t["kernels"].shape[0]), front_slabs=int(f["kernels"].shape[1]) + 1,
-        front_kernel_size=scaled(int(f["box"])), engine="tiled", back_halo=True)
+    too_strong = _halo.auto_too_strong(_halo.lsf_slope(t))
+    geom = dict(kernel_size=scaled(int(t["kernels"].shape[2])), n_radial=int(t["kernels"].shape[0]),
+                front_kernel_size=scaled(int(f["box"])), engine="tiled")
+    d = int(t["kernels"].shape[1])
+    est = _estimate_peak_bytes(h, w, d, front_slabs=int(f["kernels"].shape[1]) + 1,
+                               back_halo=not too_strong, **geom)
+    # s42: edge layers act for every lens; their guard runs when the photo has a depth step
+    # s44: the default blended PSF angles add the guard's layer term
+    return max(est, _estimate_peak_bytes(h, w, d, edge_layers=True, **geom) + _EDGE_LAYERS_BLEND)
 
 
 def test_gui_estimate_replicates_the_renderers_front_derivation():

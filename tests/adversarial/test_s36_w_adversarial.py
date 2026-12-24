@@ -23,6 +23,7 @@ from summicron.gui import _core, bridge, worker
 
 REPO = Path(__file__).resolve().parents[2]
 KITCHEN = REPO / "iphoneImage" / "Demo_input.HEIC"
+needs_kitchen = pytest.mark.skipif(not KITCHEN.is_file(), reason="kitchen image absent")
 FAKE = f"{worker.__name__}:fake_job_for_tests"
 
 
@@ -247,6 +248,7 @@ def test_open_odd_inputs_map_to_kinds(raw_real, tmp_path):
 
 
 @pytest.mark.slow
+@needs_kitchen
 def test_open_unicode_space_and_symlink_names(raw_real, tmp_path):
     d = tmp_path / "Fotos mit Ümlaut ✓"
     d.mkdir()
@@ -278,8 +280,10 @@ def test_clean_error_rejects_foreign_shapes():
 
 
 @pytest.mark.slow
+@needs_kitchen
 def test_estimate_equals_the_renderer_second_guard(monkeypatch):
-    """``_core.estimate_peak_bytes`` must be the renderer's own front-pass guard estimate for the same frame."""
+    """``_core.estimate_peak_bytes`` must be the renderer's own guard estimate for the same frame
+    (s42: the edge layers' guard, which the kitchen's depth step selects)."""
     from summicron.render import convolve
     from summicron.render.api import RenderOptions, render_image
 
@@ -293,11 +297,15 @@ def test_estimate_equals_the_renderer_second_guard(monkeypatch):
     monkeypatch.setattr(convolve, "_memory_guard", spy)
     render_image(RenderOptions(image_path=KITCHEN, tensor_path=_core.tensor_path("35"), focus_xy=(0.40, 0.39),
                                downres=1024, engine="tiled", save=False))
-    front = [c for c in calls if c[3].get("front_slabs", 0) > 0]
-    assert front, f"no front guard call: {calls}"
-    h, w, d, kw = front[0]
+    layers = [c for c in calls if c[3].get("edge_layers")]
+    assert layers, f"no edge-layer guard call: {calls}"
+    h, w, d, kw = layers[0]
     kw.pop("on_progress", None)
-    want = convolve._estimate_peak_bytes(h, w, d, **kw)
+    # the guard's own number, blend term included: replay the call under a budget it cannot fit
+    monkeypatch.setattr(convolve, "_budget_bytes", lambda: 2**30)
+    with pytest.raises(convolve.MemoryBudgetError) as refused:
+        orig(h, w, d, **kw)
+    want = refused.value.estimated_bytes
     assert _core.estimate_peak_bytes(h, w, "35") == want
 
 
@@ -343,9 +351,12 @@ def test_write_jpeg_is_the_convolve_call_and_atomic(tmp_path):
 
 
 @pytest.mark.slow
+@needs_kitchen
 def test_real_pool_memory_error_carries_suggestion_across_the_process(tmp_path, monkeypatch):
-    """W-7 via the pool: the front-pass guard raises in the child; the mapped record keeps suggestionPx."""
-    monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(int(2.5 * 2**30)))   # read by the spawned child
+    """W-7 via the pool: the memory guard raises in the child; the mapped record keeps suggestionPx."""
+    # 3.5 GiB is this scenario's input, not a product limit: the edge layers' estimate plus its blend term
+    # has a floor of about 3 GiB, and the budget must leave room for some smaller size to be suggested
+    monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(int(3.5 * 2**30)))   # read by the spawned child
     with worker.RenderPool() as pool:
         r = pool.run({"image_path": str(KITCHEN), "lens_id": "35", "focus_xy": [0.40, 0.39], "downres": 2048,
                       "engine": "tiled", "out_png": str(tmp_path / "m.png")}, lambda s: None)
@@ -356,9 +367,12 @@ def test_real_pool_memory_error_carries_suggestion_across_the_process(tmp_path, 
 
 
 @pytest.mark.slow
+@needs_kitchen
 def test_real_bridge_preview_stages_and_sharpness_note(tmp_path):
     """One real preview through RealBridge + RenderPool: the stage never goes back after blur, the front-pass
-    window stays at blur, and the renderer's 'Center SSIM' warning (stub emits ``sharpness``) reaches the page."""
+    window stays at blur. s42: the edge layers have no pre-snap output, so no 'Center SSIM' warning
+    (page note ``sharpness``) comes from this photo. A warning crossing the pool into a page note is
+    pinned by test_real_pool_warning_reaches_the_page_as_a_note."""
     b = bridge.RealBridge(tmp_root=tmp_path)
     try:
         o = b.openImage(str(KITCHEN))
@@ -373,7 +387,7 @@ def test_real_bridge_preview_stages_and_sharpness_note(tmp_path):
 ]
         assert not back, f"stage went backwards: {back}  full: {stages}"
         notes = [e["code"] for e in ev if e["type"] == "note"]
-        assert "sharpness" in notes, f"the Center SSIM warning never became a note: {notes}"
+        assert "sharpness" not in notes, f"a Center SSIM warning from a layered render: {notes}"
     finally:
         b._close()
     assert not mp.active_children()
@@ -384,8 +398,8 @@ def test_real_bridge_preview_stages_and_sharpness_note(tmp_path):
 
 @pytest.fixture
 def pooled(tmp_path, monkeypatch):
-    def make(**kw):
-        pool = worker.RenderPool(job_fn="_s36_w_jobs:slow_coop", **kw)
+    def make(job_fn="_s36_w_jobs:slow_coop", **kw):
+        pool = worker.RenderPool(job_fn=job_fn, **kw)
         b, _, o = make_real(tmp_path, monkeypatch, pool=pool)
         made.append(b)
         return b, pool, o
@@ -410,6 +424,13 @@ def test_real_pool_storm_of_ten_taps_shows_only_the_last(pooled):
     pngs = sorted(p.name for p in b._tmp.glob("*.png") if "original" not in p.name)
     assert pngs == [f"{ids[-1]}.png"], pngs
     assert not list(b._tmp.glob("*.part"))
+
+
+def test_real_pool_warning_reaches_the_page_as_a_note(pooled):
+    b, pool, o = pooled(job_fn="_s36_w_jobs:ssim_warning")
+    jid = b.startPreview(req(o["imageId"]))["jobId"]
+    wait_for(lambda: any(e["type"] == "done" and e["jobId"] == jid for e in events(b)), 15)
+    assert "sharpness" in [e["code"] for e in events(b, "note")]
 
 
 def test_real_pool_cancel_of_an_export_leaves_no_file(pooled):

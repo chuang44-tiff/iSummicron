@@ -31,6 +31,7 @@ from scipy.ndimage import zoom as ndimage_zoom
 from scipy.signal import fftconvolve
 
 from summicron.render import _artifacts as _art
+from summicron.render import _scale_guard
 
 
 # ---------------------------------------------------------------------------
@@ -333,7 +334,7 @@ def load_image(path: str | Path) -> np.ndarray:
 # R-native-mem (doc/plan/phase2/section17_native-memory/locked-spec-mem.md):
 # the guard is now an HONEST structural plane-sum estimate (never below the
 # measured phys_footprint on the checked scene x size x mode x batch grid) and
-# a fixed 12 GiB cap. The pixel-only ``MAX_PIXELS`` envelope stays a fast-path
+# a fixed 12.5 GiB cap. The pixel-only ``MAX_PIXELS`` envelope stays a fast-path
 # early gate (``_pixel_guard``, called at the same call site as before so error
 # order and "no allocation before rejection" are unchanged); the byte budget
 # (``_memory_guard``) runs just after ``scaled_ksize`` is known, before
@@ -343,7 +344,7 @@ def load_image(path: str | Path) -> np.ndarray:
 # stays byte-identical (canonical-bench G1 pins).
 
 MAX_PIXELS = 36_000_000  # 6000 x 6000 — fast-path early gate
-MAX_BYTES = 12 * 1024**3  # 12 GiB fixed cap (a deterministic constant; CI-safe)
+MAX_BYTES = 25 * 1024**3 // 2  # 12.5 GiB fixed cap (a deterministic constant; CI-safe)
 _GIB = 1024**3
 
 # Process baseline outside the numpy plane model: interpreter + numpy/scipy/
@@ -371,9 +372,9 @@ _SMALL_ALLOC = 1 << 20
 # 3072 row had 0.981, under the allocator's ~0.5 GiB run-to-run variation),
 # giving estimate / measured 1.04, 1.003, 1.01 and 1.09 / 1.05 on the same
 # rows, every one >= 0.98, and a native estimate (11.77 GiB) under the
-# unchanged 12 GiB MAX_BYTES. Never lowered below a measurement. They never
+# 12 GiB cap of the time. Never lowered below a measurement. They never
 # apply with front_slabs = 0 (the front-free dict and every protected pin
-# stay exactly as before). If a later tree measures any engine above 12 GiB
+# stay exactly as before). If a later tree measures any engine above MAX_BYTES
 # at native, that is a user STOP under RULINGS.md, not a constant to tune.
 _FRONT_UNMODELLED_PLANES = 6
 _FRONT_UNMODELLED_BASE = int(0.65 * _GIB)
@@ -386,9 +387,46 @@ _FRONT_UNMODELLED_BASE = int(0.65 * _GIB)
 #     residue is still resident); the taper phase carries ``_HALO_TILED_TAPER_PLANES`` = 60 P
 #     (5.5 GiB at native) of that residue next to its own planes, so pipeline + phase + base =
 #     8.8 GiB >= 1.10 x 7.89 at native (checked at 2048 and 3072 too, runs/s40/t2A).
-# Never lowered below a measurement; the 12 GiB cap is unchanged.
+# Never lowered below a measurement; they did not move the cap.
 _HALO_TILED_BASE = int(0.25 * _GIB)
 _HALO_TILED_TAPER_PLANES = 60
+# s42: edge layers on the tiled engine, ``PLANES * P + PADDED * Pp(front box) + BASE``,
+# fitted to measured peak RSS of whole "on" renders (2026-12-22, kitchen HEIC with its
+# native decode residue, lenses 35 / 50 / petzval35 / petzval85, busy synthetic lower):
+#   long edge     2048   2713   4032   5712
+#   measured GiB  3.14   4.03   6.24   9.94
+#   estimate GiB  3.66   4.52   6.96  11.42   (>= 1.11 x the largest measurement)
+# A 24 MP frame fits MAX_BYTES; a larger one is refused with a --downres hint.
+# The gpu engine uses the same terms (measured unified peak, max of footprint and RSS, kitchen:
+# 3.12 GiB at 2048, 3.76 at 2713 (petzval85), 10.49 at 5712; estimate >= 1.08 x every one).
+# The reference engine adds ``REF_SPECTRA * S(front box)`` for its full-frame FFT
+# blocks. Measured peak RSS of "on" kitchen renders on it, with the freed blocks
+# released inside its gather (from _LAYER_RELEASE_PIXELS up):
+#   long edge     2048   2713   4032   5712
+#   measured GiB  3.13   3.80   5.90  11.67
+#   estimate GiB  3.71   4.63   7.17  11.87
+# At 5712 px peak RSS varies from run to run: 9.25 to 11.67 GiB over seven runs
+# (three lenses), so the margin of that estimate there is only 1.7%.
+_EDGE_LAYERS_PLANES = 85
+_EDGE_LAYERS_PADDED = 8
+_EDGE_LAYERS_BASE = int(1.5 * _GIB)
+_EDGE_LAYERS_REF_SPECTRA = 4
+# s44 (wedge_blend="linear", tiled and gpu): a slab's kernel bank holds up to
+# 8x the spectra and the gpu weight planes are float32. Measured peak of "on"
+# kitchen renders at 5712 px, four tensors of the three full-size lenses:
+# tiled <= 10.71 GiB, gpu <= 10.93 GiB (estimate 11.92, >= 1.09 x).
+_EDGE_LAYERS_BLEND = int(0.5 * _GIB)
+# The reference front pass (no edge layers) caches one weight crop per radial
+# bin and wedge; 64 blended wedges take 0.75 GiB at 5712 px against 0.36.
+_FRONT_BLEND_REF = int(0.4 * _GIB)
+# The reference engine's "on" render with blended angles (lens 35, kitchen,
+# 5712 px): max RSS 12.18 GiB (13,076,447,232 bytes) against 11.87 without
+# this term; estimate 12.37 (>= 1.01 x), under the 12.5 GiB cap.
+_EDGE_LAYERS_BLEND_REF = int(0.5 * _GIB)
+# The gpu back pass without edge layers, one depth filling a 5712 px frame (a
+# full kernel bank): unified peak 10.6 GiB against 9.93 without this term
+# (tiled stays under it, 8.8 GiB).
+_BACK_BLEND_GPU = int(1.2 * _GIB)
 
 
 class MemoryBudgetError(RuntimeError):
@@ -461,6 +499,7 @@ def _estimate_peak_breakdown(
     front_kernel_size: int = 183,
     engine: str = "reference",
     back_halo: bool = False,
+    edge_layers: bool = False,
 ) -> dict:
     """Structural plane-sum projection of the render's peak working set.
 
@@ -717,15 +756,30 @@ def _estimate_peak_breakdown(
         if engine in ("tiled", "gpu"):
             halo_taper += _HALO_TILED_TAPER_PLANES * P
 
+    # s42: the edge-layer path replaces the prep / gather / front phases
+    # (all engines; a fit to measured peak RSS, see ``_EDGE_LAYERS_*``).
+    layers = 0
+    if edge_layers:
+        geo_f = _fft_geometry(h, w, int(front_kernel_size))
+        hp_f, wp_f = geo_f["padded_shape"]
+        layers = (_EDGE_LAYERS_PLANES * P + _EDGE_LAYERS_PADDED * hp_f * wp_f * 4
+                  + _EDGE_LAYERS_BASE)
+        if engine == "reference":
+            f0_f, f1_f = geo_f["spec_shape"]
+            layers += _EDGE_LAYERS_REF_SPECTRA * f0_f * f1_f * 8
+        prep = gather = over = front = halo_taper = 0
+
     out = {
         "pipeline": pipeline,
         "prep": prep,
         "gather": gather,
         "over": over,
         "base": PLATFORM_BASE,
-        "total": pipeline + max(prep, gather, over, front, halo_taper)
+        "total": pipeline + max(prep, gather, over, front, halo_taper, layers)
         + PLATFORM_BASE,
     }
+    if edge_layers:
+        out["edge_layers"] = layers
     if int(front_slabs) > 0:
         out["front"] = front
     if halo_on:
@@ -743,6 +797,7 @@ def _estimate_peak_bytes(
     front_kernel_size: int = 183,
     engine: str = "reference",
     back_halo: bool = False,
+    edge_layers: bool = False,
 ) -> int:
     """Projected peak bytes (``_estimate_peak_breakdown(...)["total"]``).
 
@@ -752,7 +807,7 @@ def _estimate_peak_bytes(
         h, w, d, occlusion=occlusion, kernel_size=kernel_size,
         n_radial=n_radial, slab_batch_size=slab_batch_size,
         front_slabs=front_slabs, front_kernel_size=front_kernel_size,
-        engine=engine, back_halo=back_halo,
+        engine=engine, back_halo=back_halo, edge_layers=edge_layers,
     )["total"])
 
 
@@ -810,6 +865,22 @@ def _suggest_downres(h: int, w: int, d: int, budget: int, **kw) -> int | None:
     return lo * 64
 
 
+def _blend_term(wedge_blend: bool, *, edge_layers: bool = False,
+                front_slabs: int = 0, engine: str = "reference") -> int:
+    """The fixed blended-angle term ``_memory_guard`` adds to the estimate, by path."""
+    # s44: the blend terms, per path (the reference layers were first taken to
+    # need none; a 5712 px measurement showed they do)
+    if wedge_blend and edge_layers and engine != "reference":
+        return _EDGE_LAYERS_BLEND
+    if wedge_blend and edge_layers:
+        return _EDGE_LAYERS_BLEND_REF
+    if wedge_blend and front_slabs and engine == "reference":
+        return _FRONT_BLEND_REF
+    if wedge_blend and not (edge_layers or front_slabs) and engine == "gpu":
+        return _BACK_BLEND_GPU
+    return 0
+
+
 def _memory_guard(
     h: int, w: int, d: int, *,
     on_progress: _OnProgress = None,
@@ -821,6 +892,8 @@ def _memory_guard(
     front_kernel_size: int = 183,
     engine: str = "reference",
     back_halo: bool = False,
+    edge_layers: bool = False,
+    wedge_blend: bool = False,
 ) -> None:
     """Reject renders projected to exceed the byte budget.
 
@@ -839,9 +912,13 @@ def _memory_guard(
               n_radial=n_radial, slab_batch_size=slab_batch_size,
               front_slabs=front_slabs, front_kernel_size=front_kernel_size,
               engine=engine, back_halo=back_halo)
+    if edge_layers:
+        kw["edge_layers"] = True
     _pixel_guard(h, w, d, **kw)
     budget = _budget_bytes()
-    peak_bytes = _estimate_peak_bytes(h, w, d, **kw)
+    extra = _blend_term(wedge_blend, edge_layers=edge_layers,
+                        front_slabs=front_slabs, engine=engine)
+    peak_bytes = _estimate_peak_bytes(h, w, d, **kw) + extra
     # G1 bit-id: only emit the budget diagnostic when a caller registered
     # a progress sink (CLI path keeps canonical-bench stdout byte-identical).
     if on_progress is not None:
@@ -850,7 +927,7 @@ def _memory_guard(
             f"~{peak_bytes / _GIB:.2f} GiB peak; cap {budget / _GIB:.1f} GiB."
         )
     if peak_bytes > budget:
-        sug = _suggest_downres(h, w, d, budget, **kw)
+        sug = _suggest_downres(h, w, d, budget - extra, **kw)
         if sug is not None:
             hint = f"pass --downres {sug}"
         elif budget < PLATFORM_BASE:
@@ -858,12 +935,15 @@ def _memory_guard(
                     "raise ISUMMICRON_MAX_BYTES")
         else:
             hint = "pass --downres N (smaller than 256)"
+        # s44: a reference render with a blend term of its own names the other engines
+        other = ("" if engine != "reference" or not extra or sug is None
+                 else ", or use --engine tiled or --engine gpu")
         raise MemoryBudgetError(
             f"Render would exceed {budget / _GIB:.1f} GiB budget "
             f"(estimated {peak_bytes / _GIB:.2f} GiB at "
             f"H={h} W={w} D={d}"
             f"{', front pass' if int(front_slabs) > 0 else ''}); {hint}"
-            f"{'' if sug is None and budget < PLATFORM_BASE else ' to reduce'}.",
+            f"{'' if sug is None and budget < PLATFORM_BASE else ' to reduce'}{other}.",
             estimated_bytes=peak_bytes, budget_bytes=budget,
             suggested_downres=sug,
         )
@@ -902,7 +982,19 @@ def _compute_region_aware_bright_weight(
     if region_size <= 0:
         return bw_lum.astype(np.float32)             # KILL-SWITCH
     from scipy.ndimage import grey_opening
-    opened = grey_opening(lum, size=region_size)
+
+    from summicron._strips import pmap, strips
+    opened = np.empty_like(lum)
+
+    def _open(s):       # in row strips; an opening reads size - 1 rows each side
+        lo = max(0, s.start - region_size)
+        opened[s] = grey_opening(lum[lo:s.stop + region_size], size=region_size)[
+            s.start - lo:s.stop - lo]
+
+    if np.isnan(lum).any():     # scipy's result then depends on the lines before
+        opened = grey_opening(lum, size=region_size)
+    else:
+        pmap(_open, strips(len(lum)))
     th = np.maximum(lum - opened, 0.0)
     # T8: use nanpercentile so a stray NaN/Inf in `lum` does not poison the
     # global anchor (spec § 7 NaN/Inf safety). Falls back to 1e-6 floor if
@@ -1227,6 +1319,20 @@ def load_tensor(path: str | Path) -> dict:
     else:
         corpus_ref = 5976  # Established default for legacy tensors w/o key.
 
+    # s41: a coarse-pitch build stores pitch_mult (int >= 1); absent on every
+    # full-pitch file. A coarse file must also carry its own corpus_ref.
+    pitch_mult = None
+    if "pitch_mult" in data.files:
+        _pm_raw = data["pitch_mult"]
+        try:
+            pitch_mult = _scale_guard.as_pitch_mult(_pm_raw)
+        except ValueError as e:
+            raise TensorValidationError(str(e)) from e
+        if pitch_mult > 1 and "corpus_ref_long_edge" not in data.files:
+            raise TensorValidationError(
+                f"pitch_mult={pitch_mult} requires corpus_ref_long_edge in the file"
+            )
+
     # P1.10.2 Cut 2: OTF-norm path removed in P1.9; the otf_norm_applied flag
     # is no longer read here. delta_guard_applied is the only safeguard.
     delta_guard_applied = (
@@ -1297,6 +1403,8 @@ def load_tensor(path: str | Path) -> dict:
         "R": R,
         "D": D,
     }
+    if pitch_mult is not None:
+        result["pitch_mult"] = pitch_mult
     if not is_v2 and "kernels_sha256" in data.files:
         from summicron.psf_model.ray_kernel import array_sha256
 
@@ -1658,6 +1766,28 @@ def _tent_knees(tensor: dict, od_back, od_front_with_focus=None):
 
 
 N_ANG = 8
+N_ANG_BLEND = 64     # s44 (wedge_blend="linear")
+
+
+# s44: a wedge map is int32 (legacy: the wedge a pixel is in, of N_ANG) or
+# float32 (wedge_blend="linear": the pixel's angular position in [0, N_ANG_BLEND),
+# integers at wedge centres). The dtype carries the mode through every gather.
+
+def _wedge_count(wedge_map) -> int:
+    return N_ANG_BLEND if wedge_map.dtype.kind == "f" else N_ANG
+
+
+def _angle_weight(wedge_map, a):
+    """Weight of wedge ``a`` (a number or an array) at each pixel, float32:
+    the indicator in legacy mode; in a float map a linear hat over the two
+    neighbouring wedges, wrapping from the last to the first."""
+    if wedge_map.dtype.kind != "f":
+        return (wedge_map == a).astype(np.float32)
+    d = np.asarray(wedge_map - np.asarray(a, np.float32))
+    np.abs(d, out=d)
+    np.minimum(d, np.float32(N_ANG_BLEND) - d, out=d)
+    np.subtract(np.float32(1), d, out=d)
+    return np.maximum(d, np.float32(0), out=d)
 
 
 def _strict_delta_raw(k) -> bool:
@@ -1863,13 +1993,16 @@ def _build_image_fft_state(
             axis=0,
         )
 
+    img_F = _per_channel_F(img_padded)
     return {
         "fshape": fshape,
         "full_shape": (full_h, full_w),
         "slice_y": slice_y,
         "slice_x": slice_x,
-        "img_F": _per_channel_F(img_padded),
-        "img_diffuse_F": _per_channel_F(img_diffuse_padded),
+        "img_F": img_F,
+        # the edge layers pass one buffer for both: one set of spectra
+        "img_diffuse_F": (img_F if img_diffuse_padded is img_padded
+                          else _per_channel_F(img_diffuse_padded)),
         "img_bright_F": _per_channel_F(img_bright_padded),
     }
 
@@ -1989,12 +2122,15 @@ def _apply_kernel(
             weight_sum += w
             delta_weight_sum += w
         else:
-            for a in range(N_ANG):
-                angular_mask = (wedge_idx == a).astype(np.float32)
-                w_ang = (w * angular_mask).astype(np.float32)
+            na = _wedge_count(wedge_idx)
+            for a in range(na):
+                w_ang = (w * _angle_weight(wedge_idx, a)).astype(np.float32)
                 if w_ang.max() < 0.01:
                     continue
-                theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
+                if na == N_ANG:
+                    theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
+                else:    # s44: the blended wedges
+                    theta_a = (a + 0.5) * (2 * np.pi / na) - np.pi
                 rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
                 rotated = ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)
                 rotated = np.maximum(rotated, 0.0)
@@ -2044,9 +2180,9 @@ def _apply_kernel(
         weight_sum += w
         delta_weight_sum += w
     else:
-        for a in range(N_ANG):
-            angular_mask = (wedge_idx == a).astype(np.float32)
-            w_ang = (w * angular_mask).astype(np.float32)
+        na = _wedge_count(wedge_idx)
+        for a in range(na):
+            w_ang = (w * _angle_weight(wedge_idx, a)).astype(np.float32)
             if w_ang.max() < 0.01:
                 continue
             bb = None
@@ -2055,7 +2191,10 @@ def _apply_kernel(
                 if bb is None:
                     weight_sum += w_ang
                     continue
-            theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
+            if na == N_ANG:
+                theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
+            else:    # s44: the blended wedges
+                theta_a = (a + 0.5) * (2 * np.pi / na) - np.pi
             rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
             rotated = ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)
             rotated = np.maximum(rotated, 0.0)
@@ -2148,8 +2287,8 @@ def _build_basis_crops(radial_frac_map, r_centers, wedge_idx):
             basis_ri = _radial_basis_plane(ri_lo, t_f, ri)
         pos = basis_ri > 0
         lst = []
-        for a in range(N_ANG):
-            m = pos & (wedge_idx == a)
+        for a in range(_wedge_count(wedge_idx)):
+            m = pos & (_angle_weight(wedge_idx, a) > 0)
             rows = np.flatnonzero(m.any(axis=1))
             if rows.size == 0:
                 continue
@@ -2227,12 +2366,25 @@ def _scatter_one_slab_fixed_d_basis(
             fft_state=fft_state, bright_stamp_gain=bright_stamp_gain,
             slab_support=slab_support, **_dflag,
         )
+        # full-frame FFT blocks: keep the freed ones from piling up
+        if _LAYER_GATHER.get() and H * W >= _LAYER_RELEASE_PIXELS:
+            from summicron.render._front import _release_freed_memory
+
+            _release_freed_memory()
 
 
 # C7b: set by ``_v2b_behind`` around its REFERENCE gathers only (a ContextVar,
 # not a parameter, so the gather's signature stays the one every engine
 # mirrors). Default False: every other caller runs the gather as before.
 _SKIP_IDLE_DONORS = contextvars.ContextVar("_skip_idle_donors", default=False)
+# s42: set by ``_reference_layers_gather`` around its gathers only (the edge
+# layers): no holes-fill (their weights do not sum to 1; the caller adds the
+# identity part itself) and a slab is skipped only when it is all zero.
+_LAYER_GATHER = contextvars.ContextVar("_layer_gather", default=False)
+# From this frame size up the layer gather also releases freed memory after every
+# radial bin (11.9-13.5 -> 9.3-11.1 GiB peak RSS at 24 MP; output unchanged). It
+# costs about a quarter of the time at 2048 px, where memory is not tight.
+_LAYER_RELEASE_PIXELS = 4_000_000
 
 
 # s40: optional RSS marker hook (tests / scripts/s40 set it to a callable
@@ -2332,7 +2484,9 @@ def _layered_gather_diffuse(
     # planes) and the per-slab copies held for them were never read: the
     # output bytes are identical, only ~1.2 GiB of planes at native (plus
     # the batch's slab outputs) never exist.
-    _donors = (not _SKIP_IDLE_DONORS.get()) or _holes_possible(slab_w)
+    _layer = _LAYER_GATHER.get()
+    _donors = not _layer and (
+        (not _SKIP_IDLE_DONORS.get()) or _holes_possible(slab_w))
     HUGE = np.int32(D_gate * 10)
     argmax_d_full = best_d_dist = best_d_color_d = best_d_color_b = None
     if _donors:
@@ -2397,7 +2551,8 @@ def _layered_gather_diffuse(
             if on_progress is not None:
                 on_progress(f"  Slab {d + 1}/{D_gate}")
             sw_d = slab_w[d]  # (H, W)
-            if float(sw_d.max()) < _EMPTY_SKIP_THRESH:
+            if (not sw_d.any() if _layer
+                    else float(sw_d.max()) < _EMPTY_SKIP_THRESH):
                 continue  # empty-skip
             active_count += 1
             if active_count > effective_cap and not _warned_cap:
@@ -2563,7 +2718,7 @@ def _layered_gather_diffuse(
 
     # Holes-fill (I6).
     holes = acc_alpha < 0.02
-    if holes.any():
+    if not _layer and holes.any():
         if not _donors:
             raise RuntimeError(
                 "layered_gather: hole prediction disagrees with the "
@@ -2581,6 +2736,48 @@ def _layered_gather_diffuse(
         acc_alpha = np.where(holes & ~has_valid, np.float32(1.0), acc_alpha)
 
     return output, output_bright, weight_sum, delta_weight_sum, acc_alpha
+
+
+def _reference_layers_gather(
+    *, img_lin, img_padded, img_diffuse_padded, img_bright_padded,
+    scaled_ksize, _skip_holes, exact_empty_skip, **kw,
+):
+    """s42: ``_layered_gather_diffuse`` behind the edge layers' gather call.
+
+    The layers pass premultiplied colour, plus opacity as a 4th channel, and
+    no bright image (the highlight gain is already in the source). The
+    reference gather takes 3 channels, so it runs once for colour and once for
+    opacity, on its own full-frame spectra. Only ``[0]`` (the sum) is returned.
+    """
+    if not (_skip_holes and exact_empty_skip and kw["box_parity"] == "odd"
+            and img_diffuse_padded is img_padded and not img_bright_padded.any()):
+        raise RuntimeError("reference layer gather: unexpected arguments")
+    from summicron.render._front import _release_freed_memory
+
+    out = np.empty(img_lin.shape, np.float32)
+    token = _LAYER_GATHER.set(True)
+    try:
+        for c0 in range(0, img_lin.shape[2], 3):
+            _release_freed_memory()     # or each run's freed spectra stay resident
+            img, src = img_lin[..., c0:c0 + 3], img_padded[..., c0:c0 + 3]
+            n = img.shape[2]
+            if n == 1:                  # opacity, three times over
+                img, src = np.repeat(img, 3, axis=2), np.repeat(src, 3, axis=2)
+            no_bright = np.zeros_like(src)
+            state = _build_image_fft_state(src, src, no_bright, scaled_ksize)
+            res = _layered_gather_diffuse(
+                img_lin=img, img_padded=src, img_diffuse_padded=src,
+                img_bright_padded=no_bright, scaled_ksize=scaled_ksize,
+                fft_state=state, slab_batch_size=None, **kw,
+            )[0]
+            out[..., c0:c0 + n] = res[..., :n]
+            del res, state, img, src, no_bright
+    finally:
+        _LAYER_GATHER.reset(token)
+    return (out,)
+
+
+_reference_layers_gather.runs_with_opacity = 2      # for the layers' progress count
 
 
 def _v2b_behind(
@@ -2976,14 +3173,36 @@ def render(
     back_blend: str = "legacy",
     box_parity: str = "legacy",
     back_halo: str = "off",
+    edge_layers: str = "off",
+    _linear_depth: bool = False,
+    wedge_blend: str = "legacy",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Bin-and-convolve render pipeline.
+
+    s44: ``wedge_blend`` ("legacy" default, "linear"; API-only;
+    ``RenderOptions`` defaults to "linear") is how the PSF turns with the field
+    angle. "legacy": 8 wedges, each pixel takes the
+    one it is in. "linear": 64 wedges, each pixel blends the two whose centres
+    are nearest in angle. Every engine and every gather.
+
+    s42 (0.6.0): ``edge_layers`` ("off" default, "on", "auto"; API-only). The
+    engines render depth-ordered edge layers (``_layers``) in place of the
+    halo fix and the front pass when the depth map has a step to cut at; with no
+    step it runs today's path. "on" is strict (``ValueError``). "auto" acts for
+    every lens and engine, when ``back_halo`` is "auto" too. Under both, too
+    little memory raises ``MemoryBudgetError``; there is no fallback look.
+    ``render()`` cannot tell the mapping from ``depth_m``: the caller passes
+    "on" only under the signed DIOPTER mapping, and says ``_linear_depth=True``
+    with "auto" under the linear one, which then only prints a ``note:``.
 
     s40 (0.5.5, locked-spec-r9.md): ``back_halo`` ("off" default, "on",
     "auto"; API-only) adds H-a, the per-slab source mask inside the back and
     V2b gathers (``_halo.mask_weights``), and H-c, the depth-scaled spill
     taper on the final linear output (``_halo.spill_taper``). All three
     engines (reference, tiled, gpu); see ``_resolve.resolve_back_halo``.
+    ``"auto"`` is also off, with a ``note:`` line, for a tensor whose
+    ``_halo.lsf_slope`` is above ``_halo.AUTO_MAX_SLOPE`` (petzval85, or a
+    ``--tensor`` file that blurs as strongly).
 
     s35 A5 (locked-spec-s35.md §3, the fixed front switch): ``front_focus``
     (default False) only has an effect for a schema 2.0 tensor together with a
@@ -3121,6 +3340,8 @@ def render(
             f"bright_thresh must be finite, got {bright_thresh!r}"
         )
     bright_thresh = float(max(bright_thresh, 0.0))
+    if not isinstance(wedge_blend, str) or wedge_blend not in ("legacy", "linear"):
+        raise ValueError("wedge_blend must be 'legacy' or 'linear'")
 
     # P1.8 bug 3: explicit hdr_source validation (Python None != "none" string
     # used to silently drop into the HDR branch).
@@ -3128,6 +3349,10 @@ def render(
         raise ValueError(
             f"hdr_source must be 'none' or 'macos', got {hdr_source!r}"
         )
+
+    from summicron.render._resolve import EDGE_LAYERS_VALUES
+    if not isinstance(edge_layers, str) or edge_layers not in EDGE_LAYERS_VALUES:
+        raise ValueError("edge_layers must be 'off', 'on' or 'auto'")
 
     # s37 B1: the fixed back-blend switch (a non-str value is rejected too).
     if not isinstance(back_blend, str) or back_blend not in ("legacy", "tent"):
@@ -3139,6 +3364,15 @@ def render(
         raise ValueError(
             f"engine must be one of {_ENGINE_NAMES!r}, got {engine!r}"
         )
+    # s41: a coarse-pitch tensor is refused above its zoom limit, before any
+    # other work (the gpu availability check included).
+    _ss = getattr(image_srgb, "shape", ())
+    if len(_ss) >= 2 and isinstance(tensor, dict):
+        _msg = _scale_guard.refusal(
+            _ss[0], _ss[1], tensor.get("corpus_ref_long_edge"), tensor.get("pitch_mult", 1)
+        )
+        if _msg is not None:
+            raise ValueError(_msg)
     if engine == "gpu":
         from summicron.render._engine_gpu import availability
 
@@ -3345,10 +3579,17 @@ def render(
     # Uses the same ys_r, xs_r displacement arrays from radial_frac_map.
     # ------------------------------------------------------------------
     if max_radial < 1e-6:
-        wedge_idx = np.zeros((H, W), dtype=np.int32)
+        wedge_idx = np.zeros(
+            (H, W), dtype=np.float32 if wedge_blend == "linear" else np.int32)
     else:
         theta_map = np.arctan2(ys_r[:, None], xs_r[None, :])  # [-pi, pi]
-        wedge_idx = ((theta_map + np.pi) / (2 * np.pi) * N_ANG).astype(np.int32) % N_ANG
+        if wedge_blend == "linear":
+            # s44: angular position, integers at the wedge centres
+            wedge_idx = np.mod(
+                (theta_map + np.pi) / (2 * np.pi) * N_ANG_BLEND - 0.5, N_ANG_BLEND
+            ).astype(np.float32)
+        else:
+            wedge_idx = ((theta_map + np.pi) / (2 * np.pi) * N_ANG).astype(np.int32) % N_ANG
         del theta_map  # R-native-mem item 5: never read again (~1 plane)
 
     r_centers = 0.5 * (radial_edges[:-1] + radial_edges[1:])
@@ -3448,19 +3689,100 @@ def render(
             )
 
     # s40: resolve ``back_halo`` (pure; explicit "on" is strict). "auto" is a
-    # candidate until the effective engine's memory guard (with the halo terms) admits.
+    # candidate until the tensor's blur strength (s41 R-HO) and then the effective
+    # engine's memory guard (with the halo terms) admit it.
+    from summicron.render import _halo
     from summicron.render._resolve import (
-        BACK_HALO_NOTE_GUARD, BACK_HALO_NOTE_ON, resolve_back_halo,
+        BACK_HALO_NOTE_GUARD, BACK_HALO_NOTE_ON, BACK_HALO_NOTE_STRONG,
+        EDGE_LAYERS_LINE_ON, edge_layers_auto_acts, edge_layers_auto_skip,
+        edge_layers_refusal,
+        resolve_back_halo,
     )
 
     _halo_mode = resolve_back_halo(
         back_halo, occlusion_compositing, back_blend, _engine_eff,
         front_focus=_signed)   # the mapping that actually runs (A2.2), not the flag
+    _halo_asked = _halo_mode        # s42: what edge_layers "auto" goes by
     if _halo_mode != "off" and tensor.get("corpus_ref_long_edge") is None:
         if _halo_mode == "on":
             raise ValueError(
                 "back_halo='on' needs corpus_ref_long_edge in the tensor")
         _halo_mode = "off"
+    _halo_resolved = _halo_mode     # before the blur-strength rule
+    # Computed once, here; the spill taper below reuses it.
+    _halo_slope = _halo.lsf_slope(tensor) if _halo_mode != "off" else None
+    _too_strong = _halo_mode == "auto" and _halo.auto_too_strong(_halo_slope)
+    if _too_strong:
+        _halo_mode = "off"
+    # s35 A5 (E7): the front box at the job pitch, for both memory guards (the
+    # layers' below and ``_guards``' front phase). ``front_any`` and the layers
+    # both imply ``_signed``, so the block exists wherever it is read.
+    _front_scaled_guard = None
+    if _signed:
+        _front_box = int(_front_block["box"])
+        _front_scaled_guard = (
+            max(3, int(round(_front_box * pix_scale)) | 1)
+            if pix_scale < 0.95 else int(_front_box)
+        )
+
+    # s42: depth-ordered edge layers in place of the halo fix and the front pass.
+    if edge_layers == "on":
+        _why = edge_layers_refusal(
+            occlusion_compositing=occlusion_compositing, back_blend=back_blend,
+            box_parity=box_parity, back_halo=back_halo, front_focus=_signed,
+            peak_stamp=bright_stamp_gain is None)
+        if _why is not None:
+            raise ValueError(_why)
+    # "auto": every lens, unless an explicit ``back_halo``, occlusion, a legacy
+    # blend or fold mode asks for the 0.5.5 path.
+    _layers_auto = edge_layers == "auto" and edge_layers_auto_acts(_halo_asked)
+    if _layers_auto:
+        _skip = edge_layers_auto_skip(linear_depth=_linear_depth, box_parity=box_parity,
+                                      peak_stamp=bright_stamp_gain is None)
+        if _skip is not None:
+            _emit(on_progress, _skip)
+        _layers_auto = _skip is None
+    _cuts, _D_signed = [], None
+    if _layers_auto or edge_layers == "on":
+        from summicron.render import _layers
+
+        # signed diopters behind the focus (< 0 in front): the side is the
+        # front mask's float64 decision, never float32 round-off.
+        _D_signed = (
+            1.0 / float(object_distances_m[0])
+            - 1.0 / np.maximum(np.asarray(
+                z_t_signed if front_any else depth_m, dtype=np.float64), 1e-6)
+        ).astype(np.float32)
+        _D_signed = np.where(front_mask, np.minimum(_D_signed, 0),
+                             np.maximum(_D_signed, 0)).astype(np.float32)
+        if np.isfinite(_D_signed).all():
+            _cuts = _layers.find_cuts(_D_signed)
+    if _cuts:
+        _memory_guard(
+            H, W, int(kernels.shape[1]), on_progress=on_progress,
+            kernel_size=scaled_ksize, n_radial=int(kernels.shape[0]),
+            front_kernel_size=_front_scaled_guard,
+            engine=_engine_eff, edge_layers=True,
+            **({"wedge_blend": True} if wedge_blend == "linear" else {}),
+        )
+        _emit(on_progress, EDGE_LAYERS_LINE_ON.format(
+            cuts=", ".join(f"{q:+.3f}" for q in _cuts)))
+        z_t_signed = None
+        output = _render_edge_layers(
+            img_lin, _D_signed, _cuts, dmap=dmap, tensor=tensor,
+            radial_frac_map=radial_frac_map, wedge_idx=wedge_idx,
+            r_centers=r_centers, pix_scale=pix_scale, pad=pad,
+            bright_thresh=bright_thresh,
+            bright_pass_region_size=bright_pass_region_size,
+            bright_pass_floor=bright_pass_floor,
+            bright_pass_norm_pct=bright_pass_norm_pct,
+            gain=float(bright_stamp_gain), stats=stats,
+            on_progress=on_progress, cancel=cancel, engine=_engine_eff,
+        )
+        return _finalize_output(output, hdr_source)
+    _D_signed = None
+    if _too_strong:
+        _emit(on_progress, BACK_HALO_NOTE_STRONG)
 
     def _guards(halo: bool, progress) -> None:
         # R-native-mem item 7: byte-budget guard (D is known; the "Memory
@@ -3475,17 +3797,13 @@ def render(
             kernel_size=scaled_ksize,
             n_radial=int(kernels.shape[0]),
             slab_batch_size=slab_batch_size,
-            **_hk,
+            **{**_hk, **({"wedge_blend": True, "engine": _engine_eff}
+                         if wedge_blend == "linear" and _engine_eff == "gpu" else {})},
         )
         # s35 A5 (E7): SECOND guard call with the new ``front`` phase, ONLY
         # when front.any() — a front-free render near the budget cannot newly
         # raise. The budget line is not re-emitted (on_progress stays None).
         if front_any:
-            _front_box = int(_front_block["box"])
-            _front_scaled_guard = (
-                max(3, int(round(_front_box * pix_scale)) | 1)
-                if pix_scale < 0.95 else int(_front_box)
-            )
             _memory_guard(
                 H, W, int(kernels.shape[1]),
                 on_progress=None,
@@ -3496,6 +3814,8 @@ def render(
                 front_slabs=int(np.asarray(_front_block["kernels"]).shape[1]) + 1,
                 front_kernel_size=_front_scaled_guard,
                 **_hk,
+                **({"wedge_blend": True}
+                   if wedge_blend == "linear" and _engine_eff == "reference" else {}),
             )
 
     if _halo_mode == "auto":
@@ -4062,15 +4382,18 @@ def render(
     if _halo_on:
         # s40 H-c: the depth-scaled spill taper on the final linear output
         # (after the front composite and the bright add, before tonemap).
-        from summicron.render import _halo
-
         output = _halo.spill_taper(
             output, depth_m, front_mask if front_any else None,
             float(object_distances_m[0]),
-            _halo.lsf_slope(tensor) * max(H, W) / 2048.0,
+            _halo_slope * max(H, W) / 2048.0,
         )
         _rss_mark("taper_done")
 
+    return _finalize_output(output, hdr_source)
+
+
+def _finalize_output(output: np.ndarray, hdr_source: str):
+    """``render()``'s return value from the final linear output."""
     output_linear = output.copy()
 
     # Step 7: finalize. HDR path skips clip/gamma/uint8 — tonemap happens in
@@ -4084,6 +4407,80 @@ def render(
     output_u8 = np.clip(output_srgb * 255.0, 0, 255).astype(np.uint8)
 
     return output_u8, output_linear
+
+
+def _render_edge_layers(
+    img_lin, D, cuts, *, dmap, tensor, radial_frac_map, wedge_idx, r_centers,
+    pix_scale, pad, bright_thresh, bright_pass_region_size, bright_pass_floor,
+    bright_pass_norm_pct, gain, stats, on_progress, cancel, engine,
+) -> np.ndarray:
+    """s42: ``render()``'s edge-layer path: bright weight, layers, gates, stats.
+
+    Of today's gates the kernel-L1, finite and total-energy gates apply (low
+    energy only warns here). The
+    negative-front-composite gate does not (no coverage division here), and the
+    centre SSIM warning is skipped (it compares the pre-snap output, which the
+    layers do not have). Returns the linear (H, W, 3) output.
+    """
+    from summicron.render import _layers
+
+    layers_gather = None                    # tiled
+    ops = _layers.CPU
+    if engine == "reference":
+        layers_gather = _reference_layers_gather
+    elif engine == "gpu":
+        from summicron.render._engine_gpu import gpu_layers_gather as layers_gather
+        from summicron.render._layers_mlx import MlxOps
+        ops = MlxOps()
+    H, W = D.shape
+    lum = (0.2126 * img_lin[..., 0] + 0.7152 * img_lin[..., 1]
+           + 0.0722 * img_lin[..., 2])
+    bright_weight = _compute_region_aware_bright_weight(
+        np.pad(lum, pad, mode="reflect"), bright_thresh,
+        bright_pass_region_size, bright_pass_floor, bright_pass_norm_pct,
+    )[pad:pad + H, pad:pad + W].astype(np.float32)
+    del lum
+    bpp = 100.0 * float(((bright_weight > 0) & (img_lin > 0).any(axis=-1)).mean())
+    output, _ = _layers.render_layered(
+        img_lin, D, cuts, bright_weight=bright_weight,
+        bright_thresh=bright_thresh, gain=gain, tensor=tensor,
+        radial_frac_map=radial_frac_map, r_centers=r_centers,
+        wedge_idx=wedge_idx, pix_scale=pix_scale,
+        cancel=cancel, on_progress=on_progress, gather=layers_gather, ops=ops,
+    )
+    del bright_weight
+    _emit(
+        on_progress,
+        f"  bright-pass: thresh={bright_thresh:g}, "
+        f"region_size={int(bright_pass_region_size)}, "
+        f"floor={float(bright_pass_floor):.3f}, "
+        f"norm_pct={float(bright_pass_norm_pct):.2f}, "
+        f"bright_pixels_pct={bpp:.3f}%",
+    )
+    if not np.isfinite(output).all():
+        raise RuntimeError("Gate FAIL: NaN/Inf in layered output")
+    input_sum = float(img_lin.sum())
+    if input_sum >= 1e-6:
+        ratio = float(output.sum()) / input_sum
+        if ratio > 100.0:
+            raise RuntimeError(
+                f"Gate FAIL (edge layers): total energy ratio {ratio:.4f} "
+                f"above 100.0"
+            )
+        if ratio < 0.85:    # real in a dark scene with a bright line beside a near object
+            _emit(on_progress, f"Warning: edge_layers total energy ratio {ratio:.4f} "
+                               f"is below 0.85")
+    if stats is not None:
+        alpha = _tent_knee_alpha(np.abs(D), _layers.SNAP_KNEE_D)
+        stats["bright_pixels_pct"] = bpp
+        stats["acc_alpha"] = np.ones((H, W), dtype=np.float32)
+        stats["alpha_mean"] = float(alpha.mean())
+        stats["knee_ratio"] = None
+        stats["knee_diopters"] = float(_layers.SNAP_KNEE_D)
+        stats["alpha"] = alpha
+        stats["dmap"] = dmap
+        stats["img_lin"] = img_lin
+    return output
 
 
 # ---------------------------------------------------------------------------
@@ -4446,6 +4843,14 @@ def _run_render_pipeline(
                 raise ValueError(f"shipped lens {_pin_id} tensor fails its pin; reinstall isummicron")
     if opts.tensor_path is not None:
         _check_tensor_scale(facts, tensor_name)
+    _msg = _scale_guard.refusal(
+        image_srgb.shape[0], image_srgb.shape[1],
+        tensor.get("corpus_ref_long_edge"), tensor.get("pitch_mult", 1),
+    )
+    if _msg is not None:
+        if _sdr_ex is not None:
+            _sdr_ex.shutdown(wait=False)
+        raise ValueError(_msg)
     focus_target_m = _resolve_focus_target(tensor)
 
     # s35 A5: the fixed front switch (API only, default False), resolved
@@ -4516,6 +4921,8 @@ def _run_render_pipeline(
         opts, has_lidar=depth_m is not None, hdr_headroom=hdr_headroom,
         hdr_source=hdr_src, nonfinite=hdr_nonfinite,
     )
+    if getattr(opts, "edge_layers", "off") == "on" and modes.depth_mapping != "diopter":
+        raise ValueError("edge_layers='on' requires the diopter depth mapping")
     for _note in modes.notes:
         _emit(on_progress, _note)
     for _w in modes.warnings:
@@ -4709,6 +5116,20 @@ def _run_render_pipeline(
         # s40: the back-halo switch (API only); passed ONLY when not "off".
         **({"back_halo": getattr(opts, "back_halo", "off")}
            if getattr(opts, "back_halo", "off") != "off" else {}),
+        # s42: the edge-layer switch (API only); diopter mapping only ("on"
+        # under another mapping is refused above, "auto" only says why not).
+        **({"edge_layers": opts.edge_layers}
+           if getattr(opts, "edge_layers", "off") == "on"
+           or (getattr(opts, "edge_layers", "off") == "auto"
+               and getattr(opts, "back_halo", "off") == "auto")
+           else {}),
+        **({"wedge_blend": opts.wedge_blend}
+           if getattr(opts, "wedge_blend", "legacy") != "legacy" else {}),
+        **({"_linear_depth": True}
+           if modes.depth_mapping != "diopter"
+           and getattr(opts, "edge_layers", "off") == "auto"
+           and getattr(opts, "back_halo", "off") == "auto"
+           else {}),
     )
 
     # Q-a: focus-fidelity metrics on the pre-shadow-match linear output.

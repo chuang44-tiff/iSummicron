@@ -310,7 +310,9 @@ def test_defaults_and_signatures():
     sig = inspect.signature(cv._build_basis_kernel).parameters
     assert sig["box_parity"].kind is inspect.Parameter.KEYWORD_ONLY and sig["box_parity"].default == "legacy"
     f = {f.name for f in dataclasses.fields(RenderOptions)}
-    assert "box_parity" in f and "wedge_blend" not in f
+    assert "box_parity" in f and "wedge_blend" in f
+    assert RenderOptions(image_path=Path("x.png")).wedge_blend == "linear"               # s44
+    assert inspect.signature(cv.render).parameters["wedge_blend"].default == "legacy"
     for fn in (cv._scatter_one_slab_fixed_d_basis, cv._layered_gather_diffuse, cv._v2b_behind):
         assert inspect.signature(fn).parameters["box_parity"].default == "legacy"
     from summicron.render import _front as fr

@@ -19,8 +19,8 @@ What the REPIN commit must deliver, attacked from the outside:
   defaults (R11.5 O-7b; the engine entry points are covered by
   test_s37_engine_{tiled,gpu}.py); no ``--back-blend`` / ``--box-parity``
   / ``--wedge-blend`` CLI option (Q8: API-only); the CLI argument surface and the
-  0.5.0 tombstones are unchanged from 3bf0b0b; no ``wedge_blend`` anywhere in the
-  package (P9 is 0.5.5); ``N_ANG`` stays 8.
+  0.5.0 tombstones are unchanged from 3bf0b0b; ``wedge_blend`` (P9, s44) is
+  API-only and absent from the CLI and the GUI; ``N_ANG`` stays 8.
 
 Self-contained: synthetic PNG scenes and synthetic v1/v2 tensors are built in
 ``tmp_path``; only ``summicron.depth.estimate.extract_lidar_depth`` is patched
@@ -165,6 +165,10 @@ def _patch_depth(monkeypatch, depth):
 
     monkeypatch.setattr(est, "extract_lidar_depth",
                         lambda p, target_hw=None, **kw: depth.copy())
+    # s42: the tent/odd switches and knee lines checked here belong to the path
+    # without edge layers, which the default takes when no depth step is found.
+    from summicron.render import _layers
+    monkeypatch.setattr(_layers, "find_cuts", lambda D, *a, **k: [])
 
 
 SCENE_KW = dict(
@@ -194,7 +198,9 @@ def test_render_defaults_stay_legacy():
     assert sig.parameters["back_blend"].default == "legacy"
     assert sig.parameters["box_parity"].default == "legacy"
     assert sig.parameters["front_focus"].default is False
-    assert "wedge_blend" not in sig.parameters
+    w = sig.parameters["wedge_blend"]                 # s44
+    assert w.default == "legacy" and w.kind is inspect.Parameter.KEYWORD_ONLY
+    assert list(sig.parameters)[-1] == "wedge_blend"
 
 
 def test_switch_values_closed_set():
@@ -213,13 +219,17 @@ def test_switch_values_closed_set():
 
 
 def test_no_wedge_blend_anywhere():
-    """P9 (smooth wedges) is 0.5.5: no switch, field, keyword or token."""
-    fields = {f.name for f in dataclasses.fields(RenderOptions)}
-    assert "wedge_blend" not in fields
+    """P9 (s44): an API-only switch; no CLI argument and nothing in the GUI."""
+    fields = {f.name: f.default for f in dataclasses.fields(RenderOptions)}
+    assert fields["wedge_blend"] == "linear"
     assert cv.N_ANG == 8
+    with pytest.raises(ValueError, match="wedge_blend must be 'legacy' or 'linear'"):
+        RenderOptions(image_path=Path("x.png"), wedge_blend="smooth")
     pkg = Path(cv.__file__).resolve().parents[1]
-    hits = [str(p.relative_to(pkg)) for p in pkg.rglob("*.py")
-            if "wedge_blend" in p.read_text(encoding="utf-8", errors="replace")]
+    cli = [pkg / "render" / "_render_args.py", *pkg.glob("*cli*.py")]
+    hits = [str(p.relative_to(pkg)) for p in [*cli, *(pkg / "gui").rglob("*")]
+            if p.is_file() and p.suffix in (".py", ".js", ".html")
+            and any(t in p.read_text(encoding="utf-8", errors="replace") for t in ("wedge_blend", "wedge-blend"))]
     assert hits == [], f"wedge_blend found in {hits}"
 
 

@@ -33,6 +33,13 @@ TAPER_J_WIDTH = 0.3
 TAPER_REACH = 4  # px per coarse cell (reach = 4 k)
 _BLOCK = 256
 
+# ``back_halo="auto"`` stays off above this blur growth (``lsf_slope``, sigma px
+# at 2048 per diopter; user ruling R-HO, s41). With strong blur the mask removes
+# spill the lens really has and the 4 px taper leaves a stair-stepped edge.
+# Shipped lenses: 35 / 50 / petzval35 give 6.6 to 9.5, petzval85 gives 17.3.
+# An explicit "on" is not affected.
+AUTO_MAX_SLOPE = 12.0
+
 
 def _smoothstep(t):
     t = np.clip(t, 0.0, 1.0)
@@ -118,6 +125,11 @@ def lsf_slope(tensor) -> float:
     std = float(np.sqrt((w * (x - mu) ** 2).sum()))
     ref = float(tensor["corpus_ref_long_edge"])
     return std * 2048.0 / ref / float(D[j])
+
+
+def auto_too_strong(slope: float) -> bool:
+    """True when ``back_halo="auto"`` must resolve to off for this ``lsf_slope``."""
+    return bool(slope > AUTO_MAX_SLOPE)
 
 
 def taper_scale(H: int, W: int) -> int:

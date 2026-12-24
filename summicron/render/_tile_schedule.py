@@ -78,10 +78,14 @@ def tile_weights(radial_frac_map, wedge_idx, r_centers, tile):
     return basis, wedge_idx[y0:y1, x0:x1]
 
 
-def wedge_weight(basis_ri, wedge, a):
-    """The reference expression for ``w_ang``."""
-    angular_mask = (wedge == a).astype(np.float32)
-    return (basis_ri * angular_mask).astype(np.float32)
+def wedge_weight(basis_ri, wedge, a, hats=None):
+    """The reference expression for ``w_ang``. ``hats`` (a dict owned by one
+    tile) keeps wedge ``a``'s angular weight for the tile's other radial bins."""
+    if hats is None:
+        return (basis_ri * _cv._angle_weight(wedge, a)).astype(np.float32)
+    if a not in hats:
+        hats[a] = _cv._angle_weight(wedge, a)
+    return (basis_ri * hats[a]).astype(np.float32, copy=False)
 
 
 @dataclass
@@ -90,7 +94,7 @@ class TileStats:
 
     bmax: np.ndarray       # (nt, Nr) float32   max of basis[ri] in the tile
     bpos: np.ndarray       # (nt, Nr) bool      (basis[ri] > 0).any()
-    wmax: np.ndarray       # (nt, Nr, N_ANG) float32   max of w_ang
+    wmax: np.ndarray       # (nt, Nr, wedges) float32   max of w_ang
     wpos: np.ndarray       # (nt, Nr, N_ANG) bool      (w_ang > 0).any()
     has_bright: np.ndarray  # (nt,) bool  input window (halo included) != 0
     gmax_ri: np.ndarray = field(init=False)
@@ -105,13 +109,18 @@ class TileStats:
 def _wedge_masks(wt):
     """``[(a, wt == a)]`` for the wedges present in the tile (an absent wedge has
     an all-zero ``w_ang``: weight 0, never positive)."""
-    return [(a, m) for a in range(_cv.N_ANG) if (m := (wt == a)).any()]
+    return [(a, m) for a in range(_cv._wedge_count(wt))
+            if (m := (_cv._angle_weight(wt, a) > 0)).any()]
 
 
 def _compact_ok(rf_crop, wt, nr):
     """The compact (two-plane) form applies: >= 2 radial bins and wedge ids in
     ``0 .. N_ANG - 1`` (always true for the renderer's own maps)."""
-    return nr >= 2 and wt.size > 0 and int(wt.min()) >= 0 and int(wt.max()) < _cv.N_ANG
+    if nr < 2 or wt.size == 0 or wt.min() < 0:
+        return False
+    # a float map may round up to the wedge count itself (the first wedge's centre)
+    top = _cv._wedge_count(wt)
+    return bool(wt.max() <= top if wt.dtype.kind == "f" else wt.max() < top)
 
 
 def _tile_compact(rf_crop, r_centers):
@@ -139,11 +148,26 @@ def _tile_compact(rf_crop, r_centers):
 
 def _segments(ri_lo, wt, lo, hi, nr, nz=None, want_max=True):
     """Per-(plane, wedge) reductions of the compact planes, as arrays shaped
-    ``(nr, N_ANG)``: ``(wmax, wpos)`` where ``wmax[r, a]`` is the max of
-    ``basis[r]`` over wedge ``a`` (0 if none) and ``wpos[r, a]`` is
-    ``(basis[r] > 0 [& nz]).any()`` over it. One stable radix sort by
+    ``(nr, wedges)``: ``(wmax, wpos)`` where ``wmax[r, a]`` is the max of
+    ``w_ang`` of bin ``r`` and wedge ``a`` (0 if none) and ``wpos[r, a]`` is
+    ``(w_ang > 0 [& nz]).any()``. In a float (blended) map a pixel belongs to
+    two different wedges, so the two sides are reduced apart and combined."""
+    na = _cv._wedge_count(wt)
+    if wt.dtype.kind != "f":
+        return _segments_one(ri_lo, wt, lo, hi, nr, na, nz, want_max)
+    out = None
+    for step in (0, 1):
+        a = (np.floor(wt).astype(np.int32) + step) % na
+        w = _cv._angle_weight(wt, a)
+        got = _segments_one(ri_lo, a, lo * w, hi * w, nr, na, nz, want_max)
+        out = got if out is None else (np.maximum(out[0], got[0]), out[1] | got[1])
+    return out
+
+
+def _segments_one(ri_lo, wt, lo, hi, nr, na, nz=None, want_max=True):
+    """:func:`_segments` for one wedge id per pixel (``lo``/``hi`` already
+    carry that wedge's angular weight). One stable radix sort by
     ``(ri_lo, wedge)`` groups the pixels; ``reduceat`` reduces each group."""
-    na = _cv.N_ANG
     key = (ri_lo.ravel() * na + wt.ravel()).astype(np.uint16)
     order = np.argsort(key, kind="stable")
     ng = (nr - 1) * na
@@ -194,10 +218,13 @@ def tile_stats_row(radial_frac_map, wedge_idx, r_centers, tile, bright_padded, K
         flat = basis.reshape(nr, -1)
         bmax = flat.max(axis=1).astype(np.float32)
         bpos = (flat > 0).any(axis=1)
-        wmax = np.zeros((nr, _cv.N_ANG), np.float32)
-        wpos = np.zeros((nr, _cv.N_ANG), bool)
+        na = _cv._wedge_count(wt)
+        wmax = np.zeros((nr, na), np.float32)
+        wpos = np.zeros((nr, na), bool)
         for a, m in _wedge_masks(wt):
             v = basis[:, m]                       # (nr, n_a)
+            if wt.dtype.kind == "f":
+                v = v * _cv._angle_weight(wt[m], a)
             wmax[:, a] = np.maximum(v.max(axis=1), np.float32(0.0))
             wpos[:, a] = (v > 0).any(axis=1)
     py0, py1, px0, px1 = input_window(tile, K)
@@ -218,20 +245,20 @@ def assemble_stats(rows) -> TileStats:
 
 def joint_support_row(stats: TileStats, ti, sw_tile, radial_frac_map,
                       wedge_idx, r_centers, tile):
-    """Per-tile bank-support flags for one slab: ``(nr, N_ANG + 1)`` bool.
+    """Per-tile bank-support flags for one slab: ``(nr, wedges + 1)`` bool.
 
-    Column ``a`` < N_ANG is ``((w_ang > 0) & (sw != 0)).any()``; the last
+    Column ``a`` < wedges is ``((w_ang > 0) & (sw != 0)).any()``; the last
     column is the is_delta flag ``((w > 0) & (sw != 0)).any()`` (the reference
     ``_support_bbox`` set, non-empty).
     """
-    nr = stats.bpos.shape[1]
-    flags = np.zeros((nr, _cv.N_ANG + 1), bool)
+    nr, na = stats.wpos.shape[1:]
+    flags = np.zeros((nr, na + 1), bool)
     sw_nz = sw_tile != 0
     if not sw_nz.any():
         return flags
     if sw_nz.all():
-        flags[:, : _cv.N_ANG] = stats.wpos[ti]
-        flags[:, _cv.N_ANG] = stats.bpos[ti]
+        flags[:, :na] = stats.wpos[ti]
+        flags[:, na] = stats.bpos[ti]
         return flags
     y0, y1, x0, x1 = tile
     rf = radial_frac_map[y0:y1, x0:x1]
@@ -239,13 +266,13 @@ def joint_support_row(stats: TileStats, ti, sw_tile, radial_frac_map,
     if _compact_ok(rf, wt, nr):
         ri_lo, lo, hi = _tile_compact(rf, r_centers)
         _, wpos = _segments(ri_lo, wt, lo, hi, nr, nz=sw_nz, want_max=False)
-        flags[:, : _cv.N_ANG] = wpos
-        flags[:, _cv.N_ANG] = wpos.any(axis=1)
+        flags[:, :na] = wpos
+        flags[:, na] = wpos.any(axis=1)
         return flags
     basis, wt = tile_weights(radial_frac_map, wedge_idx, r_centers, tile)
     pos = (basis > 0) & sw_nz[None]           # (nr, th, tw)
     # Rows with bpos False are all-False already (basis > 0 never holds there).
-    flags[:, _cv.N_ANG] = pos.reshape(nr, -1).any(axis=1)
+    flags[:, na] = pos.reshape(nr, -1).any(axis=1)
     for a, m in _wedge_masks(wt):
         flags[:, a] = pos[:, m].any(axis=1)
     return flags
@@ -270,14 +297,18 @@ class Unit:
 
 def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
               scaled_ksize, bright_stamp_gain, gmax_ri, gmax_ria, bank_flags,
-              box_parity="legacy", bank_node=None):
+              box_parity="legacy", bank_node=None, stamp=True, pool=None):
     """Weight units of slab ``d`` in reference order (ri ascending, then a
     ascending), with the reference's rotated, renormalised, stamped kernels
     for bank units.
 
     ``gmax_ri`` / ``gmax_ria`` are the full-frame maxima (global skips);
-    ``bank_flags[ri, a]`` (a == N_ANG for is_delta) is True when the unit's
-    ``(w > 0) & (sw != 0)`` set is non-empty anywhere in the frame.
+    ``bank_flags[ri, a]`` (a == wedges for is_delta) is True when the unit's
+    ``(w > 0) & (sw != 0)`` set is non-empty anywhere in the frame. The wedge
+    count is ``gmax_ria.shape[1]``.
+
+    s44: ``stamp=False`` leaves ``kernel_bright`` None (no tile has bright
+    content, nothing reads it); ``pool`` rotates on its threads.
 
     s37 C1: ``box_parity`` (keyword-only; "legacy" default) and ``bank_node``.
     Under "odd" the builder gets ``box_parity="odd"`` and ``is_delta`` is the
@@ -296,6 +327,8 @@ def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
         raise ValueError("bank_node must be None or a non-negative int")
     K = int(scaled_ksize)
     units: list[Unit] = []
+    na = gmax_ria.shape[1]
+    jobs = []            # (unit, kernel_base) still to rotate
     for ri in range(nr):
         if gmax_ri[ri] < 0.01:
             continue
@@ -315,23 +348,37 @@ def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
                 kernels, ri, d if bank_node is None else bank_node,
                 kernel_base, box_parity)
         if is_delta:
-            bank = bool(bank_flags[ri, _cv.N_ANG])
+            bank = bool(bank_flags[ri, na])
             units.append(Unit(ri, None, bank, kernel_base if bank else None))
             continue
-        for a in range(_cv.N_ANG):
+        for a in range(na):
             if gmax_ria[ri, a] < 0.01:
                 continue
-            bank = bool(bank_flags[ri, a])
-            if not bank:
-                units.append(Unit(ri, a, False))
-                continue
+            units.append(Unit(ri, a, bool(bank_flags[ri, a])))
+            if units[-1].bank:
+                jobs.append((units[-1], kernel_base))
+
+    def rotate(job):
+        u, kernel_base = job
+        a = u.a
+        if na == _cv.N_ANG:
             theta_a = (a + 0.5) * (2 * np.pi / _cv.N_ANG) - np.pi
-            rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
-            rotated = _cv.ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)
-            rotated = np.maximum(rotated, 0.0)
-            rotated /= rotated.sum() + 1e-12
+        else:                                   # s44: the blended wedges
+            theta_a = (a + 0.5) * (2 * np.pi / na) - np.pi
+        rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
+        rotated = _cv.ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)
+        rotated = np.maximum(rotated, 0.0)
+        rotated /= rotated.sum() + 1e-12
+        u.kernel = rotated
+        if stamp:
             rotated_bright = _cv._bright_stamp(rotated, bright_stamp_gain)
-            units.append(Unit(ri, a, True, rotated, rotated_bright))
+            u.kernel_bright = rotated_bright
+
+    if pool is None:
+        for job in jobs:
+            rotate(job)
+    else:
+        list(pool.map(rotate, jobs))
     return units
 
 

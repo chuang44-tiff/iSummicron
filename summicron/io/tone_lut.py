@@ -14,6 +14,8 @@ import warnings
 
 import numpy as np
 
+from summicron._strips import pmap, strips
+
 LUMA_W = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 
 _N_BINS = 64
@@ -51,10 +53,15 @@ def _prep(hdr, sdr, hmax):
     reduction sees identical arrays. One stable radix sort replaces 64 full-frame
     mask passes; ``fit_input_tone`` computes it once for both fits.
     """
-    hy = (hdr.astype(np.float32) @ LUMA_W).reshape(-1)
-    sy = (sdr.astype(np.float32) @ LUMA_W).reshape(-1)
+    hy, sy = (y.reshape(-1) for y in pmap(
+        lambda a: a.astype(np.float32) @ LUMA_W, (hdr, sdr)))
     edges = np.geomspace(_LO_EDGE, hmax * 1.01, _N_BINS + 1)
-    idx = np.digitize(hy, edges)
+    idx = np.empty(hy.size, np.intp)
+
+    def digitize(s):
+        idx[s] = np.digitize(hy[s], edges)
+
+    pmap(digitize, strips(hy.size))
     ok = sy > _SDR_FLOOR
     # idx in 0.._N_BINS+1 (<= 65): uint8 -> numpy radix sort (stable).
     code = np.where(ok, idx, 0).astype(np.uint8)
@@ -96,11 +103,10 @@ def fit_input_lut(hdr_lin: np.ndarray, sdr_lin: np.ndarray, _bins=None) -> tuple
     hy, sy, edges, bins = _bins if _bins is not None else _prep(hdr, sdr, hmax)
     xs = [0.0]
     ys = [0.0]
-    for i in range(1, len(edges)):
-        s = bins[i]
-        if s.size > _MIN_PIX:
-            xs.append(float(np.sqrt(edges[i - 1] * edges[i])))
-            ys.append(float(np.median(sy[s])))
+    used = [i for i in range(1, len(edges)) if bins[i].size > _MIN_PIX]
+    for i, med in zip(used, pmap(lambda i: np.median(sy[bins[i]]), used)):
+        xs.append(float(np.sqrt(edges[i - 1] * edges[i])))
+        ys.append(float(med))
     if len(xs) < 3:
         warnings.warn(
             "fit_input_lut: fewer than 3 LUT knots survived; using identity LUT",
@@ -141,17 +147,21 @@ def fit_input_sat(hdr_lin: np.ndarray, sdr_lin: np.ndarray, _bins=None) -> tuple
     hy, sy, edges, bins = _bins if _bins is not None else _prep(hdr, sdr, hmax)
     kx: list[float] = []
     kk: list[float] = []
-    for i in range(1, len(edges)):
+    def one(i):
         s = bins[i]
         if s.size <= _MIN_PIX:
-            continue
+            return None
         r = hdr.reshape(-1, 3)[s].astype(np.float64) / np.maximum(hy[s], 1e-6).astype(np.float64)[:, None] - 1.0
         rp = sdr.reshape(-1, 3)[s].astype(np.float64) / sy[s].astype(np.float64)[:, None] - 1.0
         den = float((r * r).sum())
         if den <= 1e-9:
-            continue
-        kx.append(float(np.sqrt(edges[i - 1] * edges[i])))
-        kk.append(float(np.clip((r * rp).sum() / den, 0.0, 1.2)))
+            return None
+        return float(np.sqrt(edges[i - 1] * edges[i])), float(np.clip((r * rp).sum() / den, 0.0, 1.2))
+
+    for knot in pmap(one, range(1, len(edges))):
+        if knot is not None:
+            kx.append(knot[0])
+            kk.append(knot[1])
     if len(kx) < 2:
         return _identity_sat()
     return np.array(kx), np.array(kk)
@@ -211,6 +221,19 @@ def apply_input_lut(
     exact luma-only behaviour.
     """
     rgb = np.asarray(rgb_lin, dtype=np.float32)
+    if rgb.ndim == 3 and len(rgb) > 1:                  # per pixel: row strips
+        out8 = np.empty(rgb.shape, np.uint8)
+
+        def one(s):
+            out8[s] = _apply_rows(rgb[s], xs, ys, sat)
+
+        pmap(one, strips(len(rgb)))
+        return out8
+    return _apply_rows(rgb, xs, ys, sat)
+
+
+def _apply_rows(rgb, xs, ys, sat):
+    """:func:`apply_input_lut` on a float32 array."""
     rgb = np.nan_to_num(rgb, nan=0.0, posinf=1e6, neginf=0.0)
     rgb = np.maximum(rgb, 0.0)
     y = rgb @ LUMA_W

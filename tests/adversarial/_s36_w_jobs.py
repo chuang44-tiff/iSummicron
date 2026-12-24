@@ -21,6 +21,11 @@ def quick_ok(req, on_line, cancel):
     return fake_job_for_tests(req, on_line, cancel)
 
 
+def ssim_warning(req, on_line, cancel):
+    """A done job that carries the renderer's 'Center SSIM' warning, as ``worker.render_job`` returns it."""
+    return {**quick_ok(req, on_line, cancel), "warnings": ["Center SSIM 0.670 < 0.80"]}
+
+
 def slow_coop(req, on_line, cancel):
     """Runs about 1 s, polling the token every 10 ms (a cooperative renderer), then succeeds like the fake."""
     t_end = time.monotonic() + 1.0

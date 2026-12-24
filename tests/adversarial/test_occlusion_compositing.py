@@ -387,7 +387,7 @@ class TestDiffuseOverEnergyBound:
 
 
 # ---------------------------------------------------------------------------
-# Memory-guard projection (G-mem): occlusion term added, under 12 GB cap
+# Memory-guard projection (G-mem): occlusion term added, under the cap
 # ---------------------------------------------------------------------------
 
 
@@ -395,11 +395,12 @@ class TestMemGuardProjection:
     def test_occlusion_term_added_but_under_cap(self):
         # R-native-mem: ON >= OFF (non-strict, the gather peak is shared) and
         # both stay <= 0.90 x cap at native for k=183 (locked-spec-mem.md §8).
+        # The bound stays 0.90 x 12 GiB: the 12.5 GiB cap must not loosen it.
         off = _CV._estimate_peak_bytes(4284, 5712, 11, occlusion=False)
         on = _CV._estimate_peak_bytes(4284, 5712, 11, occlusion=True)
         assert on >= off, "ON projection must not be below OFF"
         for name, est in (("OFF", off), ("ON", on)):
-            assert est <= 0.90 * _CV.MAX_BYTES, (
+            assert est <= 0.90 * 12 * 1024**3, (
                 f"native-res {name} projection {est/1024**3:.2f} GiB exceeds "
-                f"0.90 x {_CV.MAX_BYTES/1024**3:.0f} GiB cap"
+                f"0.90 x 12 GiB"
             )

@@ -42,6 +42,11 @@ URL_ALLOW_DOCS = (
     "chuang44-tiff.github.io", "www.apache.org", "huggingface.co/depth-anything", "arxiv.org", "doi.org",
     "keepachangelog.com", "semver.org", "github.com/harrisonkramer/optiland",
 )
+# the demo photo changed at 0.6.0 (kitchen pair -> tree pair); {{VERSION}} means the release being prepared
+OLD_PHOTO = VER != "{{VERSION}}" and tuple(int(x) for x in VER.split(".")[:3] if x.isdigit()) < (0, 6, 0) \
+    and "dev" not in VER
+STEM = "Demo_input" if OLD_PHOTO else "Demo_tree_input"
+PORTRAIT = "Demo_portraitmode.HEIC" if OLD_PHOTO else "Demo_tree_portraitmode.HEIC"
 FIGURES = [
     "fig_corner_35_plain_disc.jpg",
     "fig_corner_35_real_lens.jpg",
@@ -51,8 +56,8 @@ FIGURES = [
     "fig_diopter_layers.png",
     "fig_front_vs_back_dark.png",
     "fig_front_vs_back.png",
-    "fig_hdr_kitchen_hair_none_vs_auto.jpg",
-    "fig_hdr_kitchen_lamps_none_vs_auto.jpg",
+    *(["fig_hdr_kitchen_hair_none_vs_auto.jpg", "fig_hdr_kitchen_lamps_none_vs_auto.jpg"] if OLD_PHOTO else
+      ["fig_hdr_tree_edge_none_vs_auto.jpg", "fig_hdr_tree_lights_none_vs_auto.jpg"]),
     "fig_journey_35_s1_onaxis_0p7m_focus.png",
     "fig_journey_35_s2_onaxis_20m.png",
     "fig_journey_35_s3_20m_corner.png",
@@ -67,7 +72,7 @@ FIGURES = [
     "fig_psf_grid_50.png",
     "fig_wedges_8_dark.png",
     "fig_wedges_8.png",
-    "fig_kitchen_4up.jpg",
+    *(["fig_kitchen_4up.jpg"] if OLD_PHOTO else ["fig_tree_4up.jpg", "fig_tree_lenses_35_50_petzval35.jpg"]),
     "fig_xmas_35_plain_disc.jpg",
     "fig_xmas_35_real_lens.jpg",
     "fig_xmas_50_plain_disc.jpg",
@@ -78,9 +83,10 @@ FIGURES = [
     "fig_report054_crop_lens35.png",
     "fig_report054_detail_vs_distance.png",
 ]
-ASSETS = [f"isummicron-{VER}-py3-none-any.whl", f"isummicron-{VER}.tar.gz", "Demo_input.HEIC",
-          "Demo_portraitmode.HEIC", "SHA256SUMS", "Demo_input_before.jpg", "Demo_input_after.jpg",
-          "Demo_input_before_edge.jpg", "Demo_input_after_edge.jpg", *FIGURES, "isummicron_pipeline.html"]
+ASSETS = [f"isummicron-{VER}-py3-none-any.whl", f"isummicron-{VER}.tar.gz", f"{STEM}.HEIC", PORTRAIT, "SHA256SUMS",
+          f"{STEM}_before.jpg", f"{STEM}_after.jpg", f"{STEM}_before_edge.jpg", f"{STEM}_after_edge.jpg",
+          *FIGURES, "isummicron_pipeline.html",
+          *([] if OLD_PHOTO else ["isummicron_layers.html"])]
 REMOVED_FLAGS = {"--dof-m", "--kernel-centring", "--radial-blend-mode", "--layered-gather",
                  "--r-blend-strength", "--bright-pass-knee", "--dual-tensor", "--working-long-edge"}
 EXTRA_FLAGS = {"--help", "--ignore-missing", "--no-show", "--image", "--tensor", "--depth-source"}
@@ -383,10 +389,10 @@ def test_t6_output_name_matches_save_results(tmp_path, capsys):
     from summicron.render.convolve import save_results
 
     # the quick start (default look) records its options in the name: guided depth, diopter gain 1.00 (the fixed 0.5.0 auto gain), input-lut tone
-    p = save_results(np.zeros((4, 4, 3), np.uint8), "Demo_input", tmp_path, downres=2048,
+    p = save_results(np.zeros((4, 4, 3), np.uint8), STEM, tmp_path, downres=2048,
                      name_suffix="_gd_dio1.00_tlut")
     capsys.readouterr()
-    assert p.name == "Demo_input_r2048_rendered_gd_dio1.00_tlut.jpg"
+    assert p.name == f"{STEM}_r2048_rendered_gd_dio1.00_tlut.jpg"
     assert p.name in _read(DOCROOT / "docs" / "usage.md")
 
 
@@ -428,7 +434,7 @@ def test_t7_changelog_links():
             # a release link is the tag URL; from 0.5.0 on it may instead compare with the previous release
             prev = versions[versions.index(v) + 1] if versions.index(v) + 1 < len(versions) else None
             ok = [f"{BASE}/releases/tag/v{v}"]
-            if v in ("0.5.0", "0.5.1", "0.5.2", "0.5.2.1", "0.5.3", "0.5.3.1", "0.5.4", "0.5.4.1", "0.5.5"):
+            if tuple(int(x) for x in v.split(".")) >= (0, 5, 0):
                 ok = [f"{BASE}/compare/v{prev}...v{v}"]  # 0.5.0 carries the compare link (the first diff-sized release)
             assert refs[v] in ok, (v, refs[v])
     body = re.search(rf"(?ms)^## \[{re.escape(versions[0])}\][^\n]*\n(.*?)(?=^## \[|^\[[^\]]+\]:)", text)

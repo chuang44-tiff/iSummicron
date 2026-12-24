@@ -33,11 +33,13 @@ Calls (Python method name = JS name)
     metres). ``snapXY`` is stub-only: the prepared point the tap snapped to (``null`` when
     the tap hit one; the depth is read there). A real bridge always sends ``null``.
  4. ``listLenses()`` -> ``[{id, name, focalMm, fNumber, citation, line1, line2,
-    apertureAssumed, stripUrl}]``; ``stripUrl`` is always ``null`` and is not read (field strip
+    apertureAssumed, stripUrl, tag?, shownAs?, design?, maxLongEdge?}]``; ``stripUrl`` is always ``null`` and is not read (field strip
     cut). ``line1`` and ``line2`` are the two fixed short lines of the lens card (an addition to
     the draft); ``citation`` is the full public sentence, for the row tooltip. The aperture note
     text is never forwarded. A row also carries ``tag`` and ``shownAs`` only when it must be told apart
-    from another lens of the same focal length and f-number (``lenses.with_tags``).
+    from another lens of the same focal length and f-number (``lenses.with_tags``). ``maxLongEdge`` (additive,
+    contract stays 1) is present only for a lens with a coarse tensor: the longest edge in px the GUI renders
+    with it (2048); the page disables Full and 4096 in the export form for a photo above it.
  5. ``startPreview({imageId, lensId, focusXY, exact?})`` -> ``{jobId}``; ``exact`` true asks for
     the exact engine (the page's retry after an ``error`` of kind ``tiled-refused``).
  6. ``startFullSize({imageId, lensId, focusXY, size: "full"|4096|2048|"auto", exact,
@@ -68,14 +70,17 @@ name in ``record.type``. The page defines ``window.bridgeEvent`` before the firs
   other``. ``step`` and ``steps`` are set during ``blur`` only. ``stopping`` is true once a
   cancel was requested (and the job cannot stop yet).
 * ``note``: ``{jobId | null, code, params}``. Codes: ``depth-lidar, hdr-tone, sdr,
-  engine-fast, engine-exact, reduced, exact-retry, sharpness, other`` and the stub's
+  engine-fast, engine-exact, reduced, lens-limit, exact-retry, sharpness, other`` and the stub's
   ``demo-predates`` (the only demo code the stub emits).
 * ``done``: ``{jobId, kind: "preview"|"fullsize", imageUrl | null, w, h, scale, anchorM |
-  null, settings: {depth, hdr, toneMatched, engine}, reducedBy: "memory-cap"|"guard"|null,
+  null, settings: {depth, hdr, toneMatched, engine}, reducedBy: "memory-cap"|"guard"|"lens-limit"|null,
   unmapped, elapsedS}`` plus the additions ``imageId, lensId, focusXY`` (the point the
   picture is FOR; in the demo this is the prepared point a tap snapped to). ``imageUrl``
   is ``null`` and ``demoNoFull`` true (``w``, ``h`` 0) when the demo has no full-size
   picture for that point.
+  ``reducedBy`` is ``"lens-limit"`` (additive, as ``tag``/``shownAs``) when the lens has a ``maxLongEdge`` below
+  the photo's long edge and the render ran at exactly that cap (an explicit 2048 included, not a render the
+  memory guard cut lower); ``done`` then emits note ``lens-limit`` (``{px}``) instead of ``reduced``.
 * ``cancelled``: ``{jobId}``
 * ``error``: ``{jobId, kind, suggestionPx | null, exc}``; ``exc`` is the exception class
   name only.
@@ -120,7 +125,7 @@ PROFILES = {
 EXACT_FACTOR = {"preview": 3.0, "full": 7.0}
 TAIL_FORCED_S = 6.0
 N_SLABS = 11
-SYNTH_LENS_IDS = ("demo-24", "demo-28", "demo-75", "demo-85")
+SYNTH_LENS_IDS = ("demo-24", "demo-28", "demo-75", "demo-90")
 BAD_INPUT = {"error": "bad-input"}
 
 
@@ -161,7 +166,7 @@ _PRELUDE = ("Loading image: demo.heic", "Downres: 5712x4284 -> 2048x1536", "Load
             "Resolved: hdr_source=macos depth_source=lidar depth_guided=on depth_mapping=diopter tonemap=input-lut",
             "  diopter: anchor_m=0.6180 gain=1.000 cap=1.3786 (physical)",
             "  bright-pass thr: 1.79812 (auto, H(0.9)=1.63466)", "Rendering (hdr_source=macos)...",
-            "  Memory budget: H=2048 W=1536 D=11 -> ~2.08 GiB peak; cap 12.0 GiB.")
+            "  Memory budget: H=2048 W=1536 D=11 -> ~2.08 GiB peak; cap 12.5 GiB.")
 _TAIL = ("  layered_gather: active_slabs=7/11, acc_alpha mean=1.000, holes=0 pixels",
          "  bright-pass: thresh=1.79812, region_size=31, floor=0.100, norm_pct=99.00",
          "  α-blend: D_KNEE_LAYERED=0.1, alpha_mean=0.245", "Done.")
@@ -780,7 +785,7 @@ class StubBridge(_SchedulerBase):
     def _lens_entries(self) -> list:
         entries = lenses.list_lenses()
         if self._flags.get("six-lenses"):
-            synth = list(zip(SYNTH_LENS_IDS, (24.0, 28.0, 75.0, 85.0), strict=True))
+            synth = list(zip(SYNTH_LENS_IDS, (24.0, 28.0, 75.0, 90.0), strict=True))
             entries += [lenses.entry_from_meta(i, {"efl_mm": f, "epd_mm": f / 2.0, "apertures_assumed": True,
                                                    "lens_citation": "Synthetic test lens, no renders"})
                         for i, f in synth]
@@ -970,8 +975,8 @@ class StubBridge(_SchedulerBase):
             if asset is None or self._flags.get("no-full-asset"):
                 url, w, h, scale, no_full = None, 0, 0, 1.0, True
             else:
-                px = self._target_px(job, after)
-                reduced_by = self._reduced_by(job, px, after)
+                px = self._target_px(job, after, fw, fh)
+                reduced_by = self._reduced_by(job, px, after, fw, fh)
                 src = self._assets.path(asset)
                 if px is None or px >= max(fw, fh):
                     res_path, w, h, scale = src, fw, fh, 1.0
@@ -980,7 +985,7 @@ class StubBridge(_SchedulerBase):
                     scale = px / float(max(fw, fh))
                 url = self._images.file_url(res_path)
                 if reduced_by:
-                    self._emit("note", jobId=job.id, code="reduced", params={"px": px})
+                    self._emit("note", jobId=job.id, code="lens-limit" if reduced_by == "lens-limit" else "reduced", params={"px": px})
         rec = {"jobId": job.id, "kind": kind, "imageUrl": url, "w": int(w), "h": int(h),
                "scale": round(float(scale), 4), "anchorM": fp.get("anchorM"), "settings": settings,
                "reducedBy": reduced_by, "unmapped": job.unmapped,
@@ -996,18 +1001,30 @@ class StubBridge(_SchedulerBase):
                     self._held.popitem(last=False)
         self._emit("done", **rec)
 
-    def _target_px(self, job: _Job, after_refusal: bool):
-        """Pixel long edge asked for (None = full)."""
-        if job.size == "auto":
-            return LONG_EDGE_CAP_PX if self._flags.get("auto_cap") else None
-        if job.size == "full":
-            return LONG_EDGE_CAP_PX if after_refusal else None
-        return int(job.size)
-
     @staticmethod
-    def _reduced_by(job: _Job, px, after_refusal: bool):
+    def _lens_cap(job: _Job, fw: int, fh: int):
+        """The lens's GUI cap when it applies to this photo (full long edge above it), else None (stub synthetic lenses: none)."""
+        cap = _core.lens_cap_px(job.lens_id)
+        return cap if cap is not None and max(fw, fh) > cap else None
+
+    def _target_px(self, job: _Job, after_refusal: bool, fw: int, fh: int):
+        """Pixel long edge asked for (None = full), clamped to the lens cap."""
+        if job.size == "auto":
+            px = LONG_EDGE_CAP_PX if self._flags.get("auto_cap") else None
+        elif job.size == "full":
+            px = LONG_EDGE_CAP_PX if after_refusal else None
+        else:
+            px = int(job.size)
+        cap = self._lens_cap(job, fw, fh)
+        if cap is not None and (px is None or px > cap):
+            px = cap
+        return px
+
+    def _reduced_by(self, job: _Job, px, after_refusal: bool, fw: int, fh: int):
         if px is None:
             return None
+        if px == self._lens_cap(job, fw, fh):
+            return "lens-limit"
         if job.size == "auto":
             return "memory-cap"
         return "guard" if after_refusal else None
@@ -1180,10 +1197,18 @@ class RealBridge(_SchedulerBase):
         if job.size == "auto":
             fits, edge = _core.auto_long_edge(info["w"], info["h"], job.lens_id)
             return ("ok", edge) if fits else ("nofit", None)
+        cap = self._lens_cap(job)
         if job.size == "full":
-            return "ok", None
+            return "ok", cap
         px = int(job.size)
-        return "ok", (None if px >= full else px)
+        px = None if px >= full else px
+        return "ok", (cap if cap is not None and (px is None or px > cap) else px)
+
+    def _lens_cap(self, job: _Job):
+        """The lens's GUI cap when it applies to this photo (full long edge above it), else None."""
+        info = self._images_open[job.image_id]
+        cap = _core.lens_cap_px(job.lens_id)
+        return cap if cap is not None and max(info["w"], info["h"]) > cap else None
 
     def _key(self, job: _Job):
         status, px = self._resolve_px(job)
@@ -1311,7 +1336,10 @@ class RealBridge(_SchedulerBase):
         if job.is_full:
             after, self._after_refusal = self._after_refusal, False
             if px is not None:
-                reduced_by = "memory-cap" if job.size == "auto" else ("guard" if after else None)
+                if px == self._lens_cap(job):
+                    reduced_by = "lens-limit"
+                else:
+                    reduced_by = "memory-cap" if job.size == "auto" else ("guard" if after else None)
         rec = {**self._base_rec(job), "imageUrl": self._images.file_url(png), "w": int(res["w"]),
                "h": int(res["h"]), "scale": round(float(res["scale"]), 4), "anchorM": meta.get("anchor_m"),
                "settings": meta.get("settings") or {}, "reducedBy": reduced_by}
@@ -1328,7 +1356,7 @@ class RealBridge(_SchedulerBase):
                 if not any(h.get("path") == old.get("path") for h in self._held.values()):
                     self._discard(old["path"])
             if reduced_by:
-                self._emit("note", jobId=job.id, code="reduced", params={"px": px})
+                self._emit("note", jobId=job.id, code="lens-limit" if reduced_by == "lens-limit" else "reduced", params={"px": px})
         else:
             self._previews.append(png)
             while len(self._previews) > KEEP_PREVIEWS:

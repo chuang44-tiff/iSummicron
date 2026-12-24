@@ -209,12 +209,16 @@ const S = {
   view: { z: 0, cx: 0.5, cy: 0.5 }, /* z: device px per full-size px; 0 is Fit; cx, cy: view centre as fractions of the frame */
   rings: false, surround: 0, railOn: true,
   problem: null, took: null, notes: [], unknown: 0,
-  exports: [], xopen: false, xsize: "full", xsuggest: null,
+  exports: [], xopen: false, xsize: "full", xwant: "full", xsuggest: null,
   pbox: null, opening: null, emptyMode: null,
   keysOn: false, drawerOn: false, tpOn: false,
 };
 let G = { pw: 0, ph: 0, px: 0, py: 0 };
 const lens = () => S.lenses.find((l) => l.id === S.lensId) || null;
+/* a coarse-tensor lens carries maxLongEdge (2048): above it a photo renders at that size only */
+const lensOverCap = () => { const l = lens(); return !!(l && l.maxLongEdge && S.photo && Math.max(S.photo.w, S.photo.h) > l.maxLongEdge); };
+/* xwant is the size the user picked; a capped lens shows 2048, and any other lens restores the pick */
+function clampXsize() { S.xsize = lensOverCap() ? "2048" : S.xwant; }
 const fullMatch = () => { const r = S.full[S.lensId]; return r && eq(r.focus, S.focus) ? r : null; };
 /* the full-size result whose pixels the viewer can still fetch */
 const zoomFull = () => { const r = fullMatch(); return r && !deadJobs.has(r.jobId) ? r : null; };
@@ -470,7 +474,7 @@ function buildRack() {
   const rack = $("rack");
   rack.innerHTML = S.lenses.map((L, i) => {
     return '<button class="lens" type="button" data-id="' + esc(L.id) + '" aria-pressed="false" title="' + esc(plain("S-TIP-LENS", { n: i + 1 })) + '">' +
-      '<div class="row">' + (L.design ? '<span class="dn">' + esc(L.design) + "</span>" : "") + '<span class="fl n">' + esc(L.focalMm) + '<span class="u">mm</span></span><span class="fn n">f/' + esc(fnum(L.fNumber)) + '</span><span class="held"></span></div>' +
+      '<div class="row">' + (L.design ? '<span class="dn' + (L.design.length > 8 ? " own" : "") + '">' + esc(L.design) + "</span>" : "") + '<span class="fl n">' + esc(L.focalMm) + '<span class="u">mm</span></span><span class="fn n">f/' + esc(fnum(L.fNumber)) + '</span><span class="held"></span></div>' +
       '<div class="lay" aria-hidden="true"></div>' +
       '<div class="more" title="' + esc(upFirst(L.citation || "")) + '"><p>' + esc(L.line1 || "") + "</p><p>" + esc(L.line2 || "") + "</p>" +
       "<p>" + (L.apertureAssumed ? esc(STR["S-LENS-APERTURE"]) : "") + "</p><p>" + esc(STR["S-LENS-FRAMING"]) + "</p></div></button>";
@@ -592,6 +596,7 @@ function baseMessage() {
   }
   if (S.autoAt && S.autoAt > now()) return { h: fmt("S-FS-COUNTDOWN", { n: PROG.countdown(S.autoAt - now()) }) };
   const R = sr();
+  if (R && R.reducedBy === "lens-limit") return { h: fmt("S-FS-LENSLIMIT", { px: Math.max(R.w, R.h) }) }; /* outranks TOOSMALL */
   if (R && R.scale < 0.999 && Math.max(R.w, R.h) < 4096) return { h: fmt("S-FS-TOOSMALL") };
   if (R && R.reducedBy === "memory-cap") return { h: fmt("S-FS-CAPHINT") };
   if (S.noFullAsset) return { h: fmt("S-DEMO-NOFULL") };
@@ -661,7 +666,8 @@ function zoomCaption() {
     return p && p.kind.indexOf("stale") === 0 ? "" : "<div>" + esc(STR["S-ZOOM-PREVIEW"]) + "</div>";
   }
   if (r && r.scale < 0.999) {
-    let h = "<div>" + fmt(r.reducedBy === "guard" ? "S-FS-GUARD" : "S-FS-CAP", { px: Math.max(r.w, r.h), pct: Math.round(r.scale * 100) }) + "</div>";
+    const cap = r.reducedBy === "lens-limit" ? "<div>" + fmt("S-FS-LENSLIMIT", { px: Math.max(r.w, r.h) }) + "</div>" : "";
+    let h = cap || "<div>" + fmt(r.reducedBy === "guard" ? "S-FS-GUARD" : "S-FS-CAP", { px: Math.max(r.w, r.h), pct: Math.round(r.scale * 100) }) + "</div>";
     if (z > 0) h += "<div>" + fmt("S-ZOOM-RENDERPX", { k: +(z / (r.w / FW())).toFixed(1) }) + "</div>";
     return h;
   }
@@ -703,6 +709,7 @@ function heldForExport() {
   return same || (S.xsize === "full" && R.scale >= 0.999);
 }
 function updateExport() {
+  clampXsize();
   const ex = $("export"), can = !!S.photo && !!S.focus;
   ex.classList.toggle("open", S.xopen && can);
   document.body.classList.toggle("xopen", S.xopen && can);
@@ -726,9 +733,12 @@ function updateExport() {
   /* form */
   const l = lens();
   $("xsum").innerHTML = l ? fmt("S-X-SUMMARY", { focal: l.focalMm, n: fnum(l.fNumber), dist: S.depthM ? dist(S.depthM) : "" }).replace(/ f\/(?=,)/, "") : "";
-  $("xseg").innerHTML = [["full", "S-X-FULL"], ["4096", "S-X-4096"], ["2048", "S-X-2048"]].map(([v, id]) =>
-    '<button type="button" role="radio" data-v="' + v + '" aria-checked="' + (S.xsize === v) + '" title="' + esc(plain("T-SEG")) + '">' + esc(STR[id]) + "</button>").join("");
-  $("xseg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { S.xsize = b.dataset.v; updateExport(); }));
+  const lim = lensOverCap();
+  $("xseg").innerHTML = [["full", "S-X-FULL"], ["4096", "S-X-4096"], ["2048", "S-X-2048"]].map(([v, id]) => {
+    const off = lim && v !== "2048";
+    return '<button type="button" role="radio" data-v="' + v + '" aria-checked="' + (S.xsize === v) + '"' + (off ? " disabled" : "") + ' title="' + esc(plain(off ? "T-SEG-LENSLIMIT" : "T-SEG")) + '">' + esc(STR[id]) + "</button>";
+  }).join("");
+  $("xseg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { if (b.disabled) return; S.xsize = S.xwant = b.dataset.v; updateExport(); }));
   $("xedge").innerHTML = fmt("S-X-LONGEDGE", { px: longEdge() });
   const held = S.photo && S.focus && heldForExport();
   let hh = fmt(held ? "S-X-HELD" : "S-X-NEW");
@@ -743,12 +753,12 @@ function updateExport() {
 function openExport(on) {
   if (on && !(S.photo && S.focus)) return;
   if (on) setArmed(false); /* an open form and an armed pick never overlap: Esc closes the form */
-  S.xopen = on; updateExport();
+  S.xopen = on; clampXsize(); updateExport();
   if (on) setTimeout(() => { const s = $("xseg").querySelector('[aria-checked="true"]'); if (s) s.focus(); }, 0);
 }
 async function doExport() {
   if (!S.photo || !S.focus) return;
-  userAction();
+  userAction(); clampXsize();
   const size = S.xsize === "full" ? "full" : +S.xsize, exact = false; /* exports are tiled; the exact engine is only the page's retry after a tiled refusal */
   const row = { name: expName(), state: "running", path: null };
   S.xopen = false;
@@ -796,6 +806,7 @@ function addNote(evt) {
   const known = ["depth-lidar", "hdr-tone", "sdr", "engine-fast", "engine-exact", "sharpness"];
   if (code === "demo-predates") return logLine(fmt("S-DEMO-PREDATES"));
   if (code === "reduced") return logLine(fmt("S-LOG-REDUCED", { px: p.px }));
+  if (code === "lens-limit") return logLine(fmt("S-NOTE-LENSLIMIT", { px: p.px }));
   if (code === "exact-retry") return logLine(fmt("S-LOG-EXACT-RETRY"));
   if (known.indexOf(code) >= 0) return logLine(fmt("S-LOG-" + code, p));
   S.unknown++; renderDrawer(); updateStatus();
@@ -849,7 +860,7 @@ async function loadLenses() {
 }
 function selectLens(id) {
   if (id === S.lensId || !lensById(id)) return;
-  userAction(); S.lensId = id; S.autoOff = false;
+  userAction(); S.lensId = id; S.autoOff = false; clampXsize();
   const P = S.prev[id];
   if (S.photo && S.focus && !(P && eq(P.focus, S.focus))) schedulePreview(0); else scheduleAuto();
   drawAll();

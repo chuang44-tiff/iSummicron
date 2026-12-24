@@ -119,8 +119,25 @@ class RenderOptions:
     # of the effective engine (reference, tiled or gpu) admits. Fold mode (A2.2): when the signed front
     # mapping is not the one that runs (front_focus False, a schema-1.0 tensor,
     # or no front mask), "auto" is off and an explicit "on" raises ValueError.
+    # "auto" is also off, with a note, when the tensor blurs too strongly
+    # (``_halo.AUTO_MAX_SLOPE``: petzval85); "on" still works there.
+    # Where ``edge_layers`` cuts the scene, the layers replace this fix.
     # ``render()`` keeps it off.
     back_halo: Literal["off", "on", "auto"] = "auto"
+    # s42 (0.6.0): API-only (no CLI flag). Depth-ordered edge layers, in place
+    # of the halo fix and the front pass. Every lens and engine; diopter
+    # mapping, front focus, tent, odd, L1 stamp, no occlusion compositing, and
+    # a depth step to cut at (none: today's path, halo fix included). "on" is
+    # strict (refused with an explicit ``back_halo="on"`` and in every other
+    # case above). "auto" acts unless ``back_halo`` is set to "on" or "off",
+    # which keeps the 0.5.5 path. Too little memory is a MemoryBudgetError
+    # under both, never another look. ``render()`` keeps it off.
+    edge_layers: Literal["off", "on", "auto"] = "auto"
+    # s44: API-only (no CLI flag). How the PSF turns with the field angle.
+    # "linear" (default, 0.6.0) = 64 wedges blended per pixel; "legacy" = 8 hard
+    # wedges, the 0.5.5 bytes. ``render()`` takes the same keyword and keeps
+    # "legacy".
+    wedge_blend: Literal["legacy", "linear"] = "linear"
 
     def __post_init__(self) -> None:
         """CLI-1b C4: invariants formerly enforced only by ``_validate_args``.
@@ -149,6 +166,26 @@ class RenderOptions:
             "off", "on", "auto",
         ):
             raise ValueError("back_halo must be 'off', 'on' or 'auto'")
+        if not isinstance(self.wedge_blend, str) or self.wedge_blend not in (
+            "legacy", "linear",
+        ):
+            raise ValueError("wedge_blend must be 'legacy' or 'linear'")
+        if not isinstance(self.edge_layers, str) or self.edge_layers not in (
+            "off", "on", "auto",
+        ):
+            raise ValueError("edge_layers must be 'off', 'on' or 'auto'")
+        if self.edge_layers == "on":
+            from summicron.render._resolve import edge_layers_refusal
+
+            _why = edge_layers_refusal(
+                occlusion_compositing=self.occlusion_compositing,
+                back_blend=self.back_blend, box_parity=self.box_parity,
+                back_halo=self.back_halo, front_focus=self.front_focus,
+                peak_stamp=self.bright_stamp == "peak")
+            if _why is None and self.depth_mapping == "linear":
+                _why = "edge_layers='on' requires the diopter depth mapping"
+            if _why is not None:
+                raise ValueError(_why)
         if self.back_halo == "on":
             if self.occlusion_compositing == "on":
                 raise ValueError(

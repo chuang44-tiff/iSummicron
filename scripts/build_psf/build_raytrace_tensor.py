@@ -635,6 +635,15 @@ def thin_lens_diameter(A, f, s0, s):
     return A * f * abs(s - s0) / (s * (s0 - f))
 
 
+def apply_pitch_meta(meta, pitch_mult):
+    """s41: a coarse build (mult > 1) stores its own reference long edge and the multiplier;
+    mult 1 leaves the meta dict exactly as before."""
+    if pitch_mult > 1:
+        meta["corpus_ref_long_edge"] = np.array(5712 // pitch_mult, dtype=np.int64)
+        meta["pitch_mult"] = np.array(pitch_mult, dtype=np.int64)
+    return meta
+
+
 # --------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
@@ -676,9 +685,16 @@ def main():
                     help="schema 2 only: plant each mutation-self-test defect into a copy of the "
                          "built front block (§2 Builder; npz + ray cache, no new trace) and require "
                          "each to fail, naming its gate")
+    ap.add_argument("--pitch-mult", type=int, choices=(1, 2), default=1,
+                    help="s41: stored-pitch multiplier. 1 = the shipped full-pitch build (reference long edge 5712). "
+                         "2 = a coarse build (pitch x2, reference 2856: boxes about half size, kernels fit the "
+                         "fast engines); the file then stores corpus_ref_long_edge and pitch_mult, and the "
+                         "renderer refuses sizes above reference * 0.95")
     ap.add_argument("--gx-m", type=float, default=gates_mod.G_X_M_DEFAULT,
                     help="G-X multiple m (E10; proposed 3, measured in the A2 smoke)")
     a = ap.parse_args()
+    global CORPUS_REF
+    CORPUS_REF = 5712 // a.pitch_mult               # s41: runtime stored-pitch reference
     if a.lens_key is None:
         a.patent_lens = a.patent_lens or str(lc.PATENT_JSON)
         a.lens = a.lens or a.patent_lens
@@ -834,7 +850,7 @@ def main():
 
     pitch_mm = efl * PITCH_FACTOR / CORPUS_REF          # mm (EFL_um*1.4422/5712 um -> mm)
     pitch2048_mm = pitch_mm * CORPUS_REF / 2048.0
-    print(f"[{name}] pitch@5712 = {pitch_mm * 1e3:.4f} um; @2048 = {pitch2048_mm * 1e3:.4f} um")
+    print(f"[{name}] pitch@{CORPUS_REF} = {pitch_mm * 1e3:.4f} um; @2048 = {pitch2048_mm * 1e3:.4f} um")
 
     # ---- trace
     t0 = time.time()
@@ -979,7 +995,7 @@ def main():
         n_box += 20 if n_box % 2 == 1 else 21
         n_box = n_box if n_box % 2 == 1 else n_box + 1
     print(f"[{name}] kernel box chosen: {n_box} x {n_box} (needed half-extent for 99.5% = "
-          f"{half_need:.1f} px at 5712; worst outer-2px ring {worst_ring:.2e})")
+          f"{half_need:.1f} px at {CORPUS_REF}; worst outer-2px ring {worst_ring:.2e})")
 
     # ---- final kernels
     kernels = np.zeros((R, D, n_box, n_box))
@@ -1040,7 +1056,7 @@ def main():
             n_fbox += 20 if n_fbox % 2 == 1 else 21
             n_fbox = n_fbox if n_fbox % 2 == 1 else n_fbox + 1
         print(f"[{name}] front kernel box chosen: {n_fbox} x {n_fbox} (needed half-extent for "
-              f"99.5% = {half_need_f:.1f} px at 5712; worst outer-2px ring {worst_ring_f:.2e})")
+              f"99.5% = {half_need_f:.1f} px at {CORPUS_REF}; worst outer-2px ring {worst_ring_f:.2e})")
         kernels_f = np.zeros((R, F, n_fbox, n_fbox))
         outside_f = np.zeros((R, F))
         r99_f = np.zeros((R, F))
@@ -1078,6 +1094,7 @@ def main():
         rays_grid=np.array(a.rays_grid, dtype=np.int64), rng_seed=np.array(seed, dtype=np.int64),
         sensor_bfd_mm=np.array(bfd),
     )
+    apply_pitch_meta(meta, a.pitch_mult)
     if back_d is not None:
         meta["object_distances_m"] = dists          # s37: the retraced back list
         meta["back_diopters"] = np.asarray([1.0 / dists[0] - 1.0 / z for z in dists[1:]])
@@ -1588,7 +1605,7 @@ def main():
           f"(thin-lens d1 = {gs_rows[0][3]:.0f} um, object {gs_rows[0][1]:.3f} m)")
     for r, rc, v in a4:
         print(f"    r{r:02d} ({rc:.3f}) r99 {v:7.1f} um = {v / (pitch2048_mm * 1e3):6.1f} px@2048 "
-              f"= {v / (pitch_mm * 1e3):6.1f} px@5712")
+              f"= {v / (pitch_mm * 1e3):6.1f} px@{CORPUS_REF}")
     print("transmission T (rows r, cols d1,d5,d10): " +
           "; ".join(f"r{r}:" + "/".join(f"{Tm[r, d]:.2f}" for d in (1, 5, 10)) for r in range(R)))
     maxback = max(stats[(r, d)]["unphysical_frac"] for r in range(R) for d in range(D))
@@ -1745,7 +1762,8 @@ def main():
             importlib.import_module("optiland"), "__version__") else "0.6.3",
         grid=a.rays_grid, seed=seed, fu=a.fu, variant=variant, lens=str(a.lens),
         sd_mm=sd, sd_mm_fu_rule=sd_fu, sd_reductions=sd_red, sd_capped=sdinfo["capped"], sd_clamped_on_target=[list(c) for c in clamped],
-        efl_mm=efl, epd_mm=epd, bfd_mm=bfd, box=n_box, pitch_um_5712=pitch_mm * 1e3,
+        efl_mm=efl, epd_mm=epd, bfd_mm=bfd, box=n_box, pitch_um_5712=pitch_mm * 1e3 / a.pitch_mult, pitch_um_build=pitch_mm * 1e3,
+        pitch_mult=int(a.pitch_mult), corpus_ref_long_edge=int(CORPUS_REF),
         gates={k: (v if isinstance(v, str) else bool(v)) for k, v in gates.items()}, timings=timings,
         gs_rows=[list(map(float, r_)) for r_ in gs_rows], epd_collimated_mm=epd_coll, t_rescale=t_fac,
         gap_rows=gap_rows, g_d=gd_msgs, unphysical_frac_max=maxback,

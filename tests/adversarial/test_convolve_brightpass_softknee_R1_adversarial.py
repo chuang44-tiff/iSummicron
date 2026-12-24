@@ -241,6 +241,9 @@ def test_render_kwargs_stable_for_positional_callers():
         "back_blend",  # s37 B1 (keyword-only tail, FIXED SWITCH, default "legacy")
         "box_parity",  # s37 B2 (keyword-only tail, FIXED SWITCH, default "legacy")
         "back_halo",  # s40 (keyword-only tail, API-only switch, default "off")
+        "edge_layers",  # s42 (keyword-only tail, API-only switch, default "off")
+        "_linear_depth",  # s42 (keyword-only tail, private: set by the pipeline only)
+        "wedge_blend",  # s44 (keyword-only tail, API-only switch, default "legacy")
     ]
     assert params == expected, (
         f"render() signature drifted: got {params}, expected {expected}. "

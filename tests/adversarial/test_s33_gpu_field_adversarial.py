@@ -795,27 +795,32 @@ def _func(name):
 
 
 def test_gpu_engine_has_no_resample_crop_flip_rotate_or_low_rank_call():
-    """The only forbidden-looking call is the radial bracket's index clamp in
-    ``_compact_basis``, which is the reference ``_radial_basis_weights`` line
-    verbatim (it clamps a bin INDEX, not PSF values)."""
-    src = inspect.getsource(eg)
-    bad = []
-    for node in ast.walk(_EG_TREE):
-        if isinstance(node, ast.Call) and _call_name(node) in _FORBIDDEN_CALLS:
-            bad.append((_call_name(node), node.lineno))
-    clips = [b for b in bad if b[0] == "clip"]
-    assert [b for b in bad if b[0] != "clip"] == [], bad
-    assert len(clips) == 1, clips
-    cb = _func("_compact_basis")
-    assert cb.lineno <= clips[0][1] <= cb.end_lineno
-    line = src.splitlines()[clips[0][1]]          # the line after "np.clip("
-    assert line.strip() == 'np.searchsorted(rc, rf, side="right") - 1, 0, nr - 2'
-    ref_src = inspect.getsource(cv._radial_basis_weights)
-    assert 'np.searchsorted(rc, rf, side="right") - 1, 0, Nr - 2' in ref_src
+    """No forbidden-looking call at all. The radial bracket's index clamp (it
+    clamps a bin INDEX, not PSF values) is in ``ts._tile_compact``, which
+    ``_compact_basis`` calls (s43); the next test checks both of its ends."""
+    bad = [(_call_name(n), n.lineno) for n in ast.walk(_EG_TREE)
+           if isinstance(n, ast.Call) and _call_name(n) in _FORBIDDEN_CALLS]
+    assert bad == [], bad
+    assert "ts._tile_compact(" in inspect.getsource(eg._compact_basis)
     # no negative-step slicing (mirror-half storage / flips)
     for node in ast.walk(_EG_TREE):
         if isinstance(node, ast.Slice) and node.step is not None:
             raise AssertionError(f"stepped slice at line {node.lineno}")
+
+
+def test_gpu_compact_basis_clamps_the_bin_at_both_ends():
+    """Pixels inside the first and beyond the last bin centre get the outer bin
+    alone, as in ``_radial_basis_weights``."""
+    rc = np.linspace(0.1, 0.9, 5, dtype=np.float32)
+    rf = np.array([[0.0, 0.05, 0.1, 0.5], [0.9, 0.95, 1.0, 2.0]], np.float32)
+    ri_lo, lo, hi, _ = eg._compact_basis(rf, rc, [(0, 2, 0, 4)])
+    got = np.zeros((5, 2, 4), np.float32)
+    for y in range(2):
+        for x in range(4):
+            got[ri_lo[0, y, x], y, x] += lo[0, y, x]
+            got[ri_lo[0, y, x] + 1, y, x] += hi[0, y, x]
+    np.testing.assert_array_equal(got, cv._radial_basis_weights(rf, rc))
+    assert (got[0][rf <= rc[0]] == 1).all() and (got[-1][rf >= rc[-1]] == 1).all()
 
 
 def test_gpu_engine_never_builds_a_kernel_and_has_one_bank_source():

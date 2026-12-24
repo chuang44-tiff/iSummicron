@@ -26,6 +26,11 @@ import render_notes as rn  # noqa: E402
 
 PIL = pytest.importorskip("PIL.Image")
 PAGE = rn.PAGE
+LAYERS = "isummicron_layers.html"
+
+
+def _pin_line(f: Path, name: str) -> str:
+    return f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {name}\n"
 
 
 def _run(*args, env_extra=None):
@@ -59,19 +64,62 @@ def page(tmp_path, monkeypatch):
     p.write_text("<!doctype html><title>t</title><p>a synthetic page</p>\n")
     sha = hashlib.sha256(p.read_bytes()).hexdigest()
     pin = tmp_path / "page.sha256"
-    pin.write_text(sha + "\n")
+    pin.write_text(_pin_line(p, PAGE))
     monkeypatch.setenv("PAGE_SHA256_FILE", str(pin))
     return p, sha
 
 
+# The exact lists, written out: a release that was published must keep its asset names.
+FIGS_05 = [f"fig_{n}" for n in """
+corner_35_plain_disc.jpg corner_35_real_lens.jpg corner_50_plain_disc.jpg corner_50_real_lens.jpg
+diopter_layers_dark.png diopter_layers.png front_vs_back_dark.png front_vs_back.png
+hdr_kitchen_hair_none_vs_auto.jpg hdr_kitchen_lamps_none_vs_auto.jpg
+journey_35_s1_onaxis_0p7m_focus.png journey_35_s2_onaxis_20m.png journey_35_s3_20m_corner.png
+journey_35_s3_20m_midring.png journey_35_s4_around_frame.png journey_35.gif kernels_atlas_35.png kernels_atlas_50.png
+layer_weights_dark.png layer_weights.png psf_grid_35.png psf_grid_50.png wedges_8_dark.png wedges_8.png
+kitchen_4up.jpg xmas_35_plain_disc.jpg xmas_35_real_lens.jpg xmas_50_plain_disc.jpg xmas_50_real_lens.jpg
+xmas_zoom_input_35_50.jpg xmas_zoom_input_disc_35.jpg report054_crop_lens50.png report054_crop_lens35.png
+report054_detail_vs_distance.png
+""".split()]
+FIGS_06 = [f"fig_{n}" for n in """
+corner_35_plain_disc.jpg corner_35_real_lens.jpg corner_50_plain_disc.jpg corner_50_real_lens.jpg
+diopter_layers_dark.png diopter_layers.png front_vs_back_dark.png front_vs_back.png
+hdr_tree_edge_none_vs_auto.jpg hdr_tree_lights_none_vs_auto.jpg
+journey_35_s1_onaxis_0p7m_focus.png journey_35_s2_onaxis_20m.png journey_35_s3_20m_corner.png
+journey_35_s3_20m_midring.png journey_35_s4_around_frame.png journey_35.gif kernels_atlas_35.png kernels_atlas_50.png
+layer_weights_dark.png layer_weights.png psf_grid_35.png psf_grid_50.png wedges_8_dark.png wedges_8.png
+tree_4up.jpg tree_lenses_35_50_petzval35.jpg xmas_35_plain_disc.jpg xmas_35_real_lens.jpg xmas_50_plain_disc.jpg xmas_50_real_lens.jpg
+xmas_zoom_input_35_50.jpg xmas_zoom_input_disc_35.jpg report054_crop_lens50.png report054_crop_lens35.png
+report054_detail_vs_distance.png
+""".split()]
+KITCHEN = ["Demo_input.HEIC", "Demo_portraitmode.HEIC", "Demo_input_before.jpg", "Demo_input_after.jpg",
+           "Demo_input_before_edge.jpg", "Demo_input_after_edge.jpg"]
+TREE = ["Demo_tree_input.HEIC", "Demo_tree_portraitmode.HEIC", "Demo_tree_input_before.jpg",
+        "Demo_tree_input_after.jpg", "Demo_tree_input_before_edge.jpg", "Demo_tree_input_after_edge.jpg"]
+
+
+def _expected(v: str, photo: list[str], figs: list[str], pages=("isummicron_pipeline.html",)) -> list[str]:
+    extras = [*figs, *pages] if figs else []
+    return [f"isummicron-{v}-py3-none-any.whl", f"isummicron-{v}.tar.gz", *photo, *extras, "SHA256SUMS"]
+
+
+@pytest.mark.parametrize("v", ["0.3.0", "0.4.0", "0.4.9"])
+def test_asset_list_below_050(v):
+    assert rn.assets(v) == _expected(v, KITCHEN, [])
+
+
+@pytest.mark.parametrize("v", ["0.5.0", "0.5.1", "0.5.2", "0.5.2.1", "0.5.3", "0.5.3.1", "0.5.4", "0.5.4.1", "0.5.5"])
+def test_asset_list_05x_is_unchanged(v):
+    assert rn.assets(v) == _expected(v, KITCHEN, FIGS_05)
+
+
+@pytest.mark.parametrize("v", ["0.6.0", "{{VERSION}}"])   # the docs' placeholder is the release being prepared
+def test_asset_list_060(v):
+    assert rn.assets(v) == _expected(v, TREE, FIGS_06, ("isummicron_pipeline.html", "isummicron_layers.html"))
+
+
 def test_asset_list_is_version_gated():
     assert rn.extras("0.4.9") == [] and rn.extras("0.3.0") == []
-    old = rn.assets("0.4.9")
-    new = rn.assets("0.5.0")
-    assert [n for n in new if n not in {*rn.FIGURES, PAGE}] == [n.replace("0.4.9", "0.5.0") for n in old]
-    assert set(new) & set(rn.FIGURES) == set(rn.FIGURES) and PAGE in new
-    assert new[-1] == "SHA256SUMS" and len(set(new)) == len(new)
-    assert rn.extras("{{VERSION}}") == rn.extras("0.5.0")  # the docs' placeholder form lists them too
     out = subprocess.run([sys.executable, str(REL / "render_notes.py"), "--list-figures", "0.4.0"],
                          capture_output=True, text=True)
     assert out.stdout.strip() == ""
@@ -126,19 +174,19 @@ def test_page_needs_matching_sha_and_no_sync_markers(tmp_path, figdir, page):
     p, sha = page
     pin = tmp_path / "page.sha256"
     out = tmp_path / "assets"
-    pin.write_text("0" * 64 + "\n")  # wrong pin: the page must be refused
+    pin.write_text("0" * 64 + f"  {PAGE}\n")  # wrong pin: the page must be refused
     r = _run("0.5.0", str(figdir), str(out), "--page", str(p))
     assert r.returncode != 0 and "does not match" in r.stderr
     assert not (out / PAGE).exists()
     marked = tmp_path / "marked.html"
     marked.write_text(p.read_text() + "<!-- sync-after-0.5.0 -->\n")
-    pin.write_text(hashlib.sha256(marked.read_bytes()).hexdigest() + "\n")  # right sha, bad content
+    pin.write_text(_pin_line(marked, PAGE))  # right sha, bad content
     r = _run("0.5.0", str(figdir), str(out), "--page", str(marked))
     assert r.returncode != 0 and "sync-after" in r.stderr
     for tok in ("IMG_", "S24_"):
         bad = tmp_path / "tok.html"
         bad.write_text(p.read_text() + f"<p>{tok}1234</p>\n")
-        pin.write_text(hashlib.sha256(bad.read_bytes()).hexdigest() + "\n")
+        pin.write_text(_pin_line(bad, PAGE))
         r = _run("0.5.0", str(figdir), str(out), "--page", str(bad))
         assert r.returncode != 0 and tok in r.stderr
     # no page given: figures stage, the page does not, and verify (hence the publish) refuses
@@ -162,12 +210,130 @@ def test_publish_helper_runs_the_verify_step():
 
 
 def test_pin_file_is_the_reviewed_page_hash_and_verify_rechecks_it(tmp_path, figdir, page):
-    real = (REL / "page.sha256").read_text().strip()
-    assert real == "d094fbb3765e48757e5fe5da56324f3bdf6489627bd6ce239dcccfd4e8dc6dce"
+    real = (REL / "page.sha256").read_text().splitlines()
+    assert [ln for ln in real if ln.strip() and not ln.startswith("#")] == [
+        f"702f0abc1aa8dc6421cc137b3e2af94aeb9cb802847d7873737db7accdd255fc  {PAGE}",
+        f"51914fbbf93f54e65eedff879fcd5e95939645905ce756beb41f694f52b61db5  {LAYERS}",
+    ]
     p, sha = page
     out = tmp_path / "assets"
     assert _run("0.5.0", str(figdir), str(out), "--page", str(p)).returncode == 0
     assert _run("--verify", "0.5.0", str(out)).returncode == 0
-    (tmp_path / "page.sha256").write_text("1" * 64 + "\n")  # the pin moved: the staged page no longer matches
+    (tmp_path / "page.sha256").write_text("1" * 64 + f"  {PAGE}\n")  # the pin moved: the staged page no longer matches
     r = _run("--verify", "0.5.0", str(out))
     assert r.returncode != 0 and "page.sha256" in r.stderr
+
+
+# ---------------------------------------------------------------- 0.6.0: two pages that link to each other
+def test_page_list_by_version():
+    assert rn.pages("0.4.9") == []
+    assert rn.pages("0.5.0") == rn.pages("0.5.5") == [PAGE]
+    assert rn.pages("0.6.0") == rn.pages("{{VERSION}}") == [PAGE, LAYERS]
+    r = subprocess.run([sys.executable, str(REL / "render_notes.py"), "--list-pages", "0.6.0"],
+                       capture_output=True, text=True)
+    assert r.stdout.split() == [PAGE, LAYERS]
+
+
+@pytest.fixture()
+def two(tmp_path, monkeypatch):
+    """0.6.0 figures, two synthetic pages linking to each other, and a pin file with one line per page."""
+    figs = tmp_path / "figs06"
+    figs.mkdir()
+    for i, n in enumerate(x for x in rn.extras("0.6.0") if x not in (PAGE, LAYERS)):
+        fmt = {"jpg": "JPEG", "png": "PNG", "gif": "GIF"}[n.rsplit(".", 1)[1]]
+        PIL.new("RGB", (8, 6), (5 * i, 200 - 4 * i, 90)).save(figs / n, fmt)
+    pin = tmp_path / "page.sha256"
+    monkeypatch.setenv("PAGE_SHA256_FILE", str(pin))
+
+    class Two:
+        out = tmp_path / "assets"
+        a, b = tmp_path / "a.html", tmp_path / "b.html"
+
+        def write(self, body_a=f'<a href="{LAYERS}#top">layers</a>', body_b=f'<a href="./{PAGE}">back</a>',
+                  lines=None):
+            self.a.write_text(f'<!doctype html><title>a</title><a href="#x">x</a>{body_a}\n')
+            self.b.write_text(f"<!doctype html><title>b</title>{body_b}\n")
+            pin.write_text("".join(lines) if lines is not None
+                           else _pin_line(self.a, PAGE) + _pin_line(self.b, LAYERS))
+
+        def stage(self, *pages):
+            args = pages or ("--page", str(self.a), "--layers-page", str(self.b))
+            return _run("0.6.0", str(figs), str(self.out), *args)
+
+        def verify(self):
+            return _run("--verify", "0.6.0", str(self.out))
+
+    t = Two()
+    t.write()
+    return t
+
+
+def test_two_pages_stage_and_verify(two):
+    r = two.stage()
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert (two.out / PAGE).read_bytes() == two.a.read_bytes()
+    assert (two.out / LAYERS).read_bytes() == two.b.read_bytes()
+    assert two.verify().returncode == 0, two.verify().stderr
+
+
+@pytest.mark.parametrize("flag,missing", [("--page", LAYERS), ("--layers-page", PAGE)])
+def test_a_missing_page_stops_the_release(two, flag, missing):
+    r = two.stage(flag, str(two.a if flag == "--page" else two.b))
+    assert r.returncode == 0 and f"{missing} NOT staged" in r.stderr, r.stderr
+    r = two.verify()
+    assert r.returncode != 0 and missing in r.stderr
+
+
+def test_wrong_or_absent_pin_is_refused(two):
+    good_a = _pin_line(two.a, PAGE)
+    for lines, why in (([good_a], LAYERS),                                             # no line
+                       ([good_a, "0" * 64 + f"  {LAYERS}\n"], "does not match"),       # wrong sum
+                       ([good_a, _pin_line(two.b, LAYERS), _pin_line(two.b, LAYERS)], LAYERS),  # two lines
+                       ([good_a, _pin_line(two.b, PAGE)], PAGE)):                       # under the wrong name
+        two.write(lines=lines)
+        r = two.stage()
+        assert r.returncode != 0 and why in r.stderr, (lines, r.stderr)
+        assert not (two.out / PAGE).exists() and not (two.out / LAYERS).exists()
+
+
+def test_verify_refuses_a_changed_or_removed_second_page(two):
+    assert two.stage().returncode == 0
+    (two.out / LAYERS).write_text("<p>edited</p>\n")
+    r = two.verify()
+    assert r.returncode != 0 and LAYERS in r.stderr
+    (two.out / LAYERS).unlink()
+    r = two.verify()
+    assert r.returncode != 0 and LAYERS in r.stderr
+
+
+@pytest.mark.parametrize("body", [
+    '<a href="isummicron_other.html">x</a>', "<a href='sub/isummicron_layers.html'>x</a>",
+    '<a href="/isummicron_layers.html">x</a>', '<a href="index.html">x</a>', '<img src="photo.jpg">'])
+def test_a_link_to_something_not_staged_is_refused(two, body):
+    for kw in ({"body_a": body}, {"body_b": body}):
+        two.write(**kw)
+        r = two.stage()
+        assert r.returncode != 0 and "not a released page" in r.stderr, (kw, r.stderr)
+        assert not (two.out / PAGE).exists()
+
+
+def test_links_that_are_fine(two):
+    two.write(body_a='<a href="#s">s</a><a href="https://github.com/chuang44-tiff/iSummicron">e</a><img src="data:image/png;base64,AA">'
+                     f'<a href="{LAYERS}?v=1#s">l</a><script>var s = \'<a href="nowhere.html">\';</script>')
+    r = two.stage()
+    assert r.returncode == 0, r.stderr
+
+
+def test_second_page_gets_the_same_content_checks(two):
+    for tok in ("IMG_", "S24_", "sync-after", "TODO" + "060"):
+        two.write(body_b=f"<p>{tok}1</p>")
+        r = two.stage()
+        assert r.returncode != 0, tok
+        assert not (two.out / LAYERS).exists()
+
+
+def test_older_release_has_one_page_only(tmp_path, figdir, page, two):
+    p, _ = page   # fixtures share PAGE_SHA256_FILE; rewrite it for this page
+    (tmp_path / "page.sha256").write_text(_pin_line(p, PAGE))
+    r = _run("0.5.0", str(figdir), str(tmp_path / "old"), "--page", str(p), "--layers-page", str(two.b))
+    assert r.returncode != 0 and "one page" in r.stderr, r.stderr

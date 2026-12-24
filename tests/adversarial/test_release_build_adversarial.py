@@ -43,6 +43,7 @@ if not (REL / "privacy_gate.py").is_file():
     pytest.skip("scripts/release not present (public tree)", allow_module_level=True)
 sys.path.insert(0, str(REL))
 import _selftest_seeds as seeds  # noqa: E402
+import demo_photo as dp  # noqa: E402
 import privacy_gate as pg  # noqa: E402
 
 NPZ_NAME = pg.default_npz_name(ROOT)
@@ -595,7 +596,7 @@ def test_overlay_quickstart_command_matches_canonical_flags():
     rd = (OVERLAY / "README.md").read_text()
     cmd = re.search(r"```bash\n(isummicron render[^\n]*)\n```", rd).group(1)
     toks = cmd.split()
-    assert "--focus-xy" in toks and toks[toks.index("--focus-xy") + 1:][:2] == ["0.40", "0.39"]
+    assert "--focus-xy" in toks and toks[toks.index("--focus-xy") + 1:][:2] == list(dp.demo().focus)
     i = toks.index(CANONICAL_FLAGS[0])
     assert tuple(toks[i:i + len(CANONICAL_FLAGS)]) == tuple(CANONICAL_FLAGS), cmd
 
@@ -665,8 +666,12 @@ FORBIDDEN_TAG = re.compile(r"GPS|Region|Face|DateTimeOriginal|CreateDate|ModifyD
 
 
 @needs_assets
-@pytest.mark.parametrize("name", ["Demo_input.HEIC", "Demo_portraitmode.HEIC"])
-def test_stripped_asset_has_no_identifying_tags(name):
+@pytest.mark.parametrize("which", [0, 1], ids=["input", "portrait"])
+def test_stripped_asset_has_no_identifying_tags(which):
+    # an assets dir holds the pair of the release it was made for, old or new
+    pairs = [(dp.demo().heics), (dp.KITCHEN.heics)]
+    name = next((p[which] for p in pairs if (ASSETS / p[which]).is_file()), None)
+    assert name, f"no demo HEIC in {ASSETS}"
     out = subprocess.run(["exiftool", "-j", "-a", "-G1", "-ee", "-u", str(ASSETS / name)],
                          capture_output=True, text=True, check=True).stdout
     rec = json.loads(out)[0]
@@ -1272,10 +1277,14 @@ def test_versions_below_0_5_0_refuse_the_0_5_payload(tmp_path):
     assert r.returncode == 1 and "FAIL G-pins version < 0.5.0" in r.stdout, r.stdout[-600:]
 
 
-def test_build_psf_ship_list_names_the_two_shipped_lens_jsons():
+def test_build_psf_ship_list_names_the_shipped_lens_jsons():
     txt = (REL / "build_release.sh").read_text()
     m = re.search(r"^BUILD_PSF_SHIP_RE='(.*)'$", txt, re.M)
-    assert m and "(us3006249_ex2|optiland_doublegauss_50f2|us2500046_fig2)" in m.group(1) and "[a-z0-9_]+\\.json" not in m.group(1)
+    assert m and "(us3006249_ex2|optiland_doublegauss_50f2|us2500046_fig2|petzval85)" in m.group(1) and "[a-z0-9_]+\\.json" not in m.group(1)
+    ships = lambda name: re.search(m.group(1), f"scripts/build_psf/lenses/{name}") is not None
+    assert ships("petzval85.json")
+    for near_miss in ("petzval850.json", "petzval85.json.bak", "xpetzval85.json"):
+        assert not ships(near_miss), near_miss
 
 
 def test_b8prep_stage_test_tree_tracks_the_shipped_files(tmp_path):

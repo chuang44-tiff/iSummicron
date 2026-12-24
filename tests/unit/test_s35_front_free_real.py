@@ -123,6 +123,8 @@ def _render(tmp_path, monkeypatch, image_path, tensor_p, *, focus_xy,
         depth_mapping="diopter", depth_gain=1.0,
         hdr_source="macos", tonemap="input-lut",
         occlusion_compositing=occlusion, front_focus=front_focus,
+        edge_layers="off",      # s42: front-free identity of the front pass, which the layers replace
+        back_halo="off", wedge_blend="legacy",   # the goldens predate back_halo (0.5.5) and blended angles
         downres=downres, save=False, return_linear=True,
         out_dir=tmp_path / "o",
     )

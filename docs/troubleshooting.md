@@ -8,7 +8,7 @@ export ISUMMICRON_DEBUG=1
 
 ## The render stops before it starts: memory budget
 
-The estimated peak memory is above the budget (12 GiB by default).
+The estimated peak memory is above the budget (12.5 GiB by default).
 
 ```text
 Render would exceed … GiB budget (estimated … GiB at H=… W=… D=…); …
@@ -21,19 +21,54 @@ Fix: pass the `--downres` value the message names, or raise the budget with `ISU
 budget below the fixed platform overhead; raise ISUMMICRON_MAX_BYTES
 ```
 
+The renderer never switches to another edge method to save memory. If the depth layers do not fit, it stops with this message. For a full-size photo, use `--engine tiled` or `--engine gpu`. The `reference` engine is much slower at that size and is meant for smaller ones.
+
 A value that is not a positive integer is rejected up front:
 
 ```text
 ISUMMICRON_MAX_BYTES must be an integer > 0 (bytes); got …
 ```
 
+## The 85 mm lens refuses the size
+
+```text
+lens tensor is a coarse build (pitch x…), correct up to … px long edge; this render is …x…; use --downres … (or <= …), or build a full-pitch tensor (scripts/build_psf --pitch-mult 1) and pass it with --tensor --engine reference
+```
+
+The table of the experimental `--lens petzval85` is stored at half the pixel resolution, so it is correct only up to 2713 px on the long edge. Fix: add `--downres 2048`. Bokeh Lab limits this lens to 2048 px by itself.
+
+## Were depth layers used?
+
+```text
+render: edge_layers on, depth layers cut at … D
+```
+
+This line means the photo was cut into depth layers, at the listed distances from the focus in diopters (minus is in front). Without it, the edges were rendered as in 0.5.5. The usual reason is that the depth map shows no clear step. Layers also need the photo's own depth map and are off with `--occlusion-compositing on`. See [Subject edges and occlusion](how-it-works.md#subject-edges-and-occlusion).
+
+## Depth layers are off: edge_layers auto -> off
+
+```text
+note: edge_layers auto -> off (layers need …)
+```
+
+This is a note, not an error: the photo is rendered without depth layers. With `the diopter depth mapping` at the end, the photo has no depth map of its own, so its distances are only estimated, or you passed `--depth-mapping linear`. Such photos still render, just without the new edges. With `box_parity='odd'` at the end, your Python code sets the old `box_parity="legacy"`.
+
+## The picture is darker than the input: total energy ratio
+
+```text
+Warning: edge_layers total energy ratio … is below 0.85
+```
+
+The render finished, but the whole picture came out more than 15% darker than the input. This can happen in a dark scene with a bright line of light right beside a near object. Look at the result. If it is too dark, use `RenderOptions(edge_layers="off")` from Python.
+
 ## The halo fix is skipped: back_halo auto -> off
 
 ```text
 note: back_halo auto -> off (the memory guard of the effective engine does not admit this render with the halo terms; use --downres N)
+note: back_halo auto -> off (this lens blurs too strongly for the halo fix)
 ```
 
-This is a note, not an error: the render finishes, but without the 0.5.5 fix that reduces the halo beside the subject. It is printed when the render fits the memory budget only without the fix, for example at full size with the default `reference` engine. Fix: use `--engine tiled`, pass a smaller `--downres`, or raise the budget with `ISUMMICRON_MAX_BYTES=<bytes>` if your Mac has the memory.
+These are notes, not errors. They can appear only when a photo is rendered without depth layers, so with the older halo fix of 0.5.5. The first means that fix does not fit the memory budget: use `--engine tiled`, pass a smaller `--downres`, or raise the budget with `ISUMMICRON_MAX_BYTES=<bytes>` if your Mac has the memory. The second is normal with `--lens petzval85`.
 
 ## A flag was removed in 0.5.0
 
@@ -41,7 +76,7 @@ This is a note, not an error: the render finishes, but without the 0.5.5 fix tha
 render: … was removed in 0.5.0; …. See 'Migrating to 0.5.0' in CHANGELOG.md.
 ```
 
-The message starts with the flag: `--kernel-family`, `--lens-aperture-mm` or `--psf-norm`. For the first two the reason reads "the only PSF source is the ray-traced lens tensor (use --lens 35|50|petzval35 or --tensor PATH)"; for `--psf-norm` it reads "PSFs are always L1-normalised". Fix: remove the flag. Choose the lens with `--lens 35` (the default), `--lens 50` or `--lens petzval35`.
+The message starts with the flag: `--kernel-family`, `--lens-aperture-mm` or `--psf-norm`. For the first two the reason reads "the only PSF source is the ray-traced lens tensor (use --lens 35|50|petzval35|petzval85 or --tensor PATH)"; for `--psf-norm` it reads "PSFs are always L1-normalised". Fix: remove the flag. Choose the lens with `--lens 35` (the default), `--lens 50`, `--lens petzval35` or `--lens petzval85`.
 
 ## Tensor not found
 
@@ -81,7 +116,7 @@ engine 'gpu' is not available: … (install the [gpu] extra on Apple silicon, or
 engine '…' is not available for …; use --engine reference
 ```
 
-`tiled` and `gpu` handle kernels up to 255 pixels on a side, square, with the standard pad. A custom `--tensor` outside that range (all three bundled lenses are inside it), or a table with fewer than 2 radial bins for `gpu`, stops with this error. Fix: use `--engine reference`.
+`tiled` and `gpu` handle kernels up to 255 pixels on a side, square, with the standard pad. A custom `--tensor` outside that range (all bundled lenses are inside it), or a table with fewer than 2 radial bins for `gpu`, stops with this error. Fix: use `--engine reference`.
 
 With `--occlusion-compositing on` there is no error: the reference engine runs and one line is printed, `note: engine tiled -> reference (--occlusion-compositing on runs on the reference engine in 0.5.3)` (`gpu` in place of `tiled` if you asked for it). The `gpu` error above comes first when mlx is missing.
 

@@ -27,7 +27,7 @@ GROUP_ORDER = ("Basic", "Depth and tone", "Highlights", "Advanced", "Shadow matc
 DESCRIPTIONS = {
     "image": "Input image (HEIC, JPEG or PNG). LiDAR depth needs an iPhone Portrait HEIC; other images fall back to monocular depth under `--depth-source auto`.",
     "tensor": "Your own PSF tensor `.npz` (see \"Bring your own PSF tensor\" in the usage guide; `scripts/build_psf` builds one with optiland). Default: the bundled tensor chosen by `--lens`. Not combinable with `--lens`.",
-    "lens": "Bundled lens. `35` (default): a 35 mm f/2 ray-traced from the expired US patent 3,006,249, Example II, using optiland. `50`: a 50 mm f/2 double-Gauss, the optiland sample prescription. `petzval35`: a 35 mm f/2 Petzval ray-traced from the expired US patent 2,500,046, using optiland. All are traced design prescriptions, not measurements of any production lens. Not combinable with `--tensor`.",
+    "lens": "Bundled lens. `35` (default): a 35 mm f/2 ray-traced from the expired US patent 3,006,249, Example II, using optiland. `50`: a 50 mm f/2 double-Gauss, the optiland sample prescription. `petzval35`: a 35 mm f/2 Petzval ray-traced from the expired US patent 2,500,046, using optiland. `petzval85`: an 85 mm f/2 Petzval from the same patent (experimental), a coarse-pitch build that renders up to 2713 px long edge (use `--downres`); larger renders are refused. All are traced design prescriptions, not measurements of any production lens. Not combinable with `--tensor`.",
     "out_dir": "Output directory (default `./runs/render`). Writes `<stem>[_r<N>]_rendered[_ds<scale>].jpg` and `.png`.",
     "output": "Write exactly this file instead (`.png` writes PNG, anything else JPEG quality 95). Overrides `--out-dir`.",
     "depth_scale": "Multiplier on the depth map (meters) before focusing. Only the `linear` depth mapping uses it (the old look used 10); under `diopter` it is ignored with a warning.",
@@ -74,7 +74,7 @@ REMOVED = {
 }
 
 ENV = {
-    "ISUMMICRON_MAX_BYTES": "Memory budget in bytes for the pre-render guard (default 12 GiB). A render estimated above it stops with a message that names a `--downres` that fits.",
+    "ISUMMICRON_MAX_BYTES": "Memory budget in bytes for the pre-render guard (default 12.5 GiB). A render estimated above it stops with a message that names a `--downres` that fits.",
     "ISUMMICRON_DEBUG": "Set to any value other than empty or `0` to print the full traceback instead of the one-line `render: <msg>` error.",
 }
 

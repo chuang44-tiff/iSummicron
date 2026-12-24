@@ -103,6 +103,9 @@ def _drive_shipped(tmp_path, monkeypatch, tensor_path, *, front_focus, depth, li
         depth_mapping="diopter", depth_gain=1.0, hdr_source="none", tonemap="ci",
         front_focus=front_focus, save=False, return_linear=True,
         out_dir=tmp_path / "out",
+        # s44: the oracle turns kernels in 8 hard wedges (the blended default
+        # is checked against the turned kernel in test_s44_wedge_blend.py)
+        wedge_blend="legacy",
     )
     # the point of the twin: nothing about blend or box is passed
     assert opts.back_blend == "tent" and opts.box_parity == "odd"

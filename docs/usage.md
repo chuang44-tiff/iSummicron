@@ -16,7 +16,7 @@ With conda:
 
 ```bash
 git clone https://github.com/chuang44-tiff/iSummicron.git && cd iSummicron
-git checkout v0.5.5
+git checkout v0.6.0
 conda env create -f environment.yml && conda activate isummicron
 pip install -e '.[heic,depth,hdr-macos,eval-quality,dev]'
 ```
@@ -69,7 +69,7 @@ The README's sample command spells out three settings. On a Portrait HEIC on mac
 | Flag | Meaning |
 | --- | --- |
 | `--focus-xy X Y` | In-focus point, normalized. |
-| `--lens {35,50,petzval35}` | Bundled lens: `35` (default; 35 mm f/2, US 3,006,249, Example II), `50` (50 mm f/2 double-Gauss, optiland sample) or `petzval35` (35 mm f/2 Petzval, US 2,500,046). Not combinable with `--tensor`. |
+| `--lens {35,50,petzval35,petzval85}` | Bundled lens: `35` (default; 35 mm f/2, US 3,006,249, Example II), `50` (50 mm f/2 double-Gauss, optiland sample), `petzval35` (35 mm f/2 Petzval, US 2,500,046) or `petzval85` (experimental; 85 mm f/2 Petzval, same patent, up to 2713 px). Not combinable with `--tensor`. |
 | `--downres N` | Long edge in pixels. 2048 is the fast preview. |
 | `--depth-source` | `auto` (default: LiDAR when the HEIC has a depth image, else monocular), `lidar` (strict), or `monocular` (Depth Anything V2 Small). |
 | `--depth-gain` | `auto` (default: 1.0, physical) or a number in (0, 10]. Scales the diopter mapping; larger means more blur and a narrower sharp zone. |
@@ -78,7 +78,7 @@ The README's sample command spells out three settings. On a Portrait HEIC on mac
 | `--bright-stamp`, `--bright-stamp-gain` | How highlights are painted. The default paints the lens shape at 2.0× the light's own energy; the gain takes a number in (0, 16]. `--bright-stamp peak` is refused on scenes with content in front of the focus point. |
 | `--out-dir`, `--output` | Output directory, or one exact output file. |
 | `--engine` | `reference` (default, exact), `tiled` (opt-in CPU, several times faster) or `gpu` (opt-in Apple GPU, needs the `gpu` extra). See [Render engines](#render-engines). |
-| `--occlusion-compositing` | `on` stacks the depth layers front to back (off by default; see [Occlusion compositing](#occlusion-compositing)). |
+| `--occlusion-compositing` | `on` is the older way to stack the picture front to back (off by default; see [Occlusion compositing](#occlusion-compositing)). |
 | `--tensor` | Use your own PSF tensor; the format is under [Bring your own PSF tensor](#bring-your-own-psf-tensor). Not combinable with `--lens`. |
 
 Every flag, with defaults and ranges, is in the [CLI reference](cli-reference.md). `isummicron render --help` prints the same list; `python -m summicron.render.convolve` accepts the identical set.
@@ -91,7 +91,7 @@ To find the numbers, either read a pixel position in any viewer and divide by th
 
 ```bash
 pip install matplotlib
-python -m summicron.tools.anchor_picker --image iphoneImage/Demo_input.HEIC
+python -m summicron.tools.anchor_picker --image iphoneImage/Demo_tree_input.HEIC
 ```
 
 Click the subject. The picker prints a report and a developer-style command; copy only its `--focus-xy` values. It opens a Tk window, so it needs a Python with Tk.
@@ -101,6 +101,8 @@ Without `--focus-xy`, the closest subject (the 2nd percentile of the depth map) 
 ## Choosing the lens
 
 `--lens 35` (the default) is a 35 mm f/2, ray-traced from the expired US patent 3,006,249, Example II, using optiland. `--lens 50` is a 50 mm f/2 double-Gauss from the optiland sample prescriptions. `--lens petzval35` is a 35 mm f/2 Petzval, ray-traced from the expired US patent 2,500,046, using optiland. The 35 mm gives smaller blur and clips hard in the corners; the 50 mm gives larger blur and stronger swirl toward the edges; the Petzval stretches the shapes toward the edges into ovals along the circle around the center, more strongly than the 35 mm. The Petzval's field is extended past the patent's, and the patent gives no aperture stop position, so the stop placement is an assumption. The lens changes the blur shapes only; it does not crop or reframe the photo.
+
+`--lens petzval85` is **experimental**: an 85 mm f/2 Petzval from the same patent example, for very strong blur. Far behind the focus its discs are a little under three times as wide as the 35 mm's, and they stay close to round across the frame. Its field stays inside the patent's; the stop placement is the same assumption. It renders up to 2713 px on the long edge from the command line and Python (add `--downres 2048`), and up to 2048 px in Bokeh Lab. A larger render stops with an error.
 
 `--lens` cannot be combined with `--tensor`. [How it works](how-it-works.md) shows the shapes.
 
@@ -117,19 +119,21 @@ Depth errors show up as wrong blur. A LiDAR depth image measures the nearest sur
 
 ## Render engines
 
-`--engine` chooses how the blur is computed. The lens kernels, the depth layers and the highlight handling are the same in all three, so the blur shapes are the same.
+`--engine` chooses how the blur is computed. The lens kernels, the depth layers, the subject's edges and the highlight handling are the same in all three, so the blur shapes are the same.
 
-- `reference` (default) is the exact full-frame path. With the front-of-focus pass off (`RenderOptions(front_focus=False)`) it folds front and back together as 0.5.2 did, but with the 0.5.4 weights and shape box; the front-off output equals the 0.5.3 front-off look only with `back_blend="legacy"`, `box_parity="legacy"` and a 0.5.3 table.
-- `tiled` convolves in overlapping tiles on the CPU and skips tiles where a depth layer has no pixels, and runs the highlight pass only on tiles with bright pixels. Same speed class as the GPU engine at 2048 and several times faster than `reference`.
+- `reference` (default) is the exact full-frame path. With the front-of-focus pass off (`RenderOptions(front_focus=False)`) it folds front and back together as 0.5.2 did, but with the 0.5.4 weights and shape box, and without edge layers.
+- `tiled` convolves in overlapping tiles on the CPU and skips tiles where a depth layer has no pixels, and runs the highlight pass only on tiles with bright pixels. It is several times faster than `reference`.
 - `gpu` runs the tile convolutions on the Apple GPU with MLX. Install it by adding `gpu` to the extras of the release install command (`isummicron[heic,hdr-macos,gpu] @ <wheel URL>`, see the [README](../README.md#install)), or `pip install -e '.[gpu]'` from a source checkout. It needs Apple silicon; on other machines the extra installs nothing and `--engine gpu` stops with an error. mlx can be kept in its own virtual environment if you want the rest of your setup untouched.
 
 ```bash
-isummicron render --image photo.HEIC --focus-xy 0.40 0.39 --engine tiled
+isummicron render --image photo.HEIC --focus-xy 0.41 0.46 --engine tiled
 ```
 
 ```python
 RenderOptions(image_path=..., engine="tiled")   # "reference" (default), "tiled" or "gpu"
 ```
+
+With `--engine gpu`, most of the depth-layer work also runs on the Apple GPU: the search for the background pixels that fill the hidden area, the smoothing filters and the layer weights.
 
 Precision. `reference` is the ground truth. `tiled` and `gpu` are checked against it in linear light, with `e = |difference| / max(reference, 1)` per pixel, on real photos and standard charts, over the whole frame and the ring near the frame edge:
 
@@ -138,26 +142,17 @@ Precision. `reference` is the ground truth. `tiled` and `gpu` are checked agains
 | `tiled` | at most 1e-5 | at most 1e-6 | within 1e-5 | within 1 level | |
 | `gpu` | at most 1e-4 | at most 1e-5 | within 1e-5 | within 1 level | at least 70 dB |
 
-Measured worst cases on the test photos are well inside these limits (on the sample photo, `tiled` max `e` is 6.8e-7 and `gpu` 1.6e-6). The engines are checked by tolerance, not by checksum, so their files can differ from `reference` in the last bit of some pixels; the difference is not visible. On extreme inputs (a peak-normalised bright stamp on HDR, large saturated patches, lights 50 to 1000 times white, a `--bright-stamp-gain` of 8 or more) the rule is looser: the p99.9 error against a float64 calculation is at most 1.5 times (`tiled`) or 7 times (`gpu`) the reference's own float32 error. `gpu` output is deterministic on one machine for fixed settings, and its bytes can differ across GPU families.
+With depth layers, on the sample photo at 2048 px with the 35 mm lens, the largest `e` was 6.0e-7 for `tiled` and 1.1e-6 for `gpu`, and the 8-bit output differed by at most 1 level in under 0.01% of the values. The engines are checked by tolerance, not by checksum, so their files can differ from `reference` in the last bit of some pixels; the difference is not visible. On extreme inputs (a peak-normalised bright stamp on HDR, large saturated patches, lights 16 to 1000 times white, a `--bright-stamp-gain` of 8 or more) the rule is looser: the p99.9 error is measured against a float64 calculation and compared with the reference's own float32 error. For `tiled` it is at most 1.5 times that error. For `gpu` it was up to 7.97 times in our tests, with the 50 mm lens; the test limit is 8.5. Earlier versions of this page said 7 times, which was too low: 0.5.5 measures the same 7.97. The errors themselves are tiny and not visible in a picture. `gpu` output is deterministic on one machine for fixed settings, and its bytes can differ across GPU families.
 
 With `--occlusion-compositing on`, both fast engines run the reference engine instead and print `note: engine tiled -> reference (--occlusion-compositing on runs on the reference engine in 0.5.3)` (or `gpu`). An engine that cannot run stops the render with an error and exit 2; see [Troubleshooting](troubleshooting.md#engine-not-available). There is no silent fallback.
 
 ## Resolution, time and memory
 
-Since 0.5.3 the default render also blurs content in front of the focus point with its own lens shapes, and its cost grows with the area in front of focus. On the sample photo with the default 35 mm lens and the `reference` engine (Apple M4 Max):
+Three things set the time: the output size, the engine, and how many depth layers the photo is cut into. On the sample photo with the default 35 mm lens (Apple M4 Max): at 2048 px `gpu` took 6.0 s and `tiled` 7.5 s; at full size (24 megapixels) `gpu` took 22.9 s and `tiled` 34.9 s. That is one run each. `reference` is much slower: 99 s at 2048 px on another photo, the kitchen photo of the earlier releases.
 
-| Setting | Front pass off (0.5.2 behaviour) | Front pass on (0.5.3 default) |
-| --- | --- | --- |
-| `--downres 2048`, `--focus-xy 0.40 0.39` (2.7% in front of focus) | about 10 seconds | about 33 seconds |
-| `--downres 2048`, `--focus-xy 0.90 0.60` (99.3% in front of focus) | about 10 seconds | about 87 seconds |
-| native, 5712 px on the long edge, `--focus-xy 0.40 0.39` | about 107 seconds | about 456 seconds |
-| native, `--focus-xy 0.90 0.60` | about 97 seconds | about 1200–1290 seconds |
+Memory. With the 35 mm, 50 mm and 35 mm Petzval lenses, the default 12.5 GiB budget allows a full 24-megapixel photo on every engine, but `reference` is much slower at that size and is meant for smaller ones. The experimental `--lens petzval85` stops at 2713 px on the long edge with every engine.
 
-The fast engines run the same front pass. At native size with `--focus-xy 0.90 0.60`, both lenses, `--engine tiled` took 89–107 seconds and `--engine gpu` 95–115 seconds. At that setting, with the 50 mm lens, the reference engine peaked at 10.5 GiB; every engine stays under the unchanged 12 GiB budget. The reference engine comes closest to the budget on the heaviest test photos but stays under it. The fast engines were not timed at 2048 with the front pass.
-
-Since 0.5.5 the default render also reduces the halo beside the subject, which adds time to the numbers above. On the sample photo at `--focus-xy 0.40 0.39` with the 35 mm lens: `reference` at `--downres 2048` goes from about 40 to about 77 seconds, and at native size `tiled` goes from about 43 to 47 seconds and `gpu` from about 38 to 44 seconds. The `reference` engine skips the fix when it does not fit the memory budget. That is the case for a native 24-megapixel render with the default 12 GiB (about 15.3 GiB estimated); it then prints a `note: back_halo auto -> off` line. Use `--engine tiled` for native renders with the fix.
-
-Times in the table are the whole render (after start-up) and rough: the 2048 rows are medians of 3 runs, the native `0.40 0.39` row and the native `0.90 0.60` front-off time (about 97 seconds) are single runs, and the native `0.90 0.60` front-on, tiled and gpu ranges cover two runs per lens. Use `--downres 2048` while iterating on the focus point and flags. A built-in guard estimates peak memory before rendering and stops with an error that names a `--downres` that fits. The budget is 12 GiB; change it with `ISUMMICRON_MAX_BYTES=<bytes>`.
+Use `--downres 2048` while iterating on the focus point and flags. A built-in guard estimates peak memory before rendering and stops with an error that names a `--downres` that fits. It never switches to another edge method to save memory. The budget is 12.5 GiB (12 GiB before 0.6.0); change it with `ISUMMICRON_MAX_BYTES=<bytes>`.
 
 ```bash
 export ISUMMICRON_MAX_BYTES=17179869184
@@ -173,13 +168,15 @@ The final tone follows the input photo's own SDR tone (`--tonemap input-lut`, ch
 
 ## Outputs
 
-By default a render writes two files to `./runs/render`: `<stem>[_r<N>]_rendered[_ds<scale>].jpg` and a `.png`. The file name records the options used (for the quick start, `Demo_input_r2048_rendered_gd_dio1.00_tlut.jpg`; `--lens 50` adds `_lens50` and `--lens petzval35` adds `_lenspetzval35`). `--out-dir DIR` changes the directory. `--output FILE` writes exactly one file: PNG if it ends in `.png`, otherwise JPEG at quality 95.
+By default a render writes two files to `./runs/render`: `<stem>[_r<N>]_rendered[_ds<scale>].jpg` and a `.png`. The file name records the options used (for the quick start, `Demo_tree_input_r2048_rendered_gd_dio1.00_tlut.jpg`; `--lens 50` adds `_lens50`, and the Petzval lenses add `_lenspetzval35` or `_lenspetzval85`). `--out-dir DIR` changes the directory. `--output FILE` writes exactly one file: PNG if it ends in `.png`, otherwise JPEG at quality 95.
+
+## Subject edges
+
+By default the photo is cut into layers by depth, each layer is blurred on its own, and the layers are stacked with the nearest on top. There is nothing to set. The render prints a `render: edge_layers on` line when it uses them. Where the depth map shows no clear step, the edges render as in 0.5.5. From Python, `RenderOptions(edge_layers="off", wedge_blend="legacy")` gives the 0.5.5 render; see the [Python API](python-api.md). What the method does and where it fails is under [Subject edges and occlusion](how-it-works.md#subject-edges-and-occlusion).
 
 ## Occlusion compositing
 
-Occlusion compositing stays off by default: even with real-lens blur it only changes a hairline along the subject's outline and is not visible at normal viewing, while costing about 30–60% more render time (1.3–1.6×); guided depth and the in-focus snap already keep subject edges clean. Use `--occlusion-compositing on` for scenes with very bright light directly behind the subject's outline.
-
-With the option on, the depth layers are stacked front to back so that nearer layers cover farther ones.
+`--occlusion-compositing on` is an older option, off by default. It blurs the picture as one, then stacks the distance steps front to back so that nearer ones cover farther ones. It always runs on the `reference` engine, takes about 1.3–1.6× the render time of a plain render, and turns the edge layers off. The default edge layers already do this job, so most photos do not need it.
 
 ## Bring your own PSF tensor
 
@@ -202,9 +199,11 @@ Recommended extra keys:
 - `focus_distance_m`: the in-focus distance in meters. It must equal `object_distances_m[0]`, or loading fails with `TensorValidationError`. If it is missing, 0.7 m is assumed silently.
 - `delta_guard_applied`: if it is missing, the loader warns that in-focus detail will smear.
 
+Optional: `pitch_mult`, an integer. A value of 2 marks a coarse table whose shapes are stored at half the pixel resolution, as in the 85 mm table. Such a table is refused above about 0.95 times its `corpus_ref_long_edge`, because the renderer never enlarges a shape.
+
 Add `schema_version='1.0'` to silence the legacy-layout warning. A schema 1.0 table has no front-of-focus shapes, so it renders front and back folded together, as before 0.5.3.
 
-Pass it with `--tensor my_tensor.npz`. The loader validates the schema and never unpickles. The three shipped tensors in `summicron/_artifacts/` are working examples: each is `(R=12 radial bins, D=11 distances, 183, 183)` float32, plus, since 0.5.3, a schema 2.0 block of front-of-focus shapes, `kernels_front`, `(12, 12, 251, 251)` for the 35 mm, `(12, 12, 243, 243)` for the 50 mm and `(12, 12, 183, 183)` for the Petzval, with its own distance keys. Since 0.5.4 the shipped files also store `back_diopters`, the 10 distances behind the focus in diopters (0.1 to 1.3786 D), and the renderer reads the distances from the file, so a table with a different behind-focus list works; a table without `back_diopters` (built by 0.5.3 or earlier) still loads and gets the same tent weights, with a fixed 0.1 D snap width. The build script writes that block when asked for schema 2 (see [Rebuilding the tables](how-it-works.md#rebuilding-the-tables)); 0.5.2 and earlier reject schema 2.0 files. `scripts/build_psf/` builds new ones with optiland; the commands are under [Rebuilding the tables](how-it-works.md#rebuilding-the-tables).
+Pass it with `--tensor my_tensor.npz`. The loader validates the schema and never unpickles. The four shipped tensors in `summicron/_artifacts/` are working examples: each is `(R=12 radial bins, D=11 distances, 183, 183)` float32, plus, since 0.5.3, a schema 2.0 block of front-of-focus shapes, `kernels_front`, `(12, 12, 251, 251)` for the 35 mm, `(12, 12, 243, 243)` for the 50 mm, `(12, 12, 183, 183)` for the 35 mm Petzval and `(12, 12, 197, 197)` for the 85 mm Petzval, with its own distance keys. Since 0.5.4 the shipped files also store `back_diopters`, the 10 distances behind the focus in diopters (0.1 to 1.3786 D), and the renderer reads the distances from the file, so a table with a different behind-focus list works; a table without `back_diopters` (built by 0.5.3 or earlier) still loads and gets the same tent weights, with a fixed 0.1 D snap width. The build script writes that block when asked for schema 2 (see [Rebuilding the tables](how-it-works.md#rebuilding-the-tables)); 0.5.2 and earlier reject schema 2.0 files. `scripts/build_psf/` builds new ones with optiland; the commands are under [Rebuilding the tables](how-it-works.md#rebuilding-the-tables).
 
 ## Related
 

@@ -217,7 +217,7 @@ def _over_scatter_slab(
 
     from summicron.render.api import CancelledError
     from summicron.render.convolve import (
-        N_ANG, _basis_is_delta, _build_basis_kernel,
+        _angle_weight, _wedge_count, _basis_is_delta, _build_basis_kernel,
     )
 
     fshape = fft_state["fshape"]
@@ -293,13 +293,13 @@ def _over_scatter_slab(
             ker_F = sp_fft.rfft2(kernel_base, s=fshape)
             _acc(ker_F, w)
             continue
-        for a in range(N_ANG):
-            w_ang = np.where(wedge_idx == a, w, np.float32(0)).astype(
-                np.float32, copy=False
-            )
+        na = _wedge_count(wedge_idx)
+        for a in range(na):
+            # w or 0 in a legacy (int) map, w times the hat in a float one
+            w_ang = (w * _angle_weight(wedge_idx, a)).astype(np.float32, copy=False)
             if w_ang.max() < 0.01:
                 continue
-            theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
+            theta_a = (a + 0.5) * (2 * np.pi / na) - np.pi
             rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
             rotated = ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)
             rotated = np.maximum(rotated, 0.0)

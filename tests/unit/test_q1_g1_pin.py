@@ -6,7 +6,13 @@ Measured 2026-11-09 on IMG_6915 @ (0.40, 0.45), canonical bench, 2048:
 Re-baselined for 0.5.0 (ray-traced 35 mm default tensor, approved default look;
 measured on the committed artifact, tolerance 1e-4):
     ger_band=0.99842  ssim_band=0.99824  ovfrac=0.0
-    ger_rgb=(0.99872, 0.99832, 0.99831)  coverage=0.03221  n_px=2383 Re-baselined for 0.5.5 (s40 REPIN: RenderOptions.back_halo default flipped
+    ger_rgb=(0.99872, 0.99832, 0.99831)  coverage=0.03221  n_px=2383
+
+Re-baselined for 0.6.0 (s47 REPIN: edge layers and 64 blended blur angles are
+the default; edge_layers="off" with wedge_blend="legacy" reproduces the 0.5.5 values):
+    ger_band=0.91064  ssim_band=0.99917  ovfrac=0.00020
+    ger_rgb=(0.93435, 0.90177, 0.86277)  coverage=0.27046  n_px=20010
+0.5.5 (s40 REPIN: RenderOptions.back_halo default flipped
 "off" -> "auto", user ruling 2026-12-21, so the G1 render and its md5 pin moved;
 back_halo="off" reproduces the 0.5.4 values below. Tolerance 1e-4):
     ger_band=0.92151  ssim_band=0.99954  ovfrac=0.0
@@ -72,10 +78,10 @@ def test_q1_metrics_pinned_on_g1(tmp_path):
     assert ff is not None
     assert res.diagnostics.center_ssim == ff["ssim_band"]
     tol = 1e-4
-    assert ff["ger_band"] == pytest.approx(0.92151, abs=tol)
-    assert ff["ssim_band"] == pytest.approx(0.99954, abs=tol)
-    assert ff["ovfrac"] == pytest.approx(0.0, abs=tol)
-    for got, want in zip(ff["ger_rgb"], (0.94504, 0.91258, 0.87202)):
+    assert ff["ger_band"] == pytest.approx(0.91064, abs=tol)
+    assert ff["ssim_band"] == pytest.approx(0.99917, abs=tol)
+    assert ff["ovfrac"] == pytest.approx(0.00020, abs=tol)
+    for got, want in zip(ff["ger_rgb"], (0.93435, 0.90177, 0.86277)):
         assert got == pytest.approx(want, abs=tol)
     assert ff["coverage"] == pytest.approx(0.27046, abs=tol)
     assert ff["n_px"] == 20010

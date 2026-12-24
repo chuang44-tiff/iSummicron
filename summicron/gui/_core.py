@@ -70,6 +70,7 @@ DISPLAY_PX = 2048           # the long edge of the registered "before" picture (
 MEM_FRACTION = 0.5          # section 6.6: an auto-started view may use half of the physical memory
 K_FACTOR = 1.0              # section 6.6 correction factor k: measured peak / estimate, floored at 1.0 (see CHANGELOG of W)
 AUTO_EDGES = (None, 4096, 3072)   # full, then 4096, then 3072 (None = no downres)
+GUI_LENS_CAP_PX = 2048      # a coarse-pitch lens (tensor pitch_mult > 1) renders at most this long edge in the GUI (s41)
 TILED_MAX_K = 255           # mirrors summicron.render._tile_schedule.MAX_K (a kernel side above it refuses tiled)
 
 
@@ -122,16 +123,47 @@ def probe_photo(path, display_px: int = DISPLAY_PX) -> Photo:
 
 @functools.lru_cache(maxsize=8)
 def _tensor_shapes(lens_id: str) -> dict:
-    """Shapes the estimate and the tiled preflight need, from the npz (no render import)."""
+    """Shapes the estimate and the tiled preflight need, from the npz (the only render import is the small ``_halo`` helper)."""
     with np.load(tensor_path(lens_id), allow_pickle=False) as z:
-        ks = z["kernels"].shape
+        kernels = z["kernels"]                    # decompressed once
+        ks = kernels.shape
         out = {"R": int(ks[0]), "D": int(ks[1]), "kH": int(ks[2]), "kW": int(ks[3]),
                "corpus_ref": float(z["corpus_ref_long_edge"]) if "corpus_ref_long_edge" in z.files else 0.0,
+               "pitch_mult": int(z["pitch_mult"]) if "pitch_mult" in z.files else 1,
                "front_slabs": 0, "front_k": 0, "front_square": True}
         if "kernels_front" in z.files:
             fs = z["kernels_front"].shape
             out.update(front_slabs=int(fs[1]) + 1, front_k=int(fs[-1]), front_square=fs[-1] == fs[-2])
+        # The renderer's own ``back_halo="auto"`` rule, for the estimate (s41 R-HO).
+        out["halo_auto"] = out["layers"] = False
+        if out["front_slabs"] > 0 and out["corpus_ref"] > 0:
+            from summicron.render import _halo
+
+            from summicron.render._resolve import edge_layers_auto_acts
+
+            too_strong = _halo.auto_too_strong(_halo.lsf_slope(
+                {"kernels": kernels, "object_distances_m": z["object_distances_m"],
+                 "corpus_ref_long_edge": out["corpus_ref"]}))
+            out["halo_auto"] = not too_strong
+            out["layers"] = edge_layers_auto_acts("auto")   # the renderer's own rule
     return out
+
+
+def lens_cap_px(lens_id: str) -> int | None:
+    """The GUI's long-edge cap for this lens: ``GUI_LENS_CAP_PX`` when its tensor is a coarse build
+    (``pitch_mult`` > 1, so the render guard refuses long edges above ``max_long_edge``), else None.
+    An id that has no tensor (the stub's synthetic lenses) has no cap."""
+    from summicron.render import _scale_guard
+
+    try:
+        t = _tensor_shapes(lens_id)
+    except (KeyError, ValueError, OSError):
+        return None
+    mx = _scale_guard.max_long_edge(t["corpus_ref"] or None, t["pitch_mult"])
+    if mx is None:
+        return None
+    assert GUI_LENS_CAP_PX <= mx, f"GUI cap {GUI_LENS_CAP_PX} above the lens maximum {mx}"
+    return GUI_LENS_CAP_PX
 
 
 def _scaled_side(k: int, long_edge: int, corpus_ref: float) -> int:
@@ -152,13 +184,21 @@ def estimate_peak_bytes(h: int, w: int, lens_id: str) -> int:
 
     ``engine`` and ``back_halo`` follow the same guard: the GUI renders with the tiled engine and the
     default ``back_halo="auto"``, which the renderer turns on only for a front block (a schema 1.0
-    tensor folds) with a stored ``corpus_ref_long_edge``. The GUI includes the halo terms whenever those
-    hold (conservative: the renderer drops them again if its guard does not admit them).
+    tensor folds) with a stored ``corpus_ref_long_edge`` and a blur strength within
+    ``_halo.AUTO_MAX_SLOPE``. The GUI includes the halo terms whenever those hold (conservative: the
+    renderer drops them again if its guard does not admit them).
+
+    Where ``edge_layers="auto"`` acts (``_resolve.edge_layers_auto_acts``, asked by the renderer too)
+    the renderer uses the layers' estimate when the photo has a depth step and today's when it has
+    none; the GUI cannot know which, so it takes the larger.
+
+    The layers' estimate also carries the renderer's term for its default blended PSF angles
+    (``convolve._EDGE_LAYERS_BLEND``; the tiled engine has no such term without layers).
 
     The estimate is for the tiled engine. It does not model the page's retry with the exact
     (reference) engine after a tiled refusal; no shipped lens triggers that retry.
     """
-    from summicron.render.convolve import _estimate_peak_bytes
+    from summicron.render.convolve import _EDGE_LAYERS_BLEND, _estimate_peak_bytes
 
     t = _tensor_shapes(lens_id)
     long_edge = max(int(h), int(w))
@@ -167,8 +207,14 @@ def estimate_peak_bytes(h: int, w: int, lens_id: str) -> int:
     if t["front_slabs"] > 0:
         kw["front_slabs"] = t["front_slabs"]
         kw["front_kernel_size"] = _scaled_side(t["front_k"], long_edge, t["corpus_ref"])
-        kw["back_halo"] = t["corpus_ref"] > 0
-    return int(_estimate_peak_bytes(int(h), int(w), t["D"], **kw))
+        kw["back_halo"] = t["halo_auto"]
+    est = _estimate_peak_bytes(int(h), int(w), t["D"], **kw)
+    if t["layers"]:
+        est = max(est, _estimate_peak_bytes(
+            int(h), int(w), t["D"], kernel_size=kw["kernel_size"], n_radial=t["R"],
+            front_kernel_size=kw["front_kernel_size"], engine="tiled", edge_layers=True)
+            + _EDGE_LAYERS_BLEND)
+    return int(est)
 
 
 def physical_memory_bytes() -> int:
@@ -178,12 +224,17 @@ def physical_memory_bytes() -> int:
 def auto_long_edge(w: int, h: int, lens_id: str) -> tuple[bool, int | None]:
     """Section 6.6: ``(fits, long_edge)`` for an auto-started view. ``long_edge`` None = full size.
 
+    A lens with a cap (``lens_cap_px``) tries one size only, ``min(full, cap)`` (None when full is within the cap).
     The largest of {full, 4096, 3072} whose ``K_FACTOR * estimate <= MEM_FRACTION * memory``; ``(False, None)``
     when none fits (the page then waits for ``F``).
     """
     budget = MEM_FRACTION * physical_memory_bytes()
     full = max(int(w), int(h))
-    for edge in AUTO_EDGES:
+    cap = lens_cap_px(lens_id)
+    edges = AUTO_EDGES
+    if cap is not None:
+        edges = (None,) if full <= cap else (cap,)   # a capped lens: full size when it is within the cap, else the cap only
+    for edge in edges:
         if edge is not None and edge >= full:
             continue
         s = 1.0 if edge is None else edge / float(full)

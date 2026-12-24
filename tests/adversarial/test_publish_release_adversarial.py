@@ -7,6 +7,7 @@ Spec: doc/plan/phase2/section30_release-build/publish-helper-spec.md
 from __future__ import annotations
 
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -27,6 +28,7 @@ if not PUBLISH.is_file():
     pytest.skip("scripts/release/publish_release.sh not present (public tree)", allow_module_level=True)
 sys.path.insert(0, str(REL))
 import changelog_section as cs  # noqa: E402
+import demo_photo as dp  # noqa: E402
 import render_notes as rn  # noqa: E402
 
 sys.path.insert(0, str(REL))
@@ -50,6 +52,7 @@ HOOK = "#!/bin/sh\nexit 1\n"
 ASSET_NAMES = rn.assets(V)
 GALLERY_JPEGS = ["Demo_input_before.jpg", "Demo_input_after.jpg",
                  "Demo_input_before_edge.jpg", "Demo_input_after_edge.jpg"]
+HEIC_NAMES = ["Demo_input.HEIC", "Demo_portraitmode.HEIC"]
 NOTES_SRC = """Lead sentence.
 
 ## Highlights
@@ -219,11 +222,11 @@ class World:
         sd.write_bytes(b"sdist-bytes!!")
         (self.ws / "wheel.md5").write_text(self.md5(whl) + "\n")
         (self.ws / "sdist.md5").write_text(self.md5(sd) + "\n")
-        for n, b in (("Demo_input.HEIC", b"heic-one"), ("Demo_portraitmode.HEIC", b"heic-two-xx")):
+        for n, b in zip(HEIC_NAMES, (b"heic-one", b"heic-two-xx")):
             (self.ws / "assets" / n).write_bytes(b)
         (self.ws / "assets" / "MANIFEST.txt").write_text(
             "".join(f"{self.md5(self.ws / 'assets' / n)}  {n}\n"
-                    for n in ("Demo_input.HEIC", "Demo_portraitmode.HEIC"))
+                    for n in HEIC_NAMES)
             + "post-checks (i)-(v): all passed\n")
         from PIL import Image
         for n in GALLERY_JPEGS:  # real, metadata-free JPEGs
@@ -798,7 +801,7 @@ def test_t18_readme_placeholders():
     base = "https://github.com/chuang44-tiff/iSummicron"
     assert f"{base}/releases/download/v{PH}/isummicron-{PH}-py3-none-any.whl" in rd
     assert f"git+{base}@v{PH}" in rd
-    assert f"{base}/releases/download/v{PH}/Demo_input.HEIC" in rd
+    assert f"{base}/releases/download/v{PH}/{dp.demo().input}" in rd
     assert f"{base}/releases/download/v{PH}/SHA256SUMS" in rd
     assert f"{base}/releases" in rd
     assert not re.search(r"releases/download/v\d", rd) and not re.search(r"isummicron-\d", rd)
@@ -819,7 +822,8 @@ def test_t19_readme_stamp_simulation(tmp_path):
 
     cmd = re.search(r"```bash\n(isummicron render[^\n]*)\n```", rd).group(1)
     toks = cmd.split()
-    assert toks[toks.index("--focus-xy") + 1:][:2] == ["0.40", "0.39"]
+    assert toks[toks.index("--image") + 1] == f"iphoneImage/{dp.demo().input}"
+    assert toks[toks.index("--focus-xy") + 1:][:2] == list(dp.demo().focus)
     i = toks.index(CANONICAL_FLAGS[0])
     assert tuple(toks[i:i + len(CANONICAL_FLAGS)]) == tuple(CANONICAL_FLAGS)
 
@@ -944,3 +948,86 @@ def test_date_publish_later_day_warns_and_continues(w):
     assert "WARNING" in r.stderr and "2026-01-03" in r.stderr and "RELEASE_DATE=" in r.stderr
     import datetime
     assert datetime.date.today().isoformat() in r.stderr
+
+
+# ---------------------------------------------------------------- 0.6.0: tree photo, two-lens gate, figures
+@pytest.fixture
+def w060(tmp_path, monkeypatch):
+    """The same fake repo and workspace as ``w``, built for 0.6.0.
+
+    0.5.0 and later need the real lens tensors in the stage (the privacy gate runs as its own process) and the
+    staged figures; the figures are synthetic and staged by the real stage_figures.sh with a synthetic page.
+    """
+    if shutil.which("exiftool") is None:
+        pytest.skip("exiftool missing (the privacy gate fails closed without it)")
+    if not all((ROOT / rel).is_file() for rel in _pg.LENS_NPZ):
+        pytest.skip("lens artifacts not present")
+    from PIL import Image
+
+    ver, photo, here = "0.6.0", dp.TREE, sys.modules[__name__]
+    monkeypatch.setattr(here, "V", ver)
+    monkeypatch.setattr(here, "ASSET_NAMES", rn.assets(ver))
+    monkeypatch.setattr(here, "HEIC_NAMES", list(photo.heics))
+    monkeypatch.setattr(here, "GALLERY_JPEGS", list(photo.gallery))
+    monkeypatch.setattr(here, "NOTES_SRC", NOTES_SRC.replace("Demo_input_after.jpg", photo.gallery[1]))
+    monkeypatch.setattr(here, "CHANGELOG", CHANGELOG.replace("[0.4.9]", f"[{ver}]"))
+    w = World(tmp_path)
+
+    st = w.ws / "stage"
+    (st / "summicron/_artifacts" / NPZ_NAME).unlink()
+    for rel in (*_pg.LENS_NPZ, _pg.BENCH_PY, _pg.ARTIFACTS_PY):
+        shutil.copyfile(ROOT / rel, st / rel)
+
+    figs = tmp_path / "figs"
+    figs.mkdir()
+    for i, n in enumerate(x for x in rn.extras(ver) if x not in rn.pages(ver)):
+        fmt = {"jpg": "JPEG", "png": "PNG", "gif": "GIF"}[n.rsplit(".", 1)[1]]
+        Image.new("RGB", (8, 6), (5 * i, 200 - 4 * i, 90)).save(figs / n, fmt)
+    pages, lines = [], ""
+    for i, (name, other) in enumerate(zip(rn.pages(ver), rn.pages(ver)[::-1])):
+        page = tmp_path / f"page{i}.html"
+        page.write_text(f'<!doctype html><title>t</title><a href="{other}">other</a>\n')
+        lines += f"{hashlib.sha256(page.read_bytes()).hexdigest()}  {name}\n"
+        pages.append(str(page))
+    pin = tmp_path / "page.sha256"
+    pin.write_text(lines)
+    w.env["PAGE_SHA256_FILE"] = str(pin)
+    r = subprocess.run(["bash", str(REL / "stage_figures.sh"), ver, str(figs), str(w.ws / "assets"),
+                        "--page", pages[0], "--layers-page", pages[1]], env=w.env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr + r.stdout
+    return w
+
+
+def test_060_dry_run_plans_the_tree_assets(w060):
+    before = w060.refs()
+    r = w060.run("--dry-run", version="0.6.0")
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert "DRY RUN" in r.stdout and "gh release create v0.6.0" in r.stdout
+    uploads = [ln.split()[-1].rsplit("/", 1)[-1] for ln in r.stdout.splitlines() if "gh release upload" in ln]
+    assert "--finish" in r.stdout and sorted(uploads) == sorted(rn.assets("0.6.0"))
+    assert "Demo_tree_input_after_edge.jpg" in uploads and "fig_tree_4up.jpg" in uploads
+    assert "isummicron_pipeline.html" in uploads and "isummicron_layers.html" in uploads
+    assert not [n for n in uploads if n.startswith(("Demo_input", "Demo_portrait")) or "kitchen" in n]
+    assert w060.log() == [] and w060.refs() == before
+    _clone_pristine(w060)
+
+
+@pytest.mark.parametrize("name", ["isummicron_pipeline.html", "isummicron_layers.html"])
+def test_060_dry_run_refuses_a_missing_or_changed_page(w060, name):
+    f = w060.ws / "assets" / name
+    f.write_text(f.read_text() + "edited\n")
+    r = w060.run("--dry-run", version="0.6.0")
+    assert r.returncode == 4 and name in r.stderr, r.stderr + r.stdout
+    f.unlink()
+    r = w060.run("--dry-run", version="0.6.0")
+    assert r.returncode == 4 and name in r.stderr, r.stderr + r.stdout
+    assert w060.log() == []
+
+
+def test_060_dry_run_refuses_a_missing_gallery_file(w060):
+    before = w060.refs()
+    (w060.ws / "assets" / dp.TREE.gallery[3]).unlink()
+    r = w060.run("--dry-run", version="0.6.0")
+    assert r.returncode == 4, r.stderr + r.stdout
+    assert "missing" in r.stderr and dp.TREE.gallery[3] in r.stderr, r.stderr
+    assert w060.log() == [] and w060.refs() == before

@@ -486,7 +486,7 @@ def test_render_options_defaults_are_legacy():
 
     f = {x.name: x.default for x in dataclasses.fields(RenderOptions)}
     assert f["back_blend"] == "tent" and f["box_parity"] == "odd"   # s37 REPIN flip (R15.1); render() keeps legacy
-    assert "wedge_blend" not in f
+    assert f["wedge_blend"] == "linear"                             # s44; render() keeps legacy
 
 
 @pytest.mark.slow

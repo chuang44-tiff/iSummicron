@@ -116,7 +116,10 @@ gather and a depth-scaled spill taper on the final linear output. `auto` is on
 in the tiled and gpu engines, and in the reference engine only when the memory
 guard admits the render (otherwise off, with a `note:`). It is silently off with
 occlusion compositing on, `back_blend="legacy"`, or a folded front mapping
-(`front_focus=False` or a schema 1.0 tensor). `"off"` reproduces 0.5.4 byte for
+(`front_focus=False` or a schema 1.0 tensor). It is also off, with a `note:`,
+for a tensor whose blur grows faster than `_halo.AUTO_MAX_SLOPE` per diopter
+(`petzval85`, or a `--tensor` file as strong), where the fix leaves a stair-stepped
+edge; an explicit `"on"` still works there. `"off"` reproduces 0.5.4 byte for
 byte, and `render()` keeps `"off"`. The tensors are unchanged.
 
 **Current tensors (0.5.4):** ray-traced (optiland) PSF tensors, schema 2.0. The back

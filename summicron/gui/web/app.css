@@ -89,6 +89,9 @@ body.norail #rail { display: none; }
 .lens[aria-pressed="true"]:has(.dn) .fl { font-size: 26px; line-height: 30px; }
 .lens[aria-pressed="true"]:has(.dn) .fl .u { font-size: 13px; }
 .lens[aria-pressed="true"]:has(.dn) .fn { font-size: 15px; margin-left: 8px; }
+/* a long design word ("Experimental") takes its own line: beside the focal length it pushed the state label off the card */
+.lens:has(.dn.own) .row { flex-wrap: wrap; }
+.lens .dn.own { flex-basis: 100%; font-size: 12px; line-height: 16px; }
 .lens[aria-pressed="true"] .more { display: block; font-size: 11px; line-height: 15px; color: var(--worn); margin-top: 8px; }
 /* the card is four fixed lines, the same for every lens; the full citation is the tooltip */
 .lens .more p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }

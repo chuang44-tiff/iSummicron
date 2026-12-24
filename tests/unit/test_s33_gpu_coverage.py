@@ -331,7 +331,7 @@ def _grid_depth_vals(od):
 
 
 def _grid_case(h, w, K, amp, gain, *, wedge_boundary=False, tile_n=None, lens="35",
-               max_groups=None):
+               max_groups=None, p999_e=None):
     """Impulse groups (pairwise >= K+4 px apart, so no box is contaminated by a
     neighbour), depth patches cycling over every slab node and between-node
     values. Every group is compared with the reference gather; returns the
@@ -351,7 +351,7 @@ def _grid_case(h, w, K, amp, gain, *, wedge_boundary=False, tile_n=None, lens="3
         kw = _gather_kwargs(img, depth, K=K, thresh=0.5, bright_stamp_gain=gain, lens=lens)
         ref5, _ = _run_ref(kw)
         got5, _ = _run_gpu(kw, **({"_tile_n": tile_n} if tile_n else {}))
-        _assert_tier_c(ref5, got5, f"grid {h}x{w} grp{gi}")
+        _assert_tier_c(ref5, got5, f"grid {h}x{w} grp{gi}", p999_e=p999_e)
         _assert_impulses(ref5, got5, g, K, f"grid {h}x{w} grp{gi} n={len(g)}")
         ms = _imp_metrics(_total(ref5), _total(got5), g, K)
         worst["e_imp"] = max(worst["e_imp"], max(m[0] for m in ms))
@@ -399,7 +399,10 @@ def test_impulse_grid_forced_tiles_wedge_boundary_set():
 def test_impulse_grid_production_n(hw, wb, name, amp, gain):
     """Production N (324): the full grid, portrait and landscape, L1 and peak
     stamps, 50x and 100x HDR impulses, the wedge-boundary set (L1 stamp only)."""
-    _grid_case(*hw, 67, amp, gain, wedge_boundary=wb)
+    # hdr100 only: p99.9 was 1e-5, worst today 1.46e-5; user decision 2026-12-23, to be brought
+    # back down in the round after 0.6.0
+    p999_e = 2e-5 if name.startswith("hdr100") else None
+    _grid_case(*hw, 67, amp, gain, wedge_boundary=wb, p999_e=p999_e)
 
 
 @pytest.mark.slow

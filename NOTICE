@@ -5,7 +5,7 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 PSF tensor provenance
 ---------------------
-The three files in summicron/_artifacts/ are tables of point spread functions
+The four files in summicron/_artifacts/ are tables of point spread functions
 ray-traced with optiland (PyPI package `optiland`, MIT licence).
 
 * psf_lens35_us3006249_fu0.4.npz is traced from the prescription in
@@ -19,6 +19,10 @@ ray-traced with optiland (PyPI package `optiland`, MIT licence).
   Kodak Company; filed 1948; expired, public domain), scaled to a 35 mm focal
   length at f/2 with the field extended beyond the patent's. The patent gives
   no aperture stop position; the stop placement is the builder's assumption.
+* psf_lenspetzval85_us2500046_fu0.4.npz (experimental) is traced from the
+  same Fig. 2 example in US 2,500,046, scaled to an 85 mm focal length at
+  f/2. Its field stays inside the patent's; the stop placement is the same
+  assumption.
 
 optiland is Copyright (c) 2024 Kramer Harrison and is distributed under the
 MIT License. The 50 mm sample prescription is taken from optiland and remains

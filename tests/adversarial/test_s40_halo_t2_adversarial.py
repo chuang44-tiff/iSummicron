@@ -152,6 +152,10 @@ def test_tiled_auto_guard_binding_on_the_front_phase(monkeypatch):
     """Budget between the halo-off and halo-on FRONT-phase estimates (the second guard call binds,
     the back-only call admits): auto must render off, bytes equal, one guard note."""
     from summicron.render._resolve import BACK_HALO_NOTE_GUARD
+    from summicron.render import _halo as halo_rule
+    # s41 R-HO: the tiny tensor (128 px reference) is far above the blur-strength limit; lift it so
+    # "auto" reaches the memory guard, which is what this test is about.
+    monkeypatch.setattr(halo_rule, "AUTO_MAX_SLOPE", float("inf"))
     img, depth = ht.tiny_cliff()
     fm = np.zeros(depth.shape, bool)
     fm[:6, :6] = True

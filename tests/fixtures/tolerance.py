@@ -58,9 +58,11 @@ def region_metrics(ref, test, ref8, test8, mask):
     )
 
 
-def evaluate(ref, test, tier="B", ref8=None, test8=None):
+def evaluate(ref, test, tier="B", ref8=None, test8=None, p999_e=None):
     """``{'full'|'edge': {metric: (value, ceiling, ok)}, 'ok': bool}``."""
     lim = TIERS[tier]
+    if p999_e is not None:      # one caller's own p99.9 ceiling; the tier's otherwise
+        lim = dict(lim, p999_e=p999_e)
     ref = np.asarray(ref)
     test = np.asarray(test)
     if ref.shape != test.shape:
