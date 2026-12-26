@@ -1,7 +1,7 @@
 """Unit tests for Item B (tap-to-focus + wrap-around) and Item C (DoF band).
 
 Axis convention reminder: ``tap_xy_norm`` is ``(x, y)`` where x = column / W
-and y = row / H — standard image-xy, NOT (row, col).
+and y = row / H: standard image-xy, NOT (row, col).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ FOCUS_M = 0.7
 # ---------------------------------------------------------------------------
 
 def test_extract_lidar_depth_meters():
-    """Spec G2: 0.40 <= min <= 0.45, 2.50 <= max <= 2.70 on IMG_6651."""
+    """0.40 <= min <= 0.45, 2.50 <= max <= 2.70 on the test photo."""
     if not HEIC.exists():
         pytest.skip("IMG_6651.HEIC fixture not present.")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
@@ -40,7 +40,7 @@ def test_extract_lidar_depth_meters():
 
 
 def test_find_anchor_depth_meters():
-    """Spec G1: 0.42 <= anchor (p2) <= 0.45 on IMG_6651."""
+    """0.42 <= anchor (p2) <= 0.45 on the test photo."""
     if not HEIC.exists():
         pytest.skip("IMG_6651.HEIC fixture not present.")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
@@ -62,7 +62,7 @@ def test_apply_tap_focus_shift_math():
 
 
 def test_apply_tap_focus_wrap_table():
-    """Spec scope-doc table: depth [0.5, 1.0, 1.5, 2.5, 5.0] (1D shape (1,5)),
+    """Table: depth [0.5, 1.0, 1.5, 2.5, 5.0] (1D shape (1,5)),
     tap on the 1.5 pixel (column index 2). After shift (-0.8): [-0.3, 0.2, 0.7, 1.7, 4.2].
     After wrap on neg: [1.7, 1.2, 0.7, 1.7, 4.2]."""
     row = np.array([[0.5, 1.0, 1.5, 2.5, 5.0]], dtype=np.float32)
@@ -77,7 +77,7 @@ def test_apply_tap_focus_wrap_table():
 
 
 def test_apply_tap_focus_no_tap_fallback():
-    """tap=None on IMG_6651: anchor matches find_anchor_depth p2 (≈0.43m)."""
+    """tap=None on the test photo: anchor matches find_anchor_depth p2 (≈0.43m)."""
     if not HEIC.exists():
         pytest.skip("IMG_6651.HEIC fixture not present.")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
@@ -87,14 +87,14 @@ def test_apply_tap_focus_no_tap_fallback():
 
 
 def test_apply_tap_focus_anchor_at_tap_invariant():
-    """Spec G7: after shift, shifted_m at the tapped pixel == focus_target_m."""
+    """After shift, shifted_m at the tapped pixel == focus_target_m."""
     H, W = 20, 30
     rng = np.random.default_rng(42)
     depth_m = (rng.random((H, W)).astype(np.float32) * 2.0 + 0.5)
     # Tap deliberately at (x=0.5, y=0.5) → x_pix=15, y_pix=10.
     shifted, anchor = apply_tap_focus_shift(depth_m, (0.5, 0.5), focus_target_m=FOCUS_M)
     # Cannot assert pixel-equality because anchor is 3x3 median, not pixel value.
-    # But we CAN assert: every shifted pixel >= focus_target_m (G3 invariant).
+    # But we CAN assert: every shifted pixel >= focus_target_m.
     assert (shifted >= FOCUS_M - 1e-5).all()
     # Median anchor location: shifted at center should be near focus_target_m within
     # the 3x3 median spread.
@@ -106,7 +106,7 @@ def test_apply_tap_focus_anchor_at_tap_invariant():
 
 
 def test_wrap_invariant_g3():
-    """Spec G3: shifted_wrapped_m >= focus_target_m for ALL pixels."""
+    """shifted_wrapped_m >= focus_target_m for ALL pixels."""
     depth_m = np.linspace(0.3, 5.0, 100, dtype=np.float32).reshape(10, 10)
     # Tap on a pixel near the far end -> shift negative -> wrap engages.
     shifted, _ = apply_tap_focus_shift(depth_m, (0.95, 0.95), focus_target_m=FOCUS_M)
@@ -151,7 +151,7 @@ def test_dof_band():
 
 
 def test_no_nan_inf_g8():
-    """Spec G8: no NaN/Inf in depth_m, shifted_m, or defocus_map."""
+    """No NaN/Inf in depth_m, shifted_m, or defocus_map."""
     depth_m = np.linspace(0.4, 3.0, 200, dtype=np.float32).reshape(10, 20)
     shifted, anchor = apply_tap_focus_shift(depth_m, (0.5, 0.5), focus_target_m=FOCUS_M)
     defocus = build_depth_defocus_map(shifted, FOCUS_M, dof_m=0.05)
@@ -161,8 +161,8 @@ def test_no_nan_inf_g8():
 
 
 # ---------------------------------------------------------------------------
-# Item C — DoF band edge semantics (ported from the deleted
-# tests/adversarial/test_dof_cli_render_adversarial.py, CLI-1a B1.2; the
+# Item C: DoF band edge semantics (ported from the deleted
+# tests/adversarial/test_dof_cli_render_adversarial.py; the
 # --dof-m CLI flag is gone, build_depth_defocus_map(dof_m=) is kept).
 # ---------------------------------------------------------------------------
 

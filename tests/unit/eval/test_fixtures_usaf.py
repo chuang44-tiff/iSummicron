@@ -1,4 +1,4 @@
-"""Unit tests for usaf_depth fixture generator (LOCKED SPEC §2.3)."""
+"""Unit tests for usaf_depth fixture generator."""
 from __future__ import annotations
 
 import json

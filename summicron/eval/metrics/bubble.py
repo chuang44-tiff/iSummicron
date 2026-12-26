@@ -1,7 +1,7 @@
 """M2/M3/M4 — bubble-disc metrics.
 
 M2 on-axis roundness; M3 off-axis sagittal/tangential (signed, radial-vector
-projection per LOCKED SPEC §3.M3); M4 per-column signed Spearman of
+projection); M4 per-column signed Spearman of
 diameter-vs-|depth - focus|. All three filter discs to ``wrap_applied=false``.
 """
 from __future__ import annotations

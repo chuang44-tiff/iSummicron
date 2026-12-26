@@ -14,10 +14,10 @@ isummicron render --image IMAGE [options]
 Required.
 Input image (HEIC, JPEG or PNG). LiDAR depth needs an iPhone Portrait HEIC; other images fall back to monocular depth under `--depth-source auto`.
 
-### `--lens {35|50|petzval35|petzval85}`
+### `--lens {35|50|petzval85}`
 
-Default: `35`. Choices: `35`, `50`, `petzval35`, `petzval85`.
-Bundled lens. `35` (default): a 35 mm f/2 ray-traced from the expired US patent 3,006,249, Example II, using optiland. `50`: a 50 mm f/2 double-Gauss, the optiland sample prescription. `petzval35`: a 35 mm f/2 Petzval ray-traced from the expired US patent 2,500,046, using optiland. `petzval85`: an 85 mm f/2 Petzval from the same patent (experimental), a coarse-pitch build that renders up to 2713 px long edge (use `--downres`); larger renders are refused. All are traced design prescriptions, not measurements of any production lens. Not combinable with `--tensor`.
+Default: `35`. Choices: `35`, `50`, `petzval85`.
+Bundled lens. `35` (default): a 35 mm f/2 ray-traced from the expired US patent 3,006,249, Example II, using optiland. `50`: a 50 mm f/2 double-Gauss, the optiland sample prescription. `petzval85`: an 85 mm f/2 Petzval ray-traced from the expired US patent 2,500,046, using optiland (experimental), a coarse-pitch build that renders up to 2713 px long edge (use `--downres`); larger renders are refused. All are traced design prescriptions, not measurements of any production lens. Not combinable with `--tensor`.
 
 ### `--out-dir DIR`
 

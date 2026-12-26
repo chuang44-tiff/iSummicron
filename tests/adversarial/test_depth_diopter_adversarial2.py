@@ -1,8 +1,8 @@
-"""Second adversarial pass on summicron.depth.diopter (Q-d S0).
+"""Second adversarial pass on summicron.depth.diopter.
 
 Covers: non-finite inputs, degenerate gain, anchor stability, auto_gain
 edge inputs, input-type/shape variety, default-path (meters) isolation and
-bit-identity guards.  Tests that document a leaf-level gap that S1 must
+bit-identity guards.  Tests that document a leaf-level gap that callers must
 close by validation are marked in their docstring (GAP).
 """
 from __future__ import annotations
@@ -44,7 +44,7 @@ def test_all_nan_frame_is_all_focus():
 
 
 def test_nan_anchor_does_not_crash_and_stays_in_range():
-    """Spec says NaN anchor is impossible; leaf must still not emit NaN/out-of-range."""
+    """A NaN anchor should be impossible; the leaf must still not emit NaN/out-of-range."""
     out = _map(np.array([0.5, 1.0, 50.0]), anchor=float("nan"))
     assert np.isfinite(out).all()
     assert out.min() >= ZF - 1e-6 and out.max() <= ZFAR + 1e-4
@@ -56,7 +56,7 @@ def test_inf_anchor_in_range():
     assert out.min() >= ZF - 1e-6 and out.max() <= ZFAR + 1e-4
 
 
-# ---------------- degenerate gain (S1 validates; leaf should not blow up) ----------------
+# ---------------- degenerate gain (callers validate; leaf should not blow up) ----------------
 
 def test_zero_gain_all_focus():
     assert (_map(np.array([0.3, 1.0, 30.0]), gain=0.0) == np.float32(ZF)).all()
@@ -222,7 +222,7 @@ def test_auto_gain_polarity_symmetric():
 # ---------------- default path isolation / bit-identity guards ----------------
 
 def test_protected_files_have_no_diopter_reference():
-    # S1 (Run 5) plumbed diopter into convolve/api/_render_args on purpose;
+    # diopter is plumbed into convolve/api/_render_args on purpose;
     # the files that must stay diopter-free are the compositor and the bench pins.
     for rel in ("render/_layered_composite.py", "render/_bench.py"):
         txt = (ROOT / "summicron" / rel).read_text()

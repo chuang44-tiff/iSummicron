@@ -1,4 +1,4 @@
-"""Ray-trace spot diagram -> render kernel helpers (Section 24, numpy only).
+"""Ray-trace spot diagram -> render kernel helpers (numpy only).
 
 Convention (verified end to end by ``tests/unit/test_raytrace_orientation.py``):
 the renderer's meridian kernel has its OUTWARD direction toward decreasing row
@@ -10,7 +10,7 @@ This module must not import optiland; the tracer scripts feed it plain arrays.
 
 The schema-v2 helpers at the bottom of this module (``SCHEMA_VERSION_V2``,
 ``assemble_front_block``, :func:`validate_v2`, :func:`signed_view`) are
-numpy-only (plus stdlib ``hashlib``): the builder and the s34 fork can
+numpy-only (plus stdlib ``hashlib``): the builder and other projects can
 import and copy them without optiland, scipy or the render package.
 """
 from __future__ import annotations
@@ -205,11 +205,11 @@ def save_tensor(path, tensor_dict: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Schema v2 (s35 front-of-focus, layout L-sep; locked-spec-s35.md §2)
+# Schema v2 (front-of-focus kernels, stored as a separate block)
 #
 # v2 keeps every v1 key with its v1 meaning and bytes (the back block stays
 # byte-identical to v1 — build gate G-B) and adds a separate front block with
-# its own box. The signed view is the s34 index map (spec §2): signed index
+# its own box. The signed view is this index map: signed index
 # i < 10 -> kernels[:, 10 - i] (far ... near back nodes), i == 10 ->
 # kernels[:, 0] (the shared focus delta), i > 10 -> kernels_front[:, i - 11]
 # (near the focus ... nearest object).
@@ -218,17 +218,17 @@ def save_tensor(path, tensor_dict: dict) -> None:
 SCHEMA_VERSION_V2 = "2.0"
 FOCUS_INDEX_V2 = 10                  # shared focus delta in the signed view
 N_BACK_V2 = FOCUS_INDEX_V2 + 1       # 11 back nodes: [focus delta, 10 traced nodes]; the grid is read from the file
-MIN_FRONT_BOX_V2 = 183               # E10: front box sized to the PSF, floored at the v1 box
-_V2_MIN_VALUE = -1e-6                # §2 kernel floor (same floor as the v1 loader)
-_V2_L1_TOL = 1e-6                    # per-node float32 L1 = 1 tolerance (the v1 G-T tolerance; audit round 1)
-_V2_DIOPTER_TOL = 1e-9               # §2 distance/diopter consistency tolerance (abs, D)
-_V2_Q2C_LABEL_TOL = 1e-9             # front_defocus_ratios vs the Q2c-b back-curve labels
+MIN_FRONT_BOX_V2 = 183               # front box sized to the PSF, floored at the v1 box
+_V2_MIN_VALUE = -1e-6                # kernel floor (same floor as the v1 loader)
+_V2_L1_TOL = 1e-6                    # per-node float32 L1 = 1 tolerance (the v1 G-T tolerance)
+_V2_DIOPTER_TOL = 1e-9               # distance/diopter consistency tolerance (abs, D)
+_V2_Q2C_LABEL_TOL = 1e-9             # front_defocus_ratios vs the back-curve labels
 
-# E10 step 1: outside-crop mass at or below this counts as zero, matching the
-# allclose(atol=1e-9, rtol=0) arm of the copy check (review-A1 fix 3).
+# Non-copy check, outside-crop mass: at or below this counts as zero, matching
+# the allclose(atol=1e-9, rtol=0) arm of the copy check.
 _E10_OUTSIDE_EPS = 1e-9
 
-# E10 prefilter (audit round 1): max, sum and the sorted value multiset are
+# Non-copy prefilter: max, sum and the sorted value multiset are
 # invariant under every dihedral orientation, and elementwise equality within
 # 1e-9 implies the same statistics agree within N * 1e-9 in exact arithmetic.
 # The bounds carry 2x slack so float32 comparison round-off can never filter
@@ -239,8 +239,8 @@ _E10_PREFILTER_MAX = 2e-9                 # |max(a) - max(b)| ceiling
 _E10_PREFILTER_SUM = 2e-9                 # |sum(a) - sum(b)| <= N * this
 _E10_PREFILTER_SORTED = 2e-9              # max |sorted(a) - sorted(b)| ceiling
 
-# §2 table: front_build is provenance text; the release privacy scan reads
-# npz strings, so no filesystem-path spelling may appear (review-A1 fix 2).
+# front_build is provenance text; the release privacy scan reads
+# npz strings, so no filesystem-path spelling may appear.
 # Identity/host detection stays in scripts/release/privacy_gate.py.
 _FRONT_BUILD_FORBIDDEN = ("/", "\\", "~", "%", "$")
 
@@ -254,9 +254,9 @@ _V2_REQUIRED_KEYS = (
     "front_pixel_pitch_um",
 )
 
-# The full dihedral group D4 (audit round 1: the E10 prose forbids a front
-# node that is "mirrored, flipped, rotated or reused", i.e. all 8
-# orientations, not only the four §1 E10 step 2 lists). np.rot90(a) ==
+# The full dihedral group D4: a front node may not be a mirrored, flipped,
+# rotated or reused copy of a back node, so all 8 orientations are checked.
+# np.rot90(a) ==
 # a.T[::-1, :], so the transpose-based entries complete the table with no
 # duplicates.
 _E10_ORIENTATIONS = (
@@ -274,7 +274,7 @@ _E10_ORIENTATIONS = (
 def array_sha256(arr) -> str:
     """sha256 of a kernel array's raw bytes.
 
-    The repo recipe (mirrors the frozen ``scripts/s35/_s35common.kernels_sha256``):
+    The repo recipe:
     ``ascontiguousarray`` of the stored dtype, no cast — so a non-float32
     storage dtype must be rejected before hashing (``validate_v2`` does).
     """
@@ -297,13 +297,12 @@ def _ascii_scalar(value) -> str:
 
 
 def _e10_copy_label(crop, small):
-    """E10 orientation label under which ``crop`` is a copy of ``small``, else None.
+    """Orientation label under which ``crop`` is a copy of ``small``, else None.
 
-    Equal under ``allclose(atol=1e-9, rtol=0)`` (spec §1 E10 step 2/3);
-    byte-equality is the atol=0 subset of that arm, so no separate
-    ``array_equal`` check is needed (review-A1 fix 5). ``crop`` and ``small``
-    share the smaller box. Checked under all eight dihedral orientations
-    (``_E10_ORIENTATIONS``; audit round 1).
+    Equal under ``allclose(atol=1e-9, rtol=0)``; byte-equality is the
+    atol=0 subset of that arm, so no separate ``array_equal`` check is
+    needed. ``crop`` and ``small`` share the smaller box. Checked under all
+    eight dihedral orientations (``_E10_ORIENTATIONS``).
     """
     for label, flip in _E10_ORIENTATIONS:
         cand = flip(crop)
@@ -313,16 +312,15 @@ def _e10_copy_label(crop, small):
 
 
 def _e10_non_copy_check(kernels, kernels_front) -> None:
-    """E10 byte-level non-copy check (locked-spec-s35.md §1 E10).
+    """Byte-level non-copy check: no front node is a copy of a back node.
 
     For every pair (front node (r_f, k), back node (r_b, d >= 1)) over ALL
     radial bins — all pairs, not only matched |ΔD| and not only the same r
-    (audit round 1: the E10 prose forbids a front node "reused" from any
-    back node); d == 0 is the shared focus delta. Centre-crop the larger
-    kernel to the smaller box; a larger kernel with mass above
-    ``_E10_OUTSIDE_EPS`` outside the crop cannot be a copy (values at or
-    below the threshold count as zero, matching the allclose arm —
-    review-A1 fix 3). Reject when any of the eight dihedral orientations is
+    (a front node may not be reused from any back node); d == 0 is the shared
+    focus delta. Centre-crop the larger kernel to the smaller box; a larger
+    kernel with mass above ``_E10_OUTSIDE_EPS`` outside the crop cannot be a
+    copy (values at or below the threshold count as zero, matching the
+    allclose arm). Reject when any of the eight dihedral orientations is
     equal under ``allclose(atol=1e-9, rtol=0)``.
 
     An orientation-invariant necessary-condition prefilter
@@ -330,8 +328,8 @@ def _e10_non_copy_check(kernels, kernels_front) -> None:
     dihedral group, with 2x slack over the allclose bound) runs on float64
     statistics before the 8-orientation scan; the sorted-values multiset is
     materialised lazily, only for pairs the scalar stage cannot exclude, so
-    real tensors cost no allclose at all (audit round 1 timing rule: v2
-    load_tensor within +0.1 s of the pre-audit 0.44-0.57 s).
+    real tensors cost no allclose at all (v2 load_tensor stays within
+    +0.1 s of the 0.44-0.57 s it took without this check).
     """
     R, D, n_back, _ = (int(x) for x in kernels.shape)
     _, F, n_front, _ = (int(x) for x in kernels_front.shape)
@@ -376,7 +374,7 @@ def _e10_non_copy_check(kernels, kernels_front) -> None:
             for k in range(F):
                 kf = kernels_front[r, k]
                 if inside is not None:
-                    if np.any(np.abs(kf[~inside]) > _E10_OUTSIDE_EPS):  # E10 step 1
+                    if np.any(np.abs(kf[~inside]) > _E10_OUTSIDE_EPS):  # outside-crop mass test
                         continue  # mass outside the crop -> no pair at (r, k) is equal
                     crop = kf[start:stop, start:stop]
                 else:
@@ -436,7 +434,7 @@ def _e10_non_copy_check(kernels, kernels_front) -> None:
 
 def front_labels_from_back_curve(object_distances_m, defocus_ratios,
                                  focus_distance_m, front_signed_diopters) -> np.ndarray:
-    """Q2c-b front dmap labels: the back curve at the same |ΔD|.
+    """Front dmap labels: the back curve at the same |ΔD|.
 
     The back curve is ``(|ΔD|, defocus_ratio)`` over the back nodes in file
     order (the focus delta contributes (0, defocus_ratios[0]), so labels stay
@@ -466,17 +464,17 @@ def front_labels_from_back_curve(object_distances_m, defocus_ratios,
 
 
 def validate_v2(npz) -> None:
-    """Validate a schema-2.0 (layout L-sep) render tensor.
+    """Validate a schema-2.0 (separate front block) render tensor.
 
     numpy-only (plus stdlib ``hashlib``): usable by the builder, by
-    ``summicron.render.convolve.load_tensor`` and copyable by the s34 fork.
+    ``summicron.render.convolve.load_tensor`` and copyable by other projects.
     ``npz`` is an open ``NpzFile`` or a mapping key -> array (the caller
     opens the file; this module never reads from disk).
     Returns ``None``; raises ``ValueError`` naming the first failed rule.
 
-    Covers every rule of the locked-spec-s35.md §2 table, the E10 byte-level
-    non-copy check (§1), and every v1 rule on the v1 keys (mirroring
-    ``load_tensor``'s v1 gate). The lens sha256 pins (G-B) are build gates,
+    Covers every schema-2.0 rule, the byte-level non-copy check, and every v1
+    rule on the v1 keys (mirroring ``load_tensor``'s v1 gate). The lens sha256
+    pins (G-B) are build gates,
     not loader rules: this only checks the stored sha256 strings against the
     raw stored bytes.
     """
@@ -489,7 +487,7 @@ def validate_v2(npz) -> None:
     if sv_str != SCHEMA_VERSION_V2:
         raise ValueError(f"schema_version must be {SCHEMA_VERSION_V2!r}; got {sv_str!r}")
 
-    # §2 table: focus_index / front_kernel_box are int () scalars — checked
+    # focus_index / front_kernel_box are int () scalars, checked
     # on the raw stored array before int() (a float 183.7 or the string "10"
     # must not truncate/parse their way past the value gates).
     fi = np.asarray(get("focus_index"))
@@ -524,11 +522,11 @@ def validate_v2(npz) -> None:
             f"min = {float(kraw.min())}"
         )
 
-    # Audit round 1 (adversarial BUG 1): back d0 must BE a delta, not only
+    # Back d0 must BE a delta, not only
     # carry delta_guard_applied=True. The front pass hard-codes
     # conv._make_delta for its focus row while the back pass reads
     # kernels[:, 0], so a non-delta d0 would make the shared focus delta of
-    # the signed view (spec §2, i == focus_index) differ across the focus
+    # the signed view (i == focus_index) differ across the focus
     # plane. v1 assemble_tensor forces these bytes, so real files pass.
     d0_exact = make_delta(kH).astype(np.float32)
     for r in range(R):
@@ -539,11 +537,11 @@ def validate_v2(npz) -> None:
                 f"(the shared focus delta of the signed view)"
             )
 
-    # s37 A3 (E10-style): only a file that stores back_diopters (a v3 retrace) is held to the
-    # re-use guard; v1/v2 files validate exactly as in 0.5.3.1. Every traced back node
+    # Only a file that stores back_diopters (a v3 retrace) is held to the re-use guard;
+    # v1/v2 files validate exactly as in 0.5.3.1. Every traced back node
     # (d >= 1, never the shared delta d0) must be its own trace: no exact copy of another
     # (r, d), in any of the 8 dihedral orientations (non-adjacent, cross-bin, mirrored).
-    # An interpolated midpoint needs a residual threshold nobody has ruled (open item).
+    # An interpolated midpoint is not detected (that would need a residual threshold).
     if "back_diopters" in files and D > 2:
         seen: dict = {}
         for r in range(R):
@@ -595,7 +593,7 @@ def validate_v2(npz) -> None:
     if not (np.isfinite(focus) and focus > 0):
         raise ValueError(f"focus_distance_m must be positive finite; got {focus}")
 
-    # s37 A3: a v3 file (retraced back grid) stores back_diopters, the 10
+    # A v3 file (retraced back grid) stores back_diopters, the 10
     # traced back nodes in diopters behind the focus (no leading 0). v1/v2
     # files do not carry the key and are accepted as before.
     if "back_diopters" in files:
@@ -629,9 +627,9 @@ def validate_v2(npz) -> None:
         if corpus <= 0:
             raise ValueError(f"corpus_ref_long_edge must be positive; got {corpus}")
 
-    # --- front block (§2 table) ---------------------------------------------
+    # --- front block --------------------------------------------------------
     # Every dtype is checked on the RAW stored array before any conversion
-    # (review-A1 fix 2: a table-pinned f64 / <U64 dtype may not be coerced).
+    # (a required f64 / <U64 dtype may not be coerced).
     fd = np.asarray(get("front_signed_diopters"))
     if fd.ndim != 1 or fd.size < 1:
         raise ValueError(f"front_signed_diopters must be a non-empty 1-D array; got shape {fd.shape}")
@@ -673,7 +671,7 @@ def validate_v2(npz) -> None:
         raise ValueError("front_defocus_ratios must be strictly positive")
     if not np.all(np.diff(front_ratios) > 0):
         raise ValueError("front_defocus_ratios must be strictly ascending")
-    # Q2c-b value rule: the back curve at the same |ΔD| (review-A1 fix 2).
+    # Value rule: the back curve at the same |ΔD|.
     q2c_labels = front_labels_from_back_curve(
         object_distances_m, defocus_ratios, focus, fd)
     if not np.allclose(front_ratios, q2c_labels, rtol=0.0, atol=_V2_Q2C_LABEL_TOL):
@@ -686,7 +684,7 @@ def validate_v2(npz) -> None:
         )
 
     fb = np.asarray(get("front_build"))
-    # §2 table pins ``<U…``; bytes (``S``) storage is rejected, as the sha
+    # The schema requires ``<U…``; bytes (``S``) storage is rejected, as the sha
     # pins reject anything but <U64 below.
     if fb.shape != () or fb.dtype.kind != "U":
         raise ValueError(
@@ -755,7 +753,7 @@ def validate_v2(npz) -> None:
             f"(tolerance {_V2_L1_TOL})"
         )
     for key in ("front_transmission", "front_transmission_nominal_disc", "front_pixel_pitch_um"):
-        arr = np.asarray(get(key))  # required key (§2 table); dtype on the raw array
+        arr = np.asarray(get(key))  # required key; dtype on the raw array
         if arr.dtype != np.float64:
             raise ValueError(f"{key} must be float64 (R, F); got dtype {arr.dtype}")
         if arr.shape != (R, F):
@@ -789,7 +787,7 @@ def validate_v2(npz) -> None:
             "nodes' 1/od - 1/focus, tail must equal front_signed_diopters)"
         )
 
-    # --- E10 non-copy, then the internal sha256 pins -------------------------
+    # --- non-copy check, then the internal sha256 pins ---------------------
     _e10_non_copy_check(kraw, kfraw)
     for key in ("kernels_sha256", "kernels_front_sha256"):
         stored = np.asarray(get(key))
@@ -804,7 +802,7 @@ def validate_v2(npz) -> None:
 
 
 def signed_view(t: dict) -> list[np.ndarray]:
-    """The signed index map of a schema-2.0 ``load_tensor`` dict (spec §2).
+    """The signed index map of a schema-2.0 ``load_tensor`` dict.
 
     Element ``i`` (0-based) is the ``(R, H, W)`` kernel slab at signed index
     ``i``: ``i < focus_index`` -> ``kernels[:, focus_index - i]`` (far ...
@@ -840,7 +838,7 @@ def assemble_front_block(tensor_dict, kernels_front, front_signed_diopters, *,
                          front_defocus_ratios=None, front_object_distances_m=None,
                          front_transmission=None, front_transmission_nominal_disc=None,
                          front_pixel_pitch_um=None, front_build=None) -> dict:
-    """The v2 sibling of :func:`assemble_tensor` (layout L-sep, spec §2).
+    """The v2 sibling of :func:`assemble_tensor` (separate front block).
 
     ``tensor_dict`` is the output of :func:`assemble_tensor` (the back block,
     byte-identical to v1). Returns a NEW npz-ready dict: the v1 keys
@@ -848,10 +846,10 @@ def assemble_front_block(tensor_dict, kernels_front, front_signed_diopters, *,
     the signed-view keys. Forces no delta in the front block and
     L1-normalises every ``(r, k)`` front kernel. Defaults:
     ``front_object_distances_m`` = ``1/(1/focus + ΔD)`` (entrance-pupil
-    datum, as ``set_object``); ``front_defocus_ratios`` = the Q2c-b labels
+    datum, as ``set_object``); ``front_defocus_ratios`` = the back-curve labels
     from :func:`front_labels_from_back_curve`. The three
-    ``front_transmission*`` arrays and ``front_build`` are required (§2
-    table). ``assemble_tensor`` (v1) is unchanged.
+    ``front_transmission*`` arrays and ``front_build`` are required by the
+    schema. ``assemble_tensor`` (v1) is unchanged.
     """
     out = dict(tensor_dict)
     for need in ("kernels", "object_distances_m", "defocus_ratios", "focus_distance_m"):
@@ -947,9 +945,9 @@ def assemble_front_block(tensor_dict, kernels_front, front_signed_diopters, *,
     out["focus_index"] = np.int64(FOCUS_INDEX_V2)
     out["kernels_sha256"] = np.array(array_sha256(k32))
     out["kernels_front_sha256"] = np.array(array_sha256(kf32))
-    # The §2 table makes the three front_transmission* arrays and front_build
-    # part of the schema; validate_v2 requires them, so the producer side
-    # refuses to write a tensor the loader would reject (review-A1 fix 2).
+    # The schema makes the three front_transmission* arrays and front_build
+    # required; validate_v2 checks them, so the producer side
+    # refuses to write a tensor the loader would reject.
     for key, value in (
         ("front_transmission", front_transmission),
         ("front_transmission_nominal_disc", front_transmission_nominal_disc),

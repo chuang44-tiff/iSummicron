@@ -32,28 +32,34 @@ defaults to 12). The output ``kernels`` array is deterministic (fixed seed):
         --gt-python "conda run -n isummicron python" \
         --out <DIR>/psf_lens50_doublegauss_fu0.4.npz
 
-Schema 2 (s35 signed front-of-focus, layout L-sep; locked-spec-s35.md §2/§3 A2):
+Schema 2 (signed front-of-focus kernels, stored apart from the back block):
 add ``--schema 2 --front-diopters LIST`` (comma list, strictly increasing and
 positive; the resolved list is stored and printed). The v1 back block keeps its
 bytes, keys, cache names and box (gate G-B hard-checks it against the v1 pin;
 a miss is a STOP); the front nodes arrive in ``kernels_front`` with their own
-box, E9 RNG keys and G-S/G-E/G-N/G-D/G-T/G-B/G-P/G-Z/G-X gates, each printing
-its node counts split ``back=..., front=...``. ``--self-test-front`` plants the
-§2 mutation defects into copies of the built front block (npz + ray cache, no
+box, their own RNG keys and G-S/G-E/G-N/G-D/G-T/G-B/G-P/G-Z/G-X gates, each printing
+its node counts split ``back=..., front=...``. ``--self-test-front`` plants
+known defects into copies of the built front block (npz + ray cache, no
 new trace) and requires each to fail, naming its gate. The default (no
 ``--schema``) build stays file-md5 identical to v1.
 
-Lens identity (s38): ``--lens-key ID`` (the ``LENS_ARTIFACTS`` id; the lens JSON must carry
+Full field: trace a new lens over the whole field of the photo
+format it is made for. Full frame: ``half_field_deg`` in the lens JSON and
+``ISUMMICRON_BUILD_PSF_HALF_FIELD_DEG`` = atan(21.633 mm / focal length) in degrees
+(35 mm: 31.7; 50 mm: 23.396; 85 mm: 14.279), also past the design's own field.
+``tests/unit/test_s51_full_field.py`` checks the lens JSONs.
+
+Lens identity: ``--lens-key ID`` (the ``LENS_ARTIFACTS`` id; the lens JSON must carry
 the same ``"lens_id"``, and its ``half_field_deg`` must equal the build's half field) selects the G-B pins and the front-build string by name instead of by
 EFL, and makes ``--patent-lens`` default to ``--lens``. ``--first-build`` bootstraps an unpinned
 lens (G-B, G-B-FAR, G-B-FRONT = N/A; G-B-D0 stays live). The new lens:
-    ISUMMICRON_BUILD_PSF_EFL_MM=35 ISUMMICRON_BUILD_PSF_EPD_MM=17.5 ISUMMICRON_BUILD_PSF_HALF_FIELD_DEG=14.2775 \
+    ISUMMICRON_BUILD_PSF_EFL_MM=<f> ISUMMICRON_BUILD_PSF_EPD_MM=<f/N> ISUMMICRON_BUILD_PSF_HALF_FIELD_DEG=<atan(21.633/f)> \
     conda run -n optiland python scripts/build_psf/build_raytrace_tensor.py \
-        --lens scripts/build_psf/lenses/us2500046_fig2.json --lens-key petzval35 --first-build \
+        --lens scripts/build_psf/lenses/<lens>.json --lens-key <key> --first-build \
         --schema 2 --fu 0.4 --rays-grid 1600 --seed 24 \
         --front-diopters 0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0 \
         --back-diopters 0.1,0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.2,cap \
-        --gt-python "conda run -n isummicron python" --out <DIR>/psf_lenspetzval35_us2500046_fu0.4.npz
+        --gt-python "conda run -n isummicron python" --out <DIR>/psf_lens<key>_<source>_fu0.4.npz
 
 Design:
   * lens scaled to the target EFL/EPD, robust ray aiming, 550 nm;
@@ -95,7 +101,7 @@ from _lens_common import be  # noqa: E402
 
 OVER = 1.6            # launch pupil = OVER x nominal EPD, so the stop SD does the clipping
 SEED = 24             # default; overridden by --seed (the shipped tensors use 24)
-PITCH_FACTOR = 1.4422  # pitch_um = EFL_um * 1.4422 / 5712 (A17.5 rule)
+PITCH_FACTOR = 1.4422  # pitch_um = EFL_um * 1.4422 / 5712
 CORPUS_REF = 5712
 CHUNK_ROWS = 100
 MIN_BOX = 183
@@ -286,7 +292,7 @@ def worker(args):
 
 
 def worker_front(args):
-    """Trace the schema-2 front nodes of one field bin (E9).
+    """Trace the schema-2 front nodes of one field bin.
 
     ``nodes`` is ``[(k, delta_d, od_m), ...]``; the RNG key is
     ``front_rng_key(seed, r, delta_d)`` (value-derived, disjoint from the back
@@ -364,7 +370,7 @@ def load_node_front(cache_dir, r, k):
 
 
 def node_parity_um(o, ni, epl, bfd, hy, dist_m):
-    """G-P pupil parity (research-A §4.1): the area-weighted regression slope of
+    """G-P pupil parity: the area-weighted regression slope of
     the outward image displacement against the meridional pupil coordinate, in um
     per unit pupil coordinate, fitted on the full 2-D launch-pupil disc.
 
@@ -396,10 +402,10 @@ def node_parity_um(o, ni, epl, bfd, hy, dist_m):
 # ONE implementation shared by the build-gate path and the mutation self-test
 # (--self-test-front): the self-test re-runs THESE functions on planted copies,
 # so a wrong constant or a skipped node in a gate is caught by the self-test
-# rather than hidden by a duplicated predicate (locked-spec-s35.md §2 Builder).
+# rather than hidden by a duplicated predicate.
 
-FRONT_GE_INBOX = 0.995      # §2 Builder G-E: in-box >= 99.5% over the front block
-FRONT_GT_L1_TOL = 1e-6      # the v1 G-T tolerance (1e-6, base build_raytrace_tensor.py); kernels_front L1 = 1 per (r, k)
+FRONT_GE_INBOX = 0.995      # G-E: in-box >= 99.5% over the front block
+FRONT_GT_L1_TOL = 1e-6      # the v1 G-T tolerance; kernels_front L1 = 1 per (r, k)
 
 
 def front_ge_problems(outside_arr, kf, R, F):
@@ -520,12 +526,12 @@ def read_artifact_pins(name):
 
 
 def gb_expected_sha(efl_mm, lens_key=None):
-    """G-B (locked-spec-s35.md §2): the v1 pin that the assembled back ``kernels``
+    """G-B: the v1 pin that the assembled back ``kernels``
     must match (a miss is a STOP).
 
     ``KERNELS_SHA256`` is read from ``summicron/render/_artifacts.py`` by AST
     parsing (the optiland env never imports ``summicron.render``); the lens is
-    the nearest shipped EFL within 0.5 mm, otherwise STOP. s38: an explicit
+    the nearest shipped EFL within 0.5 mm, otherwise STOP. An explicit
     ``lens_key`` selects the pin by identity (no EFL lookup; missing pin = STOP).
     """
     pins = read_artifact_pins("KERNELS_SHA256")
@@ -555,7 +561,7 @@ def shipped_back_diopters(lens_key):
 
 
 def shipped_far_digests(table):
-    """s39b item 13: ``{key: sha256(float32 kernels[:, -1])}`` of every shipped npz in the
+    """``{key: sha256(float32 kernels[:, -1])}`` of every shipped npz in the
     ``LENS_ARTIFACTS`` table; None for a file that is missing, unreadable or schema 1.0 (no
     ``kernels_front``), which ``_gates`` turns into a hard fail."""
     out = {}
@@ -636,7 +642,7 @@ def thin_lens_diameter(A, f, s0, s):
 
 
 def apply_pitch_meta(meta, pitch_mult):
-    """s41: a coarse build (mult > 1) stores its own reference long edge and the multiplier;
+    """A coarse build (mult > 1) stores its own reference long edge and the multiplier;
     mult 1 leaves the meta dict exactly as before."""
     if pitch_mult > 1:
         meta["corpus_ref_long_edge"] = np.array(5712 // pitch_mult, dtype=np.int64)
@@ -694,7 +700,7 @@ def main():
                     help="G-X multiple m (E10; proposed 3, measured in the A2 smoke)")
     a = ap.parse_args()
     global CORPUS_REF
-    CORPUS_REF = 5712 // a.pitch_mult               # s41: runtime stored-pitch reference
+    CORPUS_REF = 5712 // a.pitch_mult               # runtime stored-pitch reference
     if a.lens_key is None:
         a.patent_lens = a.patent_lens or str(lc.PATENT_JSON)
         a.lens = a.lens or a.patent_lens
@@ -772,7 +778,7 @@ def main():
 
     # ---- schema 2 setup (every front behaviour branches on a.schema == 2; the
     # v1 path below is untouched and stays file-md5 identical) -----------------
-    # Hard rule (locked-spec-s35.md §3 common obligation 7), applied to EVERY
+    # Hard rule, applied to EVERY
     # build of this script, schema 1 included: the rule is stated on
     # summicron.__file__ itself -- check it RAW (no resolve(): a symlinked tree
     # must not be able to flip the literal prefix, and a relative PYTHONPATH
@@ -881,7 +887,7 @@ def main():
         stats = {tuple(int(i) for i in k.split(",")): v for k, v in raw["nodes"].items()}
     timings["trace_s"] = time.time() - t0
 
-    # ---- front trace (schema 2; NEW loop, 0..F-1, E9 keys/names) ------------
+    # ---- front trace (schema 2; NEW loop, 0..F-1, its own keys/names) -------
     fstats = {}
     front_grid_used = None
     if a.schema == 2:
@@ -1026,7 +1032,7 @@ def main():
     pixel_pitch_um = np.full((R, D), pitch_mm * 1e3)
 
     # ---- front block (schema 2; NEW loops over kernels_front indexed 0..F-1,
-    # the v1 loops above are untouched; E10 sizes the box to the front PSFs) ----
+    # the v1 loops above are untouched; the box is sized to the front PSFs) ----
     n_fbox = 0
     kernels_f = None
     outside_f = p995_f = p999_f = r99_f = Tm_f = Tm_nom_f = None
@@ -1044,7 +1050,7 @@ def main():
                 p995_f[r, k], p999_f[r, k] = h995, h999
                 half_need_f = max(half_need_f, h995)
         n_fbox = gates_mod.front_box_size(half_need_f)
-        for _ in range(40):                       # E10: +20 until the outer 2 px ring < 1e-3
+        for _ in range(40):                       # +20 until the outer 2 px ring < 1e-3
             worst_ring_f = 0.0
             for r in range(R):
                 for k in range(F):
@@ -1096,7 +1102,7 @@ def main():
     )
     apply_pitch_meta(meta, a.pitch_mult)
     if back_d is not None:
-        meta["object_distances_m"] = dists          # s37: the retraced back list
+        meta["object_distances_m"] = dists          # the retraced back list
         meta["back_diopters"] = np.asarray([1.0 / dists[0] - 1.0 / z for z in dists[1:]])
     tdict = rk.assemble_tensor(kernels, meta)
     tdict2 = None
@@ -1106,9 +1112,9 @@ def main():
     v2val_msg = "not run (schema 1)"
     if a.schema == 2:
         # G-B (NEW, hard): the assembled back kernels must equal the v1 bytes. A
-        # miss is a STOP for the user (recorded in gates; the exit code below is
+        # miss is a STOP (recorded in gates; the exit code below is
         # non-zero) -- never a re-pin, never a relaxed comparison.
-        if a.first_build:                       # s38: no pin exists yet; never a PASS
+        if a.first_build:                       # no pin exists yet; never a PASS
             gb_lens, gb_sha_ok = a.lens_key, False
         else:
             gb_sha, gb_lens = gb_expected_sha(efl, a.lens_key)
@@ -1124,7 +1130,7 @@ def main():
             front_transmission=Tm_f, front_transmission_nominal_disc=Tm_nom_f,
             front_pixel_pitch_um=np.full((R, F), pitch_mm * 1e3),
             front_build=front_build)
-        try:                                  # build-side run of the v2 schema rules (§1 E10: "loader and build")
+        try:                                  # build-side run of the v2 schema rules (loader and build)
             rk.validate_v2(tdict2)
             v2val_msg, v2val_ok = "ok", True
         except Exception as e:  # noqa: BLE001
@@ -1169,7 +1175,7 @@ def main():
         # ref3 (report-only, paraxial, excludes spherical aberration): cone apex = paraxial image
         xp = gates_mod.ref3_diameter_um(b_c - bfd, xpd, float(oc.paraxial.XPL()))
         gs_rows.append((d, float(dists[d]), dia, thin, dia / thin - 1, par, 2e3 * rr.max(), xp, marg, marg_edge))
-    # Binding G-S (Team Lead ruling): traced 99.9th-pct disc within 3% of the real stop-edge
+    # Binding G-S: traced 99.9th-pct disc within 3% of the real stop-edge
     # marginal-ray disc at d3/d5/d10. ref1/ref2/ref3 and d1 are report-only.
     gs_ref = lens.get("gs_reference", "scan")
     gs_col = {"scan": 8, "ref1": 3, "ref3": 7}.get(gs_ref)
@@ -1193,7 +1199,7 @@ def main():
     load_msg = "not run"
     try:
         if a.schema == 2:
-            # the A1 loader validates the full v2 schema inside load_tensor
+            # the loader validates the full v2 schema inside load_tensor
             code = ("import sys;sys.path.insert(0,%r);from summicron.render.convolve import load_tensor;"
                     "t=load_tensor(%r);print(t['kernels'].shape);print(t['front']['kernels'].shape)"
                     % (str(ROOT), str(out)))
@@ -1232,7 +1238,7 @@ def main():
     gates["G-D"] = bool(gd_ok)
 
     # ---- front gates (schema 2; NEW loops over kernels_front indexed 0..F-1;
-    # the v1 loops above are untouched. locked-spec-s35.md §2 Builder) --------
+    # the v1 loops above are untouched) --------
     gs_rows_f, gs_f_ok = [], True
     ge_f_ok, gt_f, gd_f_consistent = True, True, True
     gd_f_bad = []
@@ -1248,7 +1254,7 @@ def main():
     rim_rows = []
     if a.schema == 2:
         kf32 = np.asarray(tdict2["kernels_front"])
-        # real node-total enforcement (§2 Builder, Skeptic 6): the stored block
+        # real node-total enforcement: the stored block
         # and the resolved list must have R x F front nodes BEFORE any front
         # loop runs, else the build fails (a short kernels_front cannot pass)
         if (int(kf32.shape[0]) != R or int(kf32.shape[1]) != F
@@ -1312,8 +1318,8 @@ def main():
         gd_f_consistent = not gd_probs
         gates["G-D"] = bool(gates["G-D"]) and bool(gd_f_ok) and gd_f_consistent
 
-        # G-B (hard, E9/§2): the assembled back kernels equal the v1 pin; a miss is a STOP
-        # s37: G-B is tri-state (N/A for a custom back list, never PASS); G-B-FAR / G-B-FRONT
+        # G-B (hard): the assembled back kernels equal the v1 pin; a miss is a STOP.
+        # G-B is tri-state (N/A for a custom back list, never PASS); G-B-FAR / G-B-FRONT
         # gate the far node and the front block explicitly. One pure helper assembles all three.
         gates.update(gates_mod.assemble_gb_gates(
             None if back_d is None else [float(v) for v in meta["back_diopters"]],
@@ -1326,12 +1332,12 @@ def main():
             lens_artifacts=read_artifact_pins("LENS_ARTIFACTS"),
             shipped_far=shipped_far_digests(read_artifact_pins("LENS_ARTIFACTS"))))
 
-        # the build-side validate_v2 run is a gate, not a note (§1 E10: "loader and
-        # build"); a byte-equal front/back pair is rejected HERE, not only via gt-python
+        # the build-side validate_v2 run is a gate, not a note (checked by both loader
+        # and build); a byte-equal front/back pair is rejected HERE, not only via gt-python
         gates["V2-validate"] = bool(v2val_ok)
 
-        # G-P (E10 physics): on-axis pupil parity binding (front negative, back d>=1
-        # positive); off-axis parity is report-only (research A §4.2)
+        # G-P (physics): on-axis pupil parity binding (front negative, back d>=1
+        # positive); off-axis parity is report-only
         o_g, tab_g, _, epl_g, _ = make_traced_optic(a.lens, sd, bfd)
         ni_g = len(tab_g)
         back_idx = [d for d in range(D) if d > 0]
@@ -1350,15 +1356,15 @@ def main():
                     gp_ok = False
         gates["G-P"] = bool(gp_ok)
 
-        # G-Z (E10 physics): each front node's object distance, read back from the
+        # G-Z (physics): each front node's object distance, read back from the
         # traced optic, is < focus and matches 1/(1/focus + delta_d) to 1e-9 m
         od_read = {(r_, k_): float(fstats[(r_, k_)]["od_readback_m"])
                    for r_ in range(R) for k_ in range(F)}
         gz_ok = not front_gz_problems(od_read, focus_m, front_d, R, F)
         gates["G-Z"] = bool(gz_ok)
 
-        # E10 rim ratio (report only, per node, on axis): outer 0.8-0.97 R vs
-        # core < 0.5 R (research-A §4.2: 35 front 0.06 vs back 0.88 at +-0.3 D)
+        # rim ratio (report only, per node, on axis): outer 0.8-0.97 R vs
+        # core < 0.5 R (lens 35 at +-0.3 D: front 0.06, back 0.88)
         for d in [x for x in range(D) if x > 0]:
             rim_rows.append(("back", int(d),
                              gates_mod.rim_ratio(kernels32[0, d].astype(np.float64))))
@@ -1366,10 +1372,10 @@ def main():
             rim_rows.append(("front", int(k),
                              gates_mod.rim_ratio(kf32[0, k].astype(np.float64))))
 
-        # G-X (E10 physics): on axis, rel L2 between every front node and every
+        # G-X (physics): on axis, rel L2 between every front node and every
         # back node in its four orientations, at the same 2048 scale as G-N, must
         # exceed m x the node's own G-N split-half rel L2. All ratios are computed
-        # and printed before any verdict (the A2 smoke records the measured m).
+        # and printed before any verdict.
         kb2048 = []
         for d in range(D):
             if d:
@@ -1385,7 +1391,7 @@ def main():
             return arr[s_:s_ + n_common, s_:s_ + n_common]
 
         def _outside_mass(arr):
-            # E10: "nonzero mass outside the crop" decided by an EXACT nonzero test,
+            # "nonzero mass outside the crop" decided by an EXACT nonzero test,
             # summed directly over the outside-crop entries (all values >= 0, so no
             # float cancellation from subtracting two independently rounded sums)
             arr = np.asarray(arr, dtype=np.float64)
@@ -1417,7 +1423,7 @@ def main():
                 gx_ok = False
         gates["G-X"] = bool(gx_ok)
 
-        # node counts (Skeptic 6): the totals must be R x (D-1) back spread nodes
+        # node counts: the totals must be R x (D-1) back spread nodes
         # (plus R deltas) and R x F front nodes, and every full-sweep front gate
         # must have actually evaluated all R x F of them, or the build fails
         n_back_spread = len(nonzero)
@@ -1449,7 +1455,7 @@ def main():
             "G-X": {"back": D, "front": F},
         }
 
-    # A4: in-focus r99 vs 249 um
+    # in-focus r99 vs 249 um
     a4 = [(r, float(rcent[r]), r99[r, 0] * pitch_mm * 1e3) for r in range(R) if rcent[r] <= 0.7]
 
     # shape metrics (5712 kernels)
@@ -1511,7 +1517,7 @@ def main():
     print(f"G-D identical ray hashes on {a.verify_nodes} re-traced nodes: {gd_msgs} -> "
           f"{'PASS' if gates['G-D'] else 'FAIL'}; kernels sha256 {ksha[:16]}")
     if a.schema == 2:
-        # front report (A2 proof): resolved list, front box, per-gate node counts
+        # front report: resolved list, front box, per-gate node counts
         # split back/front, G-S/G-E/G-N per front row, G-P per node, G-B sha
         binding_f = set(gates_mod.gs_binding_rows(F))
         print(f"front block: schema 2, F={F}, box {n_fbox} x {n_fbox} (own box, L-sep), "
@@ -1624,7 +1630,7 @@ def main():
     timings["total_s"] = time.time() - t_all
     print("timings:", {k: round(v, 1) for k, v in timings.items()})
 
-    # ---- mutation self-test (schema 2; §2 Builder): plant each defect into a
+    # ---- mutation self-test (schema 2): plant each defect into a
     # copy of the built front block (loaded from the written npz + the ray
     # cache; NO new traces, no rebuild) and require each to fail, naming its
     # gate. The verdicts come from the SAME front_*_problems functions the gate
@@ -1676,7 +1682,7 @@ def main():
         r_star, k_star = int(rk_max[0]), int(rk_max[1])
         if n_fbox > 183:
             dout, dtan = load_node_front(cache, r_star, k_star)
-            # plant the crop at box 183 (the spec's defect); if that node's tail is
+            # plant the crop at box 183; if that node's tail is
             # still inside 183, step the crop box down until the in-box rule breaks
             b_crop = 183
             k_b, outf_b = rk.rays_to_kernel(dout, dtan, pitch_mm, size=b_crop, return_outside=True)

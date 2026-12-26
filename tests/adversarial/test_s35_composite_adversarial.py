@@ -1,7 +1,7 @@
-"""s35 Tier B adversarial (composite lens): break the front-over composite.
+"""Adversarial tests (composite lens): break the front-over composite.
 
-locked-spec-s35-composite.md §2 (V2 + V2b + V2c, OB-1 ii, OB-10 ramp,
-OB-11 clamp) in the reference engine, behind ``front_focus``. Every test is
+The back gather plus the behind-the-front pass, the inpaint, the ramp and the
+clamp in the reference engine, behind ``front_focus``. Every test is
 a small synthetic render on a HAND-BUILT schema-2.0 tensor dict (pix_scale
 1, back box 15, front box 31); nothing under runs/, no other checkout, no
 real tensor. Invariants are chosen so they need no oracle written by the
@@ -16,7 +16,7 @@ coder (``tests/fixtures/front_truth.py`` is not used here):
 - empty front rows vanish exactly (NaN kernels in unused rows change no
   byte; same process, same reference engine);
 - dp -> 0+ converges to the front-free render over an in-focus subject;
-- cancel raises inside the V2b gathers and inside the front scatter, OFF
+- cancel raises inside the behind-the-front gathers and inside the front scatter, OFF
   and ON, and no front line is emitted after a cancel;
 - the memory estimator's front phase bounds the tracemalloc peak.
 
@@ -168,15 +168,15 @@ def render(tensor, img_lin, depth, *, mask="auto", front_focus=True,
 
 # ---------------------------------------------------------------------------
 # 1. flat field: a front plane covering the WHOLE frame (S = frame, S_b and
-#    the V2b / V2c behind sources empty)
+#    the behind and inpaint sources empty)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("occlusion", ["off", "on"])
 @pytest.mark.slow
 def test_whole_frame_front_plane_flat_field_and_line(occlusion):
     """Every pixel front, depths through every node AND beyond the last one
-    (Q3 clamp): u = 1 - m is zero everywhere, so V2b and V2c have no source
-    at all. A flat image must stay flat (G-B1 ceiling 2e-6) and the line
+    (clamped): u = 1 - m is zero everywhere, so the behind and inpaint passes have no source
+    at all. A flat image must stay flat (ceiling 2e-6) and the line
     reports 100 % front."""
     tensor = make_tensor()
     c = np.float32(0.3)
@@ -202,7 +202,7 @@ def test_whole_frame_front_plane_flat_field_and_line(occlusion):
 def test_whole_frame_front_textured_energy_and_range(occlusion):
     """Whole-frame textured front (ramp through all nodes): the output stays
     inside the input's per-channel range (scatter + normalisation is a convex
-    mix), and the frame energy stays within 0.5 % of the input (G-B2 scale)."""
+    mix), and the frame energy stays within 0.5 % of the input (the energy-check scale)."""
     tensor = make_tensor()
     rng = np.random.default_rng(7)
     img = rng.uniform(0.1, 0.4, size=(N, N, 3)).astype(np.float32)
@@ -246,7 +246,7 @@ def test_no_dark_rim_no_halo_partition_of_two_colours_off(back_z):
     of the two inputs: r/0.6 + g/0.5 == 1 (a dark rim makes it < 1, a halo
     or double count > 1) and b == 0. Covers the subject-side band (front
     spill + sharp subject), the defocused-background band (front spill +
-    back blur at the SAME pixel, V2b on S_b) and the front interior (V2c)."""
+    back blur at the SAME pixel, the behind pass on S_b) and the front interior (inpaint)."""
     tensor = make_tensor()
     img, depth = red_over_green(back_z)
     out = render(tensor, img, depth)
@@ -260,7 +260,7 @@ def test_no_dark_rim_partition_under_on_sharp_subject():
     """ON with a sharp subject: B is the subject itself (no regime-b depth
     edge), so the same partition-of-two-colours must hold exactly. (With a
     defocused background, ON leaks front colour into the back blur: that is
-    OB-4, open, and is deliberately not asserted here.)"""
+    a known open issue that is deliberately not asserted here.)"""
     tensor = make_tensor()
     img, depth = red_over_green(FOCUS)
     out = render(tensor, img, depth, occlusion="on")
@@ -337,8 +337,8 @@ def test_hdr_front_light_never_loses_frame_energy_l1_gain1(size, level):
     gain 1.0 (energy-neutral). Isotropic front kernels keep the wedge quirk
     out of the sum. The light may not LOSE energy (no dark hole, no swallowed
     spill): ratio >= 0.999, finite, non-negative, and the stats key equals the
-    measured ratio. The GAIN above 1 (V2/V2c normalisation at front pixels,
-    den = A_F + t*bc < 1) is the known B4E / OB-6 / OB-7 behaviour and is
+    measured ratio. The GAIN above 1 (composite normalisation at front pixels,
+    den = A_F + t*bc < 1) is a known behaviour and is
     printed, never gated here (measured +0.2 % at 1 px up to +14.6 % for a
     9x9 light at 100x)."""
     tensor = make_tensor(isotropic=True)
@@ -354,7 +354,7 @@ def test_hdr_front_light_never_loses_frame_energy_l1_gain1(size, level):
     ratio = float(out.sum()) / float(img.sum())
     print(f"REPORT size={size} level={level}: frame energy ratio "
           f"{ratio:.4f}, den_min {st['front_den_min']:.4f}")
-    # The only admissible loss is the reproduced Q13(iv) empty-skip quirk: a
+    # The only admissible loss is the reproduced empty-skip quirk: a
     # row whose max omega is below _EMPTY_SKIP_THRESH (0.01) is dropped, e.g.
     # the snap row 0 with omega_0 = a_f ~ 0.006 for a lone light at 1.0 D, so
     # at most 1 % of the light's own excess energy may vanish.
@@ -369,7 +369,7 @@ def test_hdr_front_light_never_loses_frame_energy_l1_gain1(size, level):
 @pytest.mark.slow
 def test_output_is_affine_in_the_l1_stamp_gain(occlusion):
     """The L1 stamp gain multiplies the bright split only, in the back pass,
-    V2b, the front colour scatter and the V2c inpaint colour, while every
+    the behind pass, the front colour scatter and the inpaint colour, while every
     coverage / denominator is gain-free (L1, never the stamp). So the render
     must be affine in the gain: out(3) - out(2) == out(2) - out(1) up to
     float32 round-off, with HDR front lights, a back light and an in-focus
@@ -421,7 +421,7 @@ def _front_rows_called(monkeypatch, tensor, img, depth):
 
 def test_unused_front_rows_change_no_byte_even_as_nan(monkeypatch):
     """Front pixels only near the first node: every front row the scatter
-    never runs (empty or below the Q13(iv) skip) can hold NaN kernels and the
+    never runs (empty or below the empty-skip threshold) can hold NaN kernels and the
     output must not change by one byte (an empty slab must vanish by branch,
     never by arithmetic: 0 * NaN would poison it)."""
     tensor = make_tensor()
@@ -479,10 +479,9 @@ def _light_on_surface(surface_dp):
 
 
 def test_far_front_light_continuous_across_focus_of_its_surface():
-    # (strict xfail REMOVED — OB-15, RULINGS 2026-11-20 STOP-3 ruling: the
-    # V2c behind mask is the continuous u = 1 - m*(1 - a_f); the product now
+    # The behind mask is the continuous u = 1 - m*(1 - a_f): the product
     # blurs a front light continuously across the focus of its own surface,
-    # so this test must pass.)
+    # so this test must pass.
     tensor = make_tensor()
     res = {}
     for sdp in (-0.002, +0.002):
@@ -497,7 +496,7 @@ def test_far_front_light_continuous_across_focus_of_its_surface():
 
 
 # ---------------------------------------------------------------------------
-# 8. cancel inside V2b and inside the front scatter
+# 8. cancel inside the behind-the-front gathers and inside the front scatter
 # ---------------------------------------------------------------------------
 
 def _cancel_scene():
@@ -512,7 +511,7 @@ def _cancel_scene():
 @pytest.mark.parametrize("occlusion", ["off", "on"])
 def test_cancel_after_alpha_blend_line_raises(occlusion):
     """The event is set when the back pass reports ``α-blend:``; the front
-    work (V2b gathers under OFF, front scatter under ON) must honour it:
+    work (behind gathers under OFF, front scatter under ON) must honour it:
     CancelledError, and no front line is emitted."""
     tensor, img, depth = _cancel_scene()
     ev = threading.Event()
@@ -596,14 +595,13 @@ def _mem_check(n_front, h, w, slack=512 * 1024):
 
 @pytest.mark.slow
 def test_memory_estimate_bounds_front_phase_shipped_f12():
-    """F = 12 (the ruled FH2 list), every front row active."""
+    """F = 12 (the front diopter list), every front row active."""
     _mem_check(12, 192, 144)
 
 
 @pytest.mark.slow
 def test_memory_estimate_bounds_front_phase_many_nodes():
-    # (strict xfail REMOVED — FIX-4, RULINGS 2026-11-20: the estimator now
-    # counts the front-phase resident set as rendered — omega (F+1)*P and
-    # w_f (F+1)*P plus the front_slab_weights temporaries; the 0.98 contract
-    # must hold at F = 48 unchanged.)
+    # The estimator counts the front-phase resident set as rendered: omega
+    # (F+1)*P and w_f (F+1)*P plus the front_slab_weights temporaries; the
+    # 0.98 contract must hold at F = 48.
     _mem_check(48, 192, 144)

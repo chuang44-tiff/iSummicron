@@ -1,11 +1,11 @@
-"""P1.9.4 L11 — load_tensor validation hardening (positive-direction tests).
+"""load_tensor validation hardening (positive-direction tests).
 
 Companion to the adversarial-suite xfail-flips at
 ``tests/adversarial/test_p1_9_3_adversarial.py``: these tests pin the
-NEW validation behavior introduced in P1.9.4 (the 4 bugs that previously
-silently passed or raised cryptic errors).
+validation behavior for 4 bugs that previously silently passed or raised
+cryptic errors.
 
-The locked spec (`doc/plan/phase1/section14/locked-spec-P1_9_4.md` § L11) gates:
+The gates:
 
  1. Zero-dim kernels (R==0 or D==0) → clear ``ValueError`` BEFORE indexing.
  2. Non-finite kernels (NaN / +Inf / -Inf) → ``ValueError`` reporting first
@@ -14,11 +14,11 @@ The locked spec (`doc/plan/phase1/section14/locked-spec-P1_9_4.md` § L11) gates
     naming the actual minimum. Tolerance specifically permits ``[-1e-6, 0)``
     so legitimate post-cubic-zoom-clamp tensors pass cleanly.
  4. Non-monotonic ``object_distances_m`` → ``ValueError`` (was
-    ``AssertionError``; ValueError is the spec'd uniform validation type).
+    ``AssertionError``; ValueError is the uniform validation type).
 
-Plus tolerance-edge probes around L11 negative gate to lock the ``-1e-6``
+Plus tolerance-edge probes around the negative gate to lock the ``-1e-6``
 boundary, and a smoke that the default canonical bench tensor still loads
-clean (G_LOAD_TENSOR_DEFAULT).
+clean.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def _resave(path: Path, **overrides) -> None:
 # ---------------------------------------------------------------------------
 
 class TestZeroDimGate:
-    """L11 — zero-size R or D axis raises ValueError BEFORE any indexing."""
+    """Zero-size R or D axis raises ValueError BEFORE any indexing."""
 
     def _write_zero(self, path: Path, R: int, D: int) -> None:
         np.savez(
@@ -101,7 +101,7 @@ class TestZeroDimGate:
 # ---------------------------------------------------------------------------
 
 class TestNonFiniteGate:
-    """L11 — kernels containing NaN or +/-Inf raise ValueError with a first
+    """Kernels containing NaN or +/-Inf raise ValueError with a first
     non-finite multi-index in the message."""
 
     def test_nan_raises_value_error(self, tmp_path):
@@ -146,7 +146,7 @@ class TestNonFiniteGate:
 # ---------------------------------------------------------------------------
 
 class TestNegativeGate:
-    """L11 — negative kernels raise ValueError IF below the -1e-6 tolerance.
+    """Negative kernels raise ValueError IF below the -1e-6 tolerance.
 
     The tolerance is intentionally NOT strict ``< 0``: cubic interpolation +
     np.clip(0, None) in the tensor builder legitimately leaves ULP noise
@@ -220,8 +220,8 @@ class TestNegativeGate:
 # ---------------------------------------------------------------------------
 
 class TestNonMonotonicObjectDistances:
-    """L11 — non-monotone ``object_distances_m`` raises ValueError uniformly
-    (was AssertionError pre-P1.9.4).
+    """Non-monotone ``object_distances_m`` raises ValueError uniformly
+    (it used to be AssertionError).
     """
 
     def test_swapped_pair_raises_value_error(self, tmp_path):
@@ -276,7 +276,7 @@ class TestNonMonotonicObjectDistances:
 
 
 # ---------------------------------------------------------------------------
-# 5. G_LOAD_TENSOR_DEFAULT — default canonical-bench tensor still loads clean
+# 5. default canonical-bench tensor still loads clean
 # ---------------------------------------------------------------------------
 
 class TestDefaultTensorStillLoads:

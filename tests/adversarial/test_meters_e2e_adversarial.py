@@ -1,4 +1,4 @@
-"""Adversarial tests for Item A: meters end-to-end (extract_lidar_depth +
+"""Adversarial tests for meters end-to-end (extract_lidar_depth +
 find_anchor_depth + build_depth_defocus_map unit-agnostic invariants).
 
 These tests use the StubHeif infrastructure pattern from
@@ -142,7 +142,7 @@ def test_all_zero_raw_constant_depth_anchor(stub_heif):
 
 
 # ---------------------------------------------------------------------------
-# 5. Real-data: anchor on IMG_6651 must be in METERS (~0.4-0.5m), NOT [0,1]
+# 5. Real-data: anchor on a test photo must be in METERS (~0.4-0.5m), NOT [0,1]
 # ---------------------------------------------------------------------------
 
 def test_real_anchor_is_meters_not_normalized():
@@ -151,12 +151,12 @@ def test_real_anchor_is_meters_not_normalized():
     depth_m = extract_lidar_depth(HEIC_REAL, target_hw=(768, 576))
     anchor = find_anchor_depth(depth_m, percentile=2.0)
     # If it were normalized [0,1], p2 of typical depth would be ~0.0..0.05.
-    # We *demand* metric: > 0.1m floor and < 5m for IMG_6651 stuffed-animal scene.
+    # We *demand* metric: > 0.1m floor and < 5m for the stuffed-animal scene.
     assert anchor > 0.1, (
         f"anchor {anchor:.4f} <= 0.1 looks normalized, not meters"
     )
     assert anchor < 5.0, f"anchor {anchor:.4f} > 5m unexpected for IMG_6651"
-    # Per spec: ~0.43m
+    # Expected: ~0.43m
     assert 0.30 <= anchor <= 0.55, f"anchor {anchor:.4f} far from spec'd 0.43m"
 
 

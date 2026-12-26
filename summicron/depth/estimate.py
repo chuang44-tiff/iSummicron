@@ -25,7 +25,7 @@ _INFERENCE_LONG_EDGE = 1024
 
 
 # ---------------------------------------------------------------------------
-# S1: Load depth model
+# Load depth model
 # ---------------------------------------------------------------------------
 
 def load_depth_model(device: str = "mps") -> dict:
@@ -40,7 +40,7 @@ def load_depth_model(device: str = "mps") -> dict:
     -------
     dict with keys ``model`` (pipeline) and ``device`` (str, actual device used).
     """
-    # P1.audit Item 1: actionable error if the `[depth]` extra is missing.
+    # Actionable error if the `[depth]` extra is missing.
     # transformers also pulls torch transitively; both are gated under the
     # same extra so a single message covers either failure.
     try:
@@ -82,7 +82,7 @@ def load_depth_model(device: str = "mps") -> dict:
 
 
 # ---------------------------------------------------------------------------
-# S2: Estimate depth
+# Estimate depth
 # ---------------------------------------------------------------------------
 
 def estimate_depth(image_rgb: np.ndarray, model_bundle: dict) -> np.ndarray:
@@ -141,8 +141,8 @@ def estimate_depth(image_rgb: np.ndarray, model_bundle: dict) -> np.ndarray:
 
     depth = depth.astype(np.float32)
 
-    # Gate: no NaN/Inf (P1.audit Item 5: assert→raise; depth output is an
-    # input to the renderer, classified as ValueError per spec Item 5).
+    # Gate: no NaN/Inf (raise, not assert; depth output is an
+    # input to the renderer, classified as ValueError).
     if np.any(np.isnan(depth)):
         raise ValueError("Gate FAIL: NaN in depth output")
     if np.any(np.isinf(depth)):
@@ -152,7 +152,7 @@ def estimate_depth(image_rgb: np.ndarray, model_bundle: dict) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# S2b: Extract LiDAR depth from iPhone HEIC
+# Extract LiDAR depth from iPhone HEIC
 # ---------------------------------------------------------------------------
 
 def extract_lidar_depth(
@@ -174,9 +174,9 @@ def extract_lidar_depth(
     target_hw : optional ``(H, W)`` to resize to via bilinear. If None, the
         native depth-aux shape is returned.
     depth_guided : ``"off"`` (default) or ``"on"``: light luminance-guided
-        smoothing of the LiDAR-grid staircase (section15 A1).
+        smoothing of the LiDAR-grid staircase.
     depth_matte : ``"off"`` (default) or ``"on"``: Apple portrait-matte
-        correction inside a narrow band (section15 A2; no-op without a matte).
+        correction inside a narrow band (no-op without a matte).
 
     Notes
     -----
@@ -214,22 +214,23 @@ def extract_lidar_depth(
     else:
         disp = d_min + (raw / 255.0) * (d_max - d_min)
 
-    # disp in 1/m; guard zero before inverting.
-    depth_m = 1.0 / np.maximum(disp, 1e-6)
-
-    # Resize to caller's target shape, if any (no OpenCV — PIL bilinear).
+    # Resize to caller's target shape, if any (no OpenCV — PIL bilinear). Done on
+    # disparity: interpolating metres pulls every depth step toward the far side.
     if target_hw is not None:
         tH, tW = int(target_hw[0]), int(target_hw[1])
-        if depth_m.shape != (tH, tW):
-            pil = Image.fromarray(depth_m.astype(np.float32), mode="F")
+        if disp.shape != (tH, tW):
+            pil = Image.fromarray(disp.astype(np.float32), mode="F")
             pil = pil.resize((tW, tH), Image.BILINEAR)
-            depth_m = np.asarray(pil, dtype=np.float32)
+            disp = np.asarray(pil, dtype=np.float32)
+
+    # disp in 1/m; guard zero before inverting.
+    depth_m = 1.0 / np.maximum(disp, 1e-6)
 
     # Far-cap: clip to [0.1, 1e3] m before returning. Belt-and-suspenders
     # vs. disp ≈ 0 producing 1e6 m sky values.
     depth_m = np.clip(depth_m, 0.1, 1e3).astype(np.float32)
 
-    # Gate: no NaN/Inf (P1.audit Item 5: assert→raise).
+    # Gate: no NaN/Inf (raise, not assert).
     if np.any(np.isnan(depth_m)):
         raise ValueError("Gate FAIL: NaN in LiDAR depth")
     if np.any(np.isinf(depth_m)):
@@ -258,7 +259,7 @@ def extract_lidar_depth(
 
 
 # ---------------------------------------------------------------------------
-# S3: Find anchor depth
+# Find anchor depth
 # ---------------------------------------------------------------------------
 
 def find_anchor_depth(depth_map: np.ndarray, percentile: float = 2.0) -> float:
@@ -283,7 +284,7 @@ def find_anchor_depth(depth_map: np.ndarray, percentile: float = 2.0) -> float:
 
 
 # ---------------------------------------------------------------------------
-# S4: Build depth-based defocus map
+# Build depth-based defocus map
 # ---------------------------------------------------------------------------
 
 def build_depth_defocus_map(
@@ -300,7 +301,7 @@ def build_depth_defocus_map(
     anchor_m : float, anchor depth (same units as depth_m)
     dof_m : float, default 0.0 — DoF half-width in meters. When > 0, pixels
         within ``|depth - anchor| < dof_m`` are nulled to defocus=0 BEFORE
-        p98 normalisation (Item C).
+        p98 normalisation.
 
     Returns
     -------
@@ -327,7 +328,7 @@ def build_depth_defocus_map(
     inv_anchor = 1.0 / max(anchor_m, eps_m)
     raw = np.abs(inv_z - inv_anchor)
 
-    # Item C: DoF band — null pixels within ±dof_m of anchor_m before p98.
+    # DoF band: null pixels within ±dof_m of anchor_m before p98.
     if dof_m > 0:
         raw = np.where(np.abs(z - anchor_m) < dof_m, 0.0, raw)
 
@@ -358,7 +359,7 @@ def _nan_safe_percentile_anchor(depth_m: np.ndarray, percentile: float) -> float
 
 
 # ---------------------------------------------------------------------------
-# S5: Tap-to-focus shift with wrap-around (Item B)
+# Tap-to-focus shift with wrap-around
 # ---------------------------------------------------------------------------
 
 def apply_tap_focus_shift(
@@ -461,7 +462,7 @@ def signed_tap_focus_shift(
     fallback_percentile: float = 2.0,
     front_nodes_dp=None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
-    """Signed sibling of :func:`apply_tap_focus_shift` (s35, linear mapping, Q5).
+    """Signed sibling of :func:`apply_tap_focus_shift` (linear mapping).
 
     Returns ``(z_t, front, beyond, anchor_m)``.
 
@@ -495,7 +496,7 @@ def signed_tap_focus_shift(
 
 
 # ---------------------------------------------------------------------------
-# S7: Convenience wrapper
+# Convenience wrapper
 # ---------------------------------------------------------------------------
 
 def estimate_and_build_defocus(

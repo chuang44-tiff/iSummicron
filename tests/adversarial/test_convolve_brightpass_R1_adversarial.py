@@ -1,11 +1,10 @@
-"""P1.11 R1 bright-pass — Adversarial subagent hunt round (R1-ADV).
+"""Bright-pass: extra adversarial tests.
 
-Tests here are Adversarial-subagent-written (separate from Coder's
-``test_convolve_brightpass_adversarial.py``) so the next fix round can tell
-them apart at a glance.
+These complement ``test_convolve_brightpass_adversarial.py`` and cover
+further axes.
 
-xfail(strict=True) tests demonstrate real bugs the Coder should fix. Plain
-passing tests add coverage on axes the Coder did not probe.
+xfail(strict=True) tests demonstrate real bugs to fix. Plain passing tests
+add coverage.
 """
 from __future__ import annotations
 
@@ -41,11 +40,11 @@ def _blur_tensor(k: int = 33) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Pass-through coverage (Coder did NOT cover these — add unguarded)
+# Pass-through coverage not covered elsewhere (unguarded)
 # ---------------------------------------------------------------------------
 
 def test_bright_thresh_above_max_is_bit_identical():
-    """Coder's G5 tests bit-identity at thresh=1e9 only.
+    """The other suite tests bit-identity at thresh=1e9 only.
 
     Real user guarantee is: if ``T > max(img)`` then
     ``clip(img, 0, T) == img`` and ``relu(img - T) == 0`` exactly,
@@ -68,8 +67,8 @@ def test_bright_thresh_above_max_is_bit_identical():
 def test_bright_thresh_int_dtype_accepted():
     """CLI --bright-pass-thresh is float, but the kwarg spec is loose.
 
-    Passing Python int directly to render() should work (no dtype promotion
-    surprise). Coder only tested float literals.
+    Passing a Python int directly to render() should work (no dtype promotion
+    surprise). The other suite only tested float literals.
     """
     img = np.random.default_rng(3).uniform(0, 0.9, (48, 48, 3)).astype(np.float32)
     dm = np.full((48, 48), 0.6, dtype=np.float32)
@@ -101,7 +100,7 @@ def test_all_delta_slabs_bright_pass_is_identity():
     """When dmap=0 every slab trips is_delta → bright path skipped everywhere.
 
     Output must equal input EXACTLY (alpha=1 at dmap=0 blends back to img_lin)
-    regardless of thresh. This is a tighter check than Coder's G6 — pixel-exact.
+    regardless of thresh. This is a tighter, pixel-exact check.
     """
     img = np.full((64, 64, 3), 0.2, dtype=np.float32)
     img[30:34, 30:34, :] = 5.0  # HDR-scale bright blob
@@ -155,7 +154,7 @@ def test_extreme_hdr_bright_pixel_passes_diffuse_gate():
 
     Fireworks / direct sun / specular-on-chrome produces this. The bright path
     should carry the bloom, the diffuse path should conserve energy within
-    [0.85, 1.15] *of the clipped input*. Coder's current gate divides by
+    [0.85, 1.15] *of the clipped input*. The current gate divides by
     ``img_lin.sum()`` (FULL input), which drops diffuse_ratio below 0.85 as
     soon as the bright pixel dominates the mass.
 
@@ -179,7 +178,7 @@ def test_bright_pass_finite_on_hdr_headroom_range():
     """Sweep thresh across 0.1 .. 10 on moderate HDR content. No NaN/Inf
     anywhere, and total energy ratio monotonic-ish with decreasing thresh.
 
-    Coder's tests only probed single thresholds. Sweeping catches bound-regime
+    The other suite only probed single thresholds. Sweeping catches bound-regime
     misbehavior (e.g. conditional that only fires at specific thresh values).
     """
     img = np.full((64, 64, 3), 0.3, dtype=np.float32)
@@ -203,7 +202,7 @@ def test_bright_pass_solid_1d_image_no_explosion():
     """Flat gray image well below the threshold. Identity to disabled, since
     bright is empty.
 
-    R1-PATCH: use lum well below T-K to isolate diffuse behavior; lum == thresh
+    Use lum well below T-K to isolate diffuse behavior; lum == thresh
     now triggers smoothstep midpoint per soft-knee semantics, so the old
     `lum = thresh` fixture no longer tests the intended "flat image doesn't
     cause bloom explosion" invariant. Anchors to `lum << thresh` instead.
@@ -235,7 +234,7 @@ def test_negative_float_input_with_bright_pass():
 
 
 def test_bright_pass_preserves_chromaticity_on_warm_highlight():
-    """Regression gate for fix-round 2 chromatic-halo bug (IMG_6915 umbrella).
+    """Regression gate for a chromatic-halo bug (seen on a test photo's umbrella).
 
     Per-channel threshold splats the R channel alone when R>T but G,B<T,
     producing a red bloom halo around warm highlights. Luminance gate +
@@ -297,7 +296,7 @@ def test_bright_pass_preserves_chromaticity_on_warm_highlight():
 
 
 def test_bright_pass_preserves_chromaticity_on_cool_highlight():
-    """Companion to the warm-highlight chromaticity regression (GC3).
+    """Companion to the warm-highlight chromaticity regression above.
 
     Symmetric probe: cool bright highlight where B dominates. Luminance =
     0.2126*0.5 + 0.7152*1.5 + 0.0722*3.0 ≈ 1.40 > thresh=1.0, so the gate

@@ -1,4 +1,4 @@
-"""Adversarial tests for P1.2 distance-indexed renderer."""
+"""Adversarial tests for the distance-indexed renderer."""
 from __future__ import annotations
 
 import numpy as np
@@ -123,7 +123,7 @@ class TestWrongPolarity:
 class TestNaNDepth:
     """np.interp propagates NaN — renderer should not silently produce garbage."""
 
-    # HYG-0 item 15: xfail removed — XPASSed (NaN depth now raises/cleans).
+    # xfail removed: it XPASSed (NaN depth now raises/cleans).
     def test_nan_depth_raises_or_clean(self):
         """depth_m with NaN should either raise ValueError or produce no NaN output."""
         sz = 32
@@ -284,7 +284,7 @@ class TestNonMonotonicTensor:
             focus_distance_m=np.float64(20.0),
             otf_norm_applied=True,
         )
-        # P1.9.4 L11: was AssertionError, now ValueError (uniform validation type).
+        # was AssertionError, now ValueError (uniform validation type).
         with pytest.raises(ValueError, match="monotonically increasing"):
             load_tensor(npz_path)
 
@@ -305,7 +305,7 @@ class TestNonMonotonicTensor:
             focus_distance_m=np.float64(0.7),
             otf_norm_applied=True,
         )
-        # P1.9.4 L11: was AssertionError, now ValueError (uniform validation type).
+        # was AssertionError, now ValueError (uniform validation type).
         with pytest.raises(ValueError, match="monotonically increasing"):
             load_tensor(npz_path)
 

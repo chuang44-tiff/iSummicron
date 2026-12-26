@@ -1,17 +1,17 @@
-"""GUI anchor picker (P1.10) — read-only UX wrapper around the v0 renderer.
+"""GUI anchor picker: read-only UX wrapper around the v0 renderer.
 
 Run: ``python -m summicron.tools.anchor_picker --image PATH [--tensor PATH]
 [--depth-source lidar|monocular] [--no-show]``. Click anywhere to print a
 depth report and the canonical bench command with ``--focus-xy`` substituted
-(argv from ``_bench.CANONICAL_FLAGS``: the Run 6 default look, no ``--depth-scale``).
+(argv from ``_bench.CANONICAL_FLAGS``: the default look, no ``--depth-scale``).
 Last click wins; on window close the most recent command is reprinted.
 
-G2 (canonical bench reproducible) is MANUAL: feed the emitted command back
+Reproducing the canonical bench is checked MANUALLY: feed the emitted command back
 through ``summicron.render.convolve`` and visually check the resulting JPG
 against the canonical-bench acceptance band. No automated test exists for it.
 
 Matplotlib imports are lazy (inside :func:`main`) so the compute helpers stay
-headless-safe (G6).
+headless-safe.
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ import numpy as np
 
 from summicron.render._bench import CANONICAL_FLAGS
 
-# Built from summicron.render._bench.CANONICAL_FLAGS (HYG-0: single source
-# of truth shared with the G1 test and runs/vibe_bench/README.md). No
+# Built from summicron.render._bench.CANONICAL_FLAGS (single source
+# of truth shared with the canonical-bench test and runs/vibe_bench/README.md). No
 # --tensor: the renderer defaults to the wheel-shipped canonical tensor.
 CANONICAL_TEMPLATE = (
     "conda run -n isummicron python -m summicron.render.convolve \\\n"
@@ -46,7 +46,7 @@ def _normalize_click(x_event: float, y_event: float, w: int, h: int) -> tuple[fl
 
 
 def emit_canonical_command(image_path: str | Path, x_norm: float, y_norm: float) -> str:
-    """Format the canonical bench command. Idempotent (G5)."""
+    """Format the canonical bench command. Idempotent."""
     return CANONICAL_TEMPLATE.format(IMAGE=str(image_path), X=float(x_norm), Y=float(y_norm))
 
 
@@ -201,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
         print(last_command["value"])
         return 130
 
-    print(last_command["value"])  # G7: reprint last command on close
+    print(last_command["value"])  # reprint last command on close
     return 0
 
 

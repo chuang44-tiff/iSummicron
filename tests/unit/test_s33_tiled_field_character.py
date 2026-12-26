@@ -1,17 +1,17 @@
-"""S33 Tier B WP2, gate G-B5: field-character coverage, hard gate.
+"""Field-character coverage for the tiled engine, hard gate.
 
 Multi-slab impulse charts: 3x3 point lights at all 12 radial bins, >= 16
 azimuths (corner and wedge-boundary angles included), every slab node d1..d10
 plus between-node depths (nearest-light cells), landscape and portrait, at
 K=67 / N=324 and K=183 / N=512. The tiled engine's gather is compared with the
-reference gather under the Tier B ceilings (full frame and the field-edge
+reference gather under the hard ceilings (full frame and the field-edge
 annulus), via the test-local copy of the frozen metric.
 
-Hard set (user ruling R-B2 revised, 2026-11-13): LDR 1.0 peak with 3x3 lights
+Hard set: LDR 1.0 peak with 3x3 lights
 (``bright_stamp_gain=None``) and HDR 16x at L1 gain 2 and 4, both lenses, both
-orientations, hard Tier B ceilings (full frame and annulus), including at
+orientations, hard ceilings (full frame and annulus), including at
 production N. The stress cases (L1 gain >= 8, 50x/100x lights, peak stamp on HDR,
-LDR 41x41 patches) are gated by the ruled stress ratio (tiled error vs a float64
+LDR 41x41 patches) are gated by the stress ratio (tiled error vs a float64
 truth) / (reference error vs the same truth) <= 1.5
 (``tests/unit/test_s33_tiled_stress_ratio.py``, ``tests/fixtures/truth.py``).
 
@@ -101,7 +101,7 @@ def chart_coverage(lights):
 
 
 def judge(ref5, got5, lights, what):
-    """Tier B on the total image plus per-light local max e (reported)."""
+    """The ceilings on the total image plus per-light local max e (reported)."""
     res = tol.evaluate(_total(ref5), _total(got5), "B")
     assert res["ok"], f"{what}: {tol.summary(res)}"
     for i, name in ((2, "weight_sum"), (3, "delta_weight_sum"), (4, "acc_alpha")):
@@ -161,7 +161,7 @@ def test_chart_k67_forced_tiles(hw, amp_name):
 
 # LDR peak is not run here: 12 lights on a 220x190 frame at K=183 put every light's
 # 183 px bokeh on every pixel, the dense-highlight stress family (measured p99.9
-# 1.24e-6 for the peak stamp, float32 round-off; R-B2). The sparse K=183 peak
+# 1.24e-6 for the peak stamp, float32 round-off). The sparse K=183 peak
 # chart is the SLOW production-N case below.
 @pytest.mark.parametrize("hw", [(220, 190), (190, 220)])
 @pytest.mark.parametrize("amp_name", ["hdr16_l1g2"])

@@ -1,23 +1,22 @@
-"""R-occlusion-layering (HALO-ONLY) adversarial + correctness tests.
+"""Occlusion compositing (halo only): adversarial and correctness tests.
 
-Gates (locked-spec-R-occlusion-layering.md §"Gate thresholds" + §"Mandatory
-adversarial tests"):
+Gates:
 
-  * G1 (SHOWSTOPPER): OFF render is byte-identical — verified here at the
-    render()-output-array level (the empirical canonical-bench md5 pin lives in
-    the Coder report; this test asserts the in-process OFF path is unchanged
-    by the new dispatch branch by comparing occlusion="off" against a baseline
-    render with the kwarg absent).
-  * G-ramp: synthetic tilted depth plane, small |∇depth| → s≈0 → ON ==
+  * OFF render is byte-identical (the showstopper): verified here at the
+    render()-output-array level (the canonical-bench md5 pin lives elsewhere;
+    this test asserts the in-process OFF path is unchanged by the new dispatch
+    branch by comparing occlusion="off" against a baseline render with the
+    kwarg absent).
+  * Ramp: synthetic tilted depth plane, small |∇depth| → s≈0 → ON ==
     OFF/PoU baseline within tolerance (no banding contour).
-  * G-seam: vertical d=lo│d=hi flat-luminance depth step, s≈1 → acc_α ≡ 1
+  * Seam: vertical d=lo│d=hi flat-luminance depth step, s≈1 → acc_α ≡ 1
     across the band, no bleed through the solid side.
   * wsum-cancellation: ON with the selector forced to 0 (smooth depth) ==
     OFF diffuse baseline (proves no double-normalization).
   * Near-zero-α divide stability: Kosloff-Barsky clamp keeps the un-premult
     finite where blurred α → 0.
 
-All synthetic; the user IMG_4343 halo probe is the load-bearing visual gate.
+All synthetic; a halo probe on a real test photo is the visual gate.
 """
 from __future__ import annotations
 
@@ -43,7 +42,7 @@ def _synthetic_tensor_d11(ksize: int = 33) -> dict:
     R, D = 6, 11
     kern = np.zeros((R, D, ksize, ksize), dtype=np.float32)
     c = ksize // 2
-    kern[:, 0, c, c] = 1.0  # S2 delta guard at d=0
+    kern[:, 0, c, c] = 1.0  # delta guard at d=0
     ys, xs = np.mgrid[-c:c + 1, -c:c + 1].astype(np.float32)
     for di in range(1, D):
         sigma = 1.5 + 1.5 * di
@@ -80,7 +79,7 @@ def _step_depth(h, w, near=1.0, far=15.0):
 
 
 # ---------------------------------------------------------------------------
-# G1 — OFF bit-identity (in-process; md5 pin is in the Coder report)
+# OFF bit-identity (in-process; the md5 pin is elsewhere)
 # ---------------------------------------------------------------------------
 
 
@@ -113,7 +112,7 @@ class TestG1OffBitIdentity:
 
 
 # ---------------------------------------------------------------------------
-# G-ramp — smooth tilted plane: s≈0, ON ≈ OFF (no banding contour)
+# Ramp: smooth tilted plane: s≈0, ON ≈ OFF (no banding contour)
 # ---------------------------------------------------------------------------
 
 
@@ -146,7 +145,7 @@ class TestGRampSmoothPlane:
 
 
 # ---------------------------------------------------------------------------
-# G-seam — vertical depth step: acc_α ≡ 1, no bleed through the solid side
+# Seam: vertical depth step: acc_α ≡ 1, no bleed through the solid side
 # ---------------------------------------------------------------------------
 
 
@@ -193,20 +192,21 @@ class TestGSeamDepthStep:
 
 
 # ---------------------------------------------------------------------------
-# REGIME-A == OFF — the load-bearing guard (probe-round-1 PRIMARY FIX).
+# Regime A == OFF: the load-bearing guard.
 #
-# This REPLACES the round-1 synthetic forced-s=0 wsum test, which passed while
+# This replaces an earlier synthetic forced-s=0 wsum test, which passed while
 # the real render diverged because it monkeypatched the selector to 0 and so
 # never routed through the full layered_gather identity-snap/holes pipeline.
 # These tests run the REAL selector and assert ON == OFF everywhere s≈0, on a
-# realistically-scaled depth frame — the exact divergence the probe caught.
+# realistically-scaled depth frame: the exact divergence a real-image probe
+# caught.
 # ---------------------------------------------------------------------------
 
 
 def _realistic_depth(h, w):
     """A frame with a true foreground/background occlusion step (fires the
     selector on a thin band) on an otherwise smooth, realistically-scaled
-    background. Mirrors the IMG_4343 arm-vs-background topology at synthetic
+        background. Mirrors an arm-against-background scene from a test photo at synthetic
     scale: near subject blob (~0.7 m) on a far smooth gradient (3→18 m)."""
     bg = np.linspace(3.0, 18.0, w, dtype=np.float32)[None, :]
     depth = np.broadcast_to(bg, (h, w)).astype(np.float32).copy()
@@ -222,7 +222,7 @@ class TestRegimeAEqualsOFF:
     def test_on_equals_off_outside_selector_band(self):
         """LOAD-BEARING. Render a realistic occlusion frame ON and OFF with the
         REAL selector. ON must equal OFF on every pixel where s≈0 (the bulk of
-        the frame) — the round-1 bug changed 99.2% of pixels here. Divergence
+        the frame) - an earlier bug changed 99.2% of pixels here. Divergence
         is allowed ONLY inside the dilated s>ε silhouette band."""
         img = _make_image(96, 96, seed=21)
         h, w = img.shape[:2]
@@ -244,8 +244,8 @@ class TestRegimeAEqualsOFF:
         # Where s is EXACTLY 0 the final composite is 0·OVER + 1·off_diffuse =
         # off_diffuse exactly, so ON MUST equal OFF bit-closely there. The
         # smooth selector has a tail (0 < s ≪ 1) that legitimately blends a
-        # sliver of OVER; that is correct, not the round-1 global re-render.
-        # We therefore test the strict-regime-a set (s==0). The round-1 bug
+        # sliver of OVER; that is correct, not the earlier global re-render.
+        # We therefore test the strict-regime-a set (s==0). The earlier bug
         # made ON diverge from OFF even at s==0 (whole-frame re-render).
         strict_a = s <= 0.0
 
@@ -258,7 +258,7 @@ class TestRegimeAEqualsOFF:
             f"pixels) — regime-a is NOT OFF-verbatim (probe-round-1 bug)."
         )
         # Also: the divergence must be CONFINED — only a small selector-band
-        # fraction changes, not 99% (the round-1 symptom).
+        # fraction changes, not 99% (the earlier symptom).
         band = _ndimage_dilate(s > 1e-3, tensor["kernels"].shape[2] // 2)
         # And the fix must be ISOLATED: the change is confined to the band.
         frac_changed_total = float((diff > 4 / 255).mean())
@@ -301,7 +301,7 @@ class TestNearZeroAlphaStability:
     def test_unpremult_finite_when_alpha_tiny(self):
         """The un-premultiply acc_c / max(acc_a, 1e-2) must stay finite even
         when the blurred coverage α collapses toward 0 (thin hair silhouette).
-        round-3: floor raised 1e-3→1e-2 (1000×→100× worst-case gain) + a hard
+        floor raised 1e-3→1e-2 (1000×→100× worst-case gain) + a hard
         energy-bound clamp to the input diffuse range is the real guarantee."""
         acc_a = np.zeros((16, 16), dtype=np.float32)  # worst case: α ≡ 0
         acc_c = np.full((16, 16, 3), 0.5, dtype=np.float32)
@@ -329,7 +329,7 @@ class TestNearZeroAlphaStability:
 
 # ---------------------------------------------------------------------------
 # Energy bound — the diffuse OVER composite must NOT create energy
-# (probe-round-2 PRIMARY DEFECT: un-premultiply produced 2–3× linear values).
+# (an earlier defect: un-premultiply produced 2–3× linear values).
 # ---------------------------------------------------------------------------
 
 
@@ -337,7 +337,7 @@ class TestDiffuseOverEnergyBound:
     def test_bright_bg_behind_near_block_bounded(self):
         """A bright background (1.0) occluded by a large NEAR foreground block
         exercises the disocclusion hole + un-premultiply at the silhouette —
-        the exact topology that produced the round-2 2–3× bright fringe. The
+        the exact topology that produced the earlier 2–3× bright fringe. The
         diffuse-only ON composite must NOT exceed the max input diffuse (~1):
         all inputs ≤ 1 ⇒ a coverage-correct premultiplied OVER is bounded by 1.
         Compared against OFF so a genuine HDR>1 input can't mask the bug."""
@@ -354,7 +354,7 @@ class TestDiffuseOverEnergyBound:
         )
         in_max = float(img.max())
         assert np.isfinite(on_lin).all()
-        # Energy bound: ON must not exceed input diffuse (the round-2 bug gave
+        # Energy bound: ON must not exceed input diffuse (the earlier bug gave
         # ~3.1× here). Small ε for float / legitimate OFF blur overshoot.
         assert float(on_lin.max()) <= in_max + 1e-3, (
             f"diffuse OVER created energy: ON max {on_lin.max():.4f} > input "
@@ -369,7 +369,7 @@ class TestDiffuseOverEnergyBound:
     def test_thin_fg_strip_over_bright_bg_bounded(self):
         """Thin near foreground strip on a bright far background — explicitly
         creates a large matte==0 disocclusion region behind the strip. With the
-        round-3 fix (no color-only fill) the un-premultiply stays ≤ input."""
+        no-color-only-fill fix the un-premultiply stays ≤ input."""
         h, w = 96, 96
         img = np.full((h, w, 3), 0.95, np.float32)
         img[:, w // 2 - 1:w // 2 + 1, :] = 0.05
@@ -387,14 +387,14 @@ class TestDiffuseOverEnergyBound:
 
 
 # ---------------------------------------------------------------------------
-# Memory-guard projection (G-mem): occlusion term added, under the cap
+# Memory-guard projection: occlusion term added, under the cap
 # ---------------------------------------------------------------------------
 
 
 class TestMemGuardProjection:
     def test_occlusion_term_added_but_under_cap(self):
-        # R-native-mem: ON >= OFF (non-strict, the gather peak is shared) and
-        # both stay <= 0.90 x cap at native for k=183 (locked-spec-mem.md §8).
+        # ON >= OFF (non-strict, the gather peak is shared) and both stay
+        # <= 0.90 x cap at native for k=183.
         # The bound stays 0.90 x 12 GiB: the 12.5 GiB cap must not loosen it.
         off = _CV._estimate_peak_bytes(4284, 5712, 11, occlusion=False)
         on = _CV._estimate_peak_bytes(4284, 5712, 11, occlusion=True)

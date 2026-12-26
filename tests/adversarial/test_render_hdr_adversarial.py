@@ -10,7 +10,7 @@ Targets:
     default = none, mutual exclusion of hdr-source + various modes.
   - Dual-tensor + HDR end-to-end (no second-call LDR guard trip).
   - LDR regression: hdr_source='none' with legitimate [0, 0.95] input must
-    remain bit-identical to pre-P1.8 path.
+    remain bit-identical to the path before HDR support.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def _mini_tensor_npz(path: Path) -> Path:
     R, D, K = 3, 4, 11
     kernels = np.zeros((R, D, K, K), dtype=np.float32)
     kernels[:, :, K // 2, K // 2] = 1.0
-    # P1.10.2 Cut 5: include object_distances_m + focus_distance_m so the
+    # include object_distances_m + focus_distance_m so the
     # new default --depth-source=lidar pipeline can interp depth_m → defocus.
     np.savez(
         str(path),
@@ -180,7 +180,7 @@ def test_hdr_path_accepts_leq_one_values():
 
 
 def test_render_hdr_does_not_apply_tonemap_internally():
-    """Spec §3 load-bearing: render() must NOT inline tonemap when hdr_source
+    """Load-bearing: render() must NOT inline tonemap when hdr_source
     != 'none'. Output should be linear float32 with values > 1.0."""
     tensor = _mini_tensor_dict()
     img = np.full((32, 32, 3), 4.0, dtype=np.float32)
@@ -189,7 +189,7 @@ def test_render_hdr_does_not_apply_tonemap_internally():
     assert r.max() > 1.0, (
         f"render() HDR max={r.max()} <= 1.0 — tonemap appears to be inlined"
     )
-    # And the two return values point at the same array by the spec contract.
+    # And the two return values point at the same array by contract.
     assert r is lin
 
 
@@ -201,7 +201,7 @@ def test_render_hdr_does_not_apply_tonemap_internally():
 def test_render_hdr_source_python_none_raises_or_behaves_as_ldr():
     """Passing Python None must not silently switch to HDR mode. This is a
     common slip (forgetting to set the default); the contract should be
-    explicit. P1.8: render() now raises ValueError on invalid hdr_source."""
+    explicit. render() raises ValueError on invalid hdr_source."""
     tensor = _mini_tensor_dict()
     img = np.full((32, 32, 3), 0.5, dtype=np.float32)
     with pytest.raises(ValueError, match="hdr_source"):
@@ -209,7 +209,7 @@ def test_render_hdr_source_python_none_raises_or_behaves_as_ldr():
 
 
 def test_render_hdr_source_unknown_string_falls_through_to_hdr():
-    """P1.8: render() now restricts hdr_source to {'none', 'macos'} and
+    """render() restricts hdr_source to {'none', 'macos'} and
     raises ValueError on anything else (the conscious tightening the
     previous version of this test anticipated)."""
     tensor = _mini_tensor_dict()
@@ -219,7 +219,7 @@ def test_render_hdr_source_unknown_string_falls_through_to_hdr():
 
 
 def test_render_hdr_source_case_sensitivity_at_render_level():
-    """render() is case-sensitive on hdr_source. P1.8: 'NONE' is rejected
+    """render() is case-sensitive on hdr_source. 'NONE' is rejected
     as invalid rather than silently falling into the HDR branch."""
     tensor = _mini_tensor_dict()
     img = np.full((32, 32, 3), 2.0, dtype=np.float32)
@@ -244,7 +244,7 @@ def test_cli_hdr_source_default_is_none(tmp_path: Path):
     img_path = tmp_path / "in.jpg"
     Image.fromarray(arr, mode="RGB").save(str(img_path), "JPEG")
 
-    # P1.10.2 Cut 5: --depth-source default flipped to "lidar"; mock the
+    # --depth-source default is "lidar"; mock the
     # LiDAR extraction since the input is a synthetic JPEG with no aux.
     depth_fake = np.full((32, 32), 0.7, dtype=np.float32)
 
@@ -269,7 +269,7 @@ def test_cli_hdr_source_equals_form(tmp_path: Path):
     tensor_path = _mini_tensor_npz(tmp_path / "tensor.npz")
     out_path = tmp_path / "out.jpg"
     hdr_img = np.full((32, 32, 3), 2.0, dtype=np.float32)
-    # P1.10.2 Cut 5: mock LiDAR extraction (default --depth-source is lidar).
+    # mock LiDAR extraction (default --depth-source is lidar).
     depth_fake = np.full((32, 32), 0.7, dtype=np.float32)
 
     with (
@@ -334,7 +334,7 @@ def test_cli_hdr_source_linux_rejected(tmp_path: Path):
 
 def test_load_image_ldr_path_is_bit_identical(tmp_path: Path):
     """`load_image` on a JPEG must return the exact same bytes as before
-    P1.8 — no tone-curve shift, no pre-multiplication. Pillow-roundtrip is
+    now, with no tone-curve shift, no pre-multiplication. Pillow-roundtrip is
     the oracle."""
     from PIL import Image
 

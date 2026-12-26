@@ -1,4 +1,4 @@
-"""s39b item 3: the wheel's tensor set equals the registry (SLOW).
+"""The wheel's tensor set equals the registry (SLOW).
 
 Builds a wheel with ``pip wheel . --no-deps --no-build-isolation`` and
 compares ``summicron/_artifacts/*.npz`` inside it with ``LENS_ARTIFACTS``:

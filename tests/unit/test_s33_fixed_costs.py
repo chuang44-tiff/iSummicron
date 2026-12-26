@@ -1,7 +1,7 @@
-"""S33 WP5: fixed-cost speedups are byte-exact.
+"""Fixed-cost speedups are byte-exact.
 
 Each test compares the shipped fast form with an embedded copy of the code it
-replaced (the pre-WP5 loop / mask / serial form), on synthetic data that
+replaced (the earlier loop / mask / serial form), on synthetic data that
 exercises the edge cases (empty wedges, partial support, ties, Inf, tiny bins).
 """
 from __future__ import annotations

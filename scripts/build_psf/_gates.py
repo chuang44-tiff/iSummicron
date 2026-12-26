@@ -27,19 +27,18 @@ def t_scale(h1_nominal_mm: float, epd_collimated_mm: float) -> float:
     return (h1_nominal_mm / (0.5 * epd_collimated_mm)) ** 2
 
 
-# ------------------------------------------------------------------ s35 front (work package A2)
-# Pure numpy-only helpers for the signed front-of-focus build gates
-# (locked-spec-s35.md §1 E9/E10, §2 Builder). No optiland import anywhere in
-# this module: tests/unit/test_s35_build_front_helpers.py imports it in the
+# ------------------------------------------------------------------ front of focus
+# Pure numpy-only helpers for the signed front-of-focus build gates.
+# No optiland import anywhere in this module: tests/unit/test_s35_build_front_helpers.py imports it in the
 # isummicron env, where optiland is not installed.
 
-FRONT_MIN_BOX = 183        # E10: the front box is sized to the PSF, floored at the v1 box
+FRONT_MIN_BOX = 183        # the front box is sized to the PSF, floored at the v1 box
 FRONT_GZ_TOL_M = 1e-9      # G-Z: object-distance agreement, in metres
-G_X_M_DEFAULT = 3.0        # E10 G-X multiple m (proposed 3; measured in the A2 smoke)
+G_X_M_DEFAULT = 3.0        # G-X multiple m (proposed 3)
 
 
 def front_rng_key(seed: int, r: int, delta_d: float) -> list:
-    """Ray-jitter key of a front node (E9): ``[seed, r, 1, round(delta_d*1e6)]``.
+    """Ray-jitter key of a front node: ``[seed, r, 1, round(delta_d*1e6)]``.
 
     The key comes from the ΔD value, not from the list position, and is
     disjoint from the back key ``[seed, r, d]`` (four entries, never a back key).
@@ -48,12 +47,12 @@ def front_rng_key(seed: int, r: int, delta_d: float) -> list:
 
 
 def front_cache_name(r: int, k: int) -> str:
-    """Ray-cache node name of a front node (E9): ``r{r:02d}_f{k:02d}``."""
+    """Ray-cache node name of a front node: ``r{r:02d}_f{k:02d}``."""
     return f"r{int(r):02d}_f{int(k):02d}"
 
 
 def front_box_size(h995_px: float) -> int:
-    """E10 builder rule for the starting front box: ``max(183, 2*(ceil(h99.5)+3)+1)``.
+    """Builder rule for the starting front box: ``max(183, 2*(ceil(h99.5)+3)+1)``.
 
     Always odd; the builder's +20 ring-growth loop applies on top. ``h995_px``
     is the 99.5th-percentile Chebyshev half-extent, in pixels at 5712.
@@ -74,9 +73,9 @@ def gs_rows(F: int) -> list:
 
 
 def gs_binding_rows(F: int) -> list:
-    """The binding front G-S rows (§2 Builder): for F >= 3 every existing row
+    """The binding front G-S rows: for F >= 3 every existing row
     except f1 binds (as v1 binds d3/d5/d10 and leaves d1 report-only); for
-    F < 3 every existing row binds (the A2 smoke has F = 2: f1 and f2 bind)."""
+    F < 3 every existing row binds (with F = 2, f1 and f2 bind)."""
     rows = gs_rows(F)
     if int(F) >= 3:
         return [k for k in rows if k != 1]
@@ -116,7 +115,7 @@ def rel_l2(a, b) -> float:
 
 
 def gx_distinct_ok(rel_l2_min: float, split_half_l2: float, m: float) -> bool:
-    """G-X (E10): the front/back rel L2 minimum (over all back nodes and the
+    """G-X: the front/back rel L2 minimum (over all back nodes and the
     four orientations, at the G-N 2048 scale) must exceed ``m`` times the
     node's own G-N split-half rel L2 (strictly)."""
     return bool(float(rel_l2_min) > float(m) * float(split_half_l2))
@@ -124,10 +123,10 @@ def gx_distinct_ok(rel_l2_min: float, split_half_l2: float, m: float) -> bool:
 
 def rim_ratio(kernel, r_outer_lo: float = 0.8, r_outer_hi: float = 0.97,
               r_core: float = 0.5) -> float:
-    """E10 rim ratio (report-only, on axis): kernel mass in the outer ring
+    """Rim ratio (report-only, on axis): kernel mass in the outer ring
     ``r_outer_lo..r_outer_hi`` times the half box, divided by the mass inside
     ``r_core`` times the half box. > 1 rim-bright (soap bubble), < 1
-    centre-bright with a halo (research-A §4.2). ``inf`` when the core is empty
+    centre-bright with a halo. ``inf`` when the core is empty
     and the ring carries mass, ``nan`` when the kernel is empty entirely."""
     k = np.asarray(kernel, dtype=np.float64)
     if k.ndim != 2 or k.shape[0] != k.shape[1]:
@@ -145,7 +144,7 @@ def rim_ratio(kernel, r_outer_lo: float = 0.8, r_outer_hi: float = 0.97,
     return float(ring / core)
 
 
-# --------------------------------------------------------------------------- s37 back retrace (A1)
+# --------------------------------------------------------------------------- back retrace
 N_BACK_NODES = 10          # traced back nodes (schema D = 11 = focus delta + 10)
 
 # sha256 of ``kernels[:, -1]`` (float32, C-contiguous ``.tobytes()``, shape (12, K, K)) of the
@@ -156,7 +155,7 @@ FAR_NODE_SHA256 = {
     "35": "fc1bdd3529f1b58c534adee6caeca69bacfdde0cbcfe1b87b43b8db62b5f6e3e",
     "50": "6ff2f8b524c387efb82fa1d1c8152c1cddb5a61b7f0f3e1c837d39d58f6c1a98",
 }
-# sha256 of ``kernels[:, 0]``: the S2 strict delta (identical for both lenses).
+# sha256 of ``kernels[:, 0]``: the strict focus delta (identical for both lenses).
 D0_DELTA_SHA256 = "8254e1135c9d8936eae684635b428da322766172ad3f87d70046a3849ee1b6ea"
 
 
@@ -269,13 +268,13 @@ def gb_verdict_text(v) -> str:
 def gb_far_ok(far_sha: str, d0_sha: str, lens_key: str, d0_block=None, far_ref=None) -> bool:
     """G-B-FAR on precomputed hex digests (this module stays numpy-only; the caller hashes):
     ``far_sha`` = sha256 of float32 ``kernels[:, -1]`` must equal the 0.5.3 far sha of the lens, and
-    the d0 node must be the strict S2 delta. With ``d0_block`` (``kernels[:, 0]``; the build
+    the d0 node must be the strict focus delta. With ``d0_block`` (``kernels[:, 0]``; the build
     always passes it) that is :func:`strict_delta_block` at the tensor's own box; without it,
-    ``d0_sha`` must be the 183-box delta sha (``8254e113...``). ``far_ref`` (s39b item 13)
+    ``d0_sha`` must be the 183-box delta sha (``8254e113...``). ``far_ref``
     overrides the reference far sha: the digest derived from the shipped npz."""
     d0_ok = str(d0_sha) == D0_DELTA_SHA256 if d0_block is None else strict_delta_block(d0_block)
     ref = FAR_NODE_SHA256[str(lens_key)] if far_ref is None else far_ref
-    # a far node that IS the S2 delta is degenerate for every key (a derived reference cannot tell)
+    # a far node that IS the focus delta is degenerate for every key (a derived reference cannot tell)
     far_not_delta = str(far_sha) not in (D0_DELTA_SHA256, str(d0_sha))
     return str(far_sha) == str(ref) and d0_ok and far_not_delta
 
@@ -285,7 +284,7 @@ GB_FAR_SELF_CONSISTENCY = ("G-B-FAR (self-consistency: the rebuild reproduces th
 
 
 def gb_far_wording(lens_key, lens_artifacts=()) -> str:
-    """Label of the G-B-FAR log/manifest line (s39b C5): a registry key without a
+    """Label of the G-B-FAR log/manifest line: a registry key without a
     ``FAR_NODE_SHA256`` literal is self-consistency only; 35/50 keep the plain wording."""
     if str(lens_key) in lens_artifacts and str(lens_key) not in FAR_NODE_SHA256:
         return GB_FAR_SELF_CONSISTENCY
@@ -294,9 +293,9 @@ def gb_far_wording(lens_key, lens_artifacts=()) -> str:
 
 def resolve_far_ref(lens_key: str, shipped_far, lens_artifacts=()):
     """The reference far sha for ``lens_key``, or None when the key is outside the registry
-    (the literal rules, as before s39b). For a registry key ``shipped_far[key]`` (the sha256 of
+    (the literal rules). For a registry key ``shipped_far[key]`` (the sha256 of
     the shipped npz's float32 ``kernels[:, -1]``, hashed by the builder) is required: a
-    missing/None/non-hex entry hard-fails (C2); a key with a literal must match it (C1)."""
+    missing/None/non-hex entry hard-fails; a key with a literal must match it."""
     key = str(lens_key)
     if key not in lens_artifacts:
         return None
@@ -314,9 +313,9 @@ def gb_front_ok(front_sha: str, lens_key: str, pins: dict) -> bool:
     return str(front_sha) == str(pins[str(lens_key)])
 
 
-# --------------------------------------------------------------------------- s38 lens identity
+# --------------------------------------------------------------------------- lens identity
 def strict_delta_block(block) -> bool:
-    """True if ``block`` (``kernels[:, 0]``) is the float32 S2 delta of its OWN box: shape
+    """True if ``block`` (``kernels[:, 0]``) is the float32 focus delta of its OWN box: shape
     ``(12, K, K)`` with K odd, byte for byte one centred 1.0 per radial bin."""
     b = np.asarray(block)
     # R == 12 is the schema's fixed radial geometry (ray_kernel.RADIAL_EDGES); this module is
@@ -396,7 +395,7 @@ def _need_pins(key: str, have: list, schema: int, custom_back: bool) -> None:
         need.append("KERNELS_FRONT_SHA256")
         if custom_back:
             need.append("FAR_NODE_SHA256")
-    # s39b U-4: a registry key (LENS_ARTIFACTS) derives its far node from the shipped npz
+    # a registry key (LENS_ARTIFACTS) derives its far node from the shipped npz
     missing = [n for n in need if n not in have
                and not (n == "FAR_NODE_SHA256" and "LENS_ARTIFACTS" in have)]
     if missing:
@@ -412,15 +411,15 @@ def assemble_gb_gates(custom_list, sha_ok: bool, pin_list, far_sha: str, d0_sha:
     """The G-B family as one pure dict (the build does ``gates.update`` of it).
 
     ``G-B`` is :func:`gb_status` (tri-state: ``"N/A"`` for a custom back list with no pinned
-    twin, never a PASS). Only a custom list adds ``G-B-FAR`` (far node + strict S2 delta) and
+    twin, never a PASS). Only a custom list adds ``G-B-FAR`` (far node + strict focus delta) and
     ``G-B-FRONT`` (``kernels_front_sha256`` pin), both plain bools.
 
-    ``first_build`` (s38, explicit bootstrap of an unpinned lens): ``G-B``, ``G-B-FAR`` and
-    ``G-B-FRONT`` are ``"N/A"`` and ``G-B-D0`` (the strict S2 delta) stays a live bool; it is
+    ``first_build`` (explicit bootstrap of an unpinned lens): ``G-B``, ``G-B-FAR`` and
+    ``G-B-FRONT`` are ``"N/A"`` and ``G-B-D0`` (the strict focus delta) stays a live bool; it is
     refused for a shipped or already pinned key. Without it a missing pin is a STOP.
     ``d0_block`` is the tensor's ``kernels[:, 0]``: ``G-B-D0`` and ``G-B-FAR`` read the box from
     it (``G-B-D0`` without a block = FAIL). ``first_build`` requires ``kernels_pins``.
-    ``shipped_far`` (s39b item 13): ``{key: sha256 of the shipped npz far node}`` hashed by the
+    ``shipped_far``: ``{key: sha256 of the shipped npz far node}`` hashed by the
     caller, required for every ``lens_artifacts`` key on the custom-list path (see
     :func:`resolve_far_ref`)."""
     check_lens_key(lens_key, kernels_pins or (), front_pins, lens_artifacts)

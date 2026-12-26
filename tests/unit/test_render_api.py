@@ -1,4 +1,4 @@
-"""P1.audit Item 3 — RenderOptions / RenderResult / render_image() contract.
+"""RenderOptions / RenderResult / render_image() contract.
 
 Covers four sub-cases:
   (a) LDR render at downres=256: mode='ldr', uint8 output, no linear.
@@ -57,7 +57,7 @@ def test_render_image_ldr_downres256_returns_populated_result(tmp_path):
     assert result.output_u8.dtype == np.uint8
     assert result.output_u8.ndim == 3
     assert result.output_u8.shape[2] == 3
-    # downres limits the long edge; portrait orientation post-R0 means
+    # downres limits the long edge; portrait orientation correction means
     # H >= W with long edge = 256.
     assert max(result.output_u8.shape[:2]) == 256
     assert result.output_linear is None
@@ -122,10 +122,10 @@ def test_render_options_from_argparse_round_trip():
 
 
 def test_render_options_defaults_are_locked_per_spec():
-    """(d) Default values match the locked-spec § Item 3 dataclass shape."""
+    """(d) Default values match the documented dataclass shape."""
     opts = RenderOptions(image_path=Path("dummy.heic"))
     assert opts.tensor_path is None
-    assert opts.depth_source == "auto"  # Run 6 default flip
+    assert opts.depth_source == "auto"  # Default flip
     assert opts.focus_xy is None
     assert opts.depth_scale == 1.0
     assert opts.downres is None

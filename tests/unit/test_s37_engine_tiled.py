@@ -1,12 +1,11 @@
-"""s37 Tier C, package C2 (locked-spec-s37-engines.md §2.2, §3 C2): the tiled
-engine honours ``box_parity="odd"`` (and so renders the v3 grid with the tent
+"""The tiled engine honours ``box_parity="odd"`` (and so renders the v3 grid with the tent
 weights through the same kernel bank as the reference).
 
 Fast (mlx-free, synthetic):
   * signature / validation of ``tiled_layered_gather`` and ``tiled_front_call``;
   * a spy that ``tiled_front_call(j=5)`` reaches ``ts.slab_bank`` with
     ``bank_node=5`` under odd and with NO new keyword under legacy, and the
-    planted-delta front row (E3 trap) takes 8 wedges end to end;
+    planted-delta front row takes 8 wedges end to end;
   * ``predict_holes`` / argmax donor parity on tent ``slab_w`` (node and
     midpoint).
 
@@ -24,11 +23,11 @@ Slow (synthetic v3-grid tensor, tiled vs reference, tent + odd, HARD rows):
     front colour/coverage call, the front inpaint call; drop ``bank_node``),
     each of which must FAIL the tolerance at an even-Z geometry;
   * cancel; progress lines;
-  * one row per lens on the real v3clean tensors at 2048 and 2856 geometry
+* one row per lens on the real rebuilt tensors at 2048 and 2856 geometry
     (skipped when the files are absent).
 
 Synthetic tensors are built here; nothing is read from ``runs/`` except the
-v3clean rows.
+rebuilt-tensor rows.
 """
 from __future__ import annotations
 
@@ -66,7 +65,7 @@ def _sha(a):
 
 
 # ---------------------------------------------------------------------------
-# fast: signature, validation, bank_node spy, E3 end to end
+# fast: signature, validation, bank_node spy, delta trap end to end
 # ---------------------------------------------------------------------------
 
 def test_signatures_are_keyword_only_with_legacy_defaults():
@@ -100,7 +99,7 @@ def test_no_ndimage_rotate_and_k_refusal_kept():
     src = inspect.getsource(et)
     assert "ndimage_rotate" not in src
     assert "bank_node=" in src and "box_parity" in src
-    assert "keyed on content under legacy" in src      # corrected docstring (C2)
+    assert "keyed on content under legacy" in src      # corrected docstring
 
 
 def _front_call_kwargs(kf_all, n=48, K=21):
@@ -156,7 +155,7 @@ def test_planted_delta_at_front_row_takes_wedges_end_to_end_and_mutant_breaks_it
     seen = _spy_slab_bank(monkeypatch)
     et.tiled_front_call(j=3, box_parity="odd", **_front_call_kwargs(kf))
     wedge, delta = _n_wedge_units(seen[0][2])
-    assert wedge > 0 and delta == 0, (wedge, delta)     # R10.4: only node 0 is a delta
+    assert wedge > 0 and delta == 0, (wedge, delta)     # only node 0 is a delta
     # row 0 is the one true delta under odd
     seen.clear()
     et.tiled_front_call(j=0, box_parity="odd", **_front_call_kwargs(kf))
@@ -459,7 +458,7 @@ def test_tiled_weight_path_is_the_tent_stack_and_front_partition(monkeypatch):
     monkeypatch.setattr(front_mod, "TentFrontPartition", P)
     _render("tiled", t, img, depth)
     back = [c for c in calls if not c.get("_skip_holes")]
-    assert len(back) >= 2                                  # the back gather and the V2b gather(s)
+    assert len(back) >= 2                                  # the back gather and the behind gather(s)
     expect = cv.compute_slab_weights_tent(back[0]["depth_m"], t["object_distances_m"])
     assert np.array_equal(back[0]["slab_w"], expect)
     legacy = cv.compute_slab_weights(back[0]["depth_m"], t["object_distances_m"])

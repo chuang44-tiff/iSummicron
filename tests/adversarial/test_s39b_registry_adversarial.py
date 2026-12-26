@@ -1,9 +1,9 @@
-"""s39b G7: the registry contract fails closed, each with its own message.
+"""The registry contract fails closed, each with its own message.
 
 Negatives are fed to the same pure checks the contract test runs on the live
 registry (tests/fixtures/registry_checks.py). The runtime refusals (v1 file,
 missing pin) live in test_s39_registry_adversarial.py. The registry/ledger
-mismatch row is added with item 8 (publication session).
+mismatch row is added separately.
 """
 from __future__ import annotations
 

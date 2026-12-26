@@ -1,7 +1,7 @@
-"""Adversarial probes of the s36 focus button and scroll zoom (RULINGS 2026-12-05, focus button and scroll zoom).
+"""Adversarial probes of the focus button and scroll zoom.
 
 Pure pieces run in JavaScriptCore; strings and the key sheet are read from the page's own files.
-Tests named ``test_G<n>_*`` are regression guards for findings the Adversarial round raised and the fix round fixed.
+Tests named ``test_G<n>_*`` are regression guards for bugs these probes found, since fixed.
 """
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ HTML = (WEB / "index.html").read_text()
 JSC = Path("/System/Library/Frameworks/JavaScriptCore.framework")
 _m = re.search(r"/\* <input-logic>.*?\*/\n(.*?)/\* </input-logic> \*/", APP, re.S)
 BLOCK = _m.group(1) if _m else ""
-NEW_KEYS = ("S-SETFOCUS", "S-ARMED-HINT", "S-FOCUS-PRESS", "T-SETFOCUS", "S-FOCUS-TAP", "T-PHOTO")
+NEW_KEYS = ("S-SETFOCUS", "S-ARMED-HINT", "S-FOCUS-PRESS", "T-SETFOCUS", "T-PHOTO",
+            "S-FOCUS-REPICK", "S-FOCUS-PRESS-FIRST")
 
 
 @pytest.fixture(scope="module")
@@ -98,6 +99,10 @@ def test_new_keys_exist_and_are_used():
         assert f'"{k}"' in APP or f'data-s="{k}"' in HTML, f"{k} unused"
 
 
+def test_the_no_focus_point_sentence_is_gone():
+    assert "S-FOCUS-TAP" not in STRINGS and "S-FOCUS-TAP" not in APP and "S-FOCUS-TAP" not in HTML
+
+
 def test_new_sentences_pass_the_fence():
     brand = re.compile("|".join(x[::-1] for x in ("norcimmu", "acieL", "ztieL")), re.I)
     keys = _str_map()
@@ -107,7 +112,7 @@ def test_new_sentences_pass_the_fence():
 
 
 def test_G5_key_sheet_option_click_row_says_while_zoomed():
-    """RULINGS: Option-click sets focus 'at any zoom' (onTap no longer checks S.view.z); the key sheet still says
+    """Option-click sets focus 'at any zoom' (onTap no longer checks S.view.z); the key sheet still says
     'Set the focus point while zoomed'."""
     row = re.search(r'\["⌥-click", "([^"]*)"\]', STRINGS).group(1)
     assert "zoomed" not in row, row

@@ -1,25 +1,22 @@
-"""P1.10.2 — Adversarial hostile-probe coverage.
+"""Adversarial hostile-probe coverage.
 
-Round 1 Adversarial pass over P1.10.2 cleanup + default-flip changes
-(8 atomic cuts: removed flags, removed modules, BooleanOptionalAction, new
-defaults, vestigial-warn removal, escape-hatch back-compat, deferred symbols).
+A pass over the cleanup and default-flip changes (8 atomic cuts: removed flags,
+removed modules, BooleanOptionalAction, new defaults, vestigial-warn removal,
+escape-hatch back-compat, deferred symbols).
 
 Categories:
   A. Removed-flag rejection (argparse returns non-zero + error message)
   B. Removed-import errors (_make_delta relocation, tonemap + otf_norm gone)
-  C. BooleanOptionalAction edges (HISTORICAL — P1.10.4 C5 deleted the
-     --layered-gather flag; tests in this section use a self-contained
-     argparse re-impl that documents BooleanOptionalAction semantics
-     in the abstract, not the live convolve.py flag.)
-  D. Layered-gather silent fallback (now emits DeprecationWarning per
-     P1.10.4 C5 + locked-spec § 4 option (b))
+  C. BooleanOptionalAction edges (HISTORICAL: the --layered-gather flag was
+     later deleted; tests in this section use a self-contained argparse
+     re-impl that documents BooleanOptionalAction semantics in the abstract,
+     not the live convolve.py flag.)
+  D. Layered-gather silent fallback (now emits DeprecationWarning)
   E. New-defaults sanity (inspect.signature on render)
-  F. Kwarg-deprecation contract (P1.10.5 C1 — explicit-pass fires
-     DeprecationWarning; flipped Cut 7's no-warn contract)
+  F. Kwarg-deprecation contract (explicit-pass fires DeprecationWarning; this
+     reversed the earlier no-warn contract)
   G. Escape-hatch back-compat (old behaviour reachable via explicit overrides)
-  H. (REMOVED in P1.10.4 C3 — slab path deleted; deferral satisfied by C3.)
-
-Locked spec: doc/plan/phase1/section17/locked-spec-cleanup-P1_10_2.md
+  H. (REMOVED: the slab path was deleted.)
 """
 from __future__ import annotations
 
@@ -81,7 +78,7 @@ def _tiny_depth(H=32, W=32, fill=1.5):
 # ---------------------------------------------------------------------------
 
 class TestRemovedFlagRejection:
-    """Argparse must reject flags that were cut in P1.10.2."""
+    """Argparse must reject flags that were cut."""
 
     def _run(self, extra_flags):
         result = subprocess.run(
@@ -95,7 +92,7 @@ class TestRemovedFlagRejection:
         return result
 
     def test_bright_pass_knee_rejected(self):
-        """`--bright-pass-knee 0.5` must cause non-zero exit (flag was Cut 3)."""
+        """`--bright-pass-knee 0.5` must cause non-zero exit."""
         r = self._run(["--bright-pass-knee", "0.5"])
         assert r.returncode != 0, (
             f"--bright-pass-knee accepted but should be removed; "
@@ -107,7 +104,7 @@ class TestRemovedFlagRejection:
         )
 
     def test_dual_tensor_rejected(self):
-        """`--dual-tensor /tmp/x.npz` must cause non-zero exit (flag was Cut 4)."""
+        """`--dual-tensor /tmp/x.npz` must cause non-zero exit."""
         r = self._run(["--dual-tensor", "/tmp/x.npz"])
         assert r.returncode != 0, (
             f"--dual-tensor accepted but should be removed; "
@@ -117,7 +114,7 @@ class TestRemovedFlagRejection:
         assert "unrecognized" in combined or "error" in combined
 
     def test_depth_source_none_rejected(self):
-        """`--depth-source none` must cause non-zero exit (flag was Cut 5)."""
+        """`--depth-source none` must cause non-zero exit."""
         r = self._run(["--depth-source", "none"])
         assert r.returncode != 0, (
             f"--depth-source accepted but should be removed; "
@@ -127,7 +124,7 @@ class TestRemovedFlagRejection:
         assert "unrecognized" in combined or "invalid choice" in combined or "error" in combined
 
     def test_layered_gather_rejected(self):
-        """`--layered-gather` must cause non-zero exit (flag was P1.10.4 C5)."""
+        """`--layered-gather` must cause non-zero exit (the flag was removed)."""
         r = self._run(["--layered-gather"])
         assert r.returncode != 0, (
             f"--layered-gather accepted but should be removed; "
@@ -139,7 +136,7 @@ class TestRemovedFlagRejection:
         )
 
     def test_no_layered_gather_rejected(self):
-        """`--no-layered-gather` must cause non-zero exit (flag was P1.10.4 C5)."""
+        """`--no-layered-gather` must cause non-zero exit (the flag was removed)."""
         r = self._run(["--no-layered-gather"])
         assert r.returncode != 0, (
             f"--no-layered-gather accepted but should be removed; "
@@ -154,23 +151,23 @@ class TestRemovedFlagRejection:
 # ---------------------------------------------------------------------------
 
 class TestRemovedImports:
-    """Cut 2 (otf_norm) + Cut 6 (tonemap) must be gone; _make_delta relocated."""
+    """otf_norm and tonemap must be gone; _make_delta relocated."""
 
     def test_tonemap_reinhard_import_error(self):
         """`from summicron.render.tonemap import reinhard` must raise ImportError
-        (Cut 6: tonemap.py deleted)."""
+        (tonemap.py deleted)."""
         with pytest.raises((ImportError, ModuleNotFoundError)):
             from summicron.render.tonemap import reinhard  # noqa: F401
 
     def test_otf_norm_normalize_otf_import_error(self):
         """`from summicron.psf_model.otf_norm import normalize_otf` must raise
-        ImportError (Cut 2: otf_norm.py deleted)."""
+        ImportError (otf_norm.py deleted)."""
         with pytest.raises((ImportError, ModuleNotFoundError)):
             from summicron.psf_model.otf_norm import normalize_otf  # noqa: F401
 
     def test_otf_norm_make_delta_import_error(self):
         """`from summicron.psf_model.otf_norm import _make_delta` must raise
-        ImportError — _make_delta now lives in summicron.render.convolve."""
+        ImportError; _make_delta now lives in summicron.render.convolve."""
         with pytest.raises((ImportError, ModuleNotFoundError)):
             from summicron.psf_model.otf_norm import _make_delta  # noqa: F401
 
@@ -247,7 +244,7 @@ class TestBooleanOptionalAction:
 
 
 # ---------------------------------------------------------------------------
-# D. Layered-gather silent fallback (convolve.py ~line 1224)
+# D. Layered-gather silent fallback (convolve.py)
 # ---------------------------------------------------------------------------
 
 
@@ -259,7 +256,7 @@ class TestBooleanOptionalAction:
 
 
 # ---------------------------------------------------------------------------
-# F. Kwarg-deprecation contract (P1.10.5 C1 flipped Cut 7's no-warn contract)
+# F. Kwarg-deprecation contract (reversed the earlier no-warn contract)
 # ---------------------------------------------------------------------------
 
 
@@ -271,13 +268,12 @@ class TestBooleanOptionalAction:
 
 
 # ---------------------------------------------------------------------------
-# H. (REMOVED in P1.10.4 C3 — slab path deleted; deferral satisfied.)
+# H. (REMOVED: the slab path was deleted.)
 #
 # Was `class TestSpecDeferralIntegrity` asserting `_build_slab_kernel` symbol
-# existence and `radial_blend_mode="slab"` callability under P1.10.2 § 8
-# deferral. P1.10.4 C3 deletes the slab body bodies; the deferral promise
-# is fulfilled (slab → C4b removes the flag wholesale next cut). The
-# Cat-G escape-hatch test (`test_explicit_overrides_disable_all_new_defaults`)
+# existence and `radial_blend_mode="slab"` callability while the removal was
+# deferred. The slab bodies are now deleted.
+# The escape-hatch test (`test_explicit_overrides_disable_all_new_defaults`)
 # already covers the `radial_blend_mode="slab"` callability via the
-# transparent slab→basis route in C3.
+# transparent slab->basis route.
 # ---------------------------------------------------------------------------

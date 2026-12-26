@@ -47,28 +47,20 @@ HuggingFace as of 2026-04. When it ships, update `_MODEL_ID` in
 
 Both DA-v2 Small and DA3-Base are Apache-2.0 licensed.
 
-## iPhone LiDAR depth extraction (experimental)
+## iPhone LiDAR depth (the normal path)
 
-Portrait Mode HEIC files from iPhones with LiDAR contain an embedded
-disparity map (576x768, uint8). This can be extracted via `pillow_heif`
-and used as an alternative to monocular estimation:
-
-```python
-import pillow_heif
-heif = pillow_heif.open_heif("IMG_portrait.HEIC")
-# The auxiliary depth/disparity image is in heif[1] or similar
-```
-
-This was validated in Day 6: rendering a regular shot with LiDAR depth
-from a matched Portrait shot produced results visually close to Apple's
-Portrait Mode output. This path is experimental and not yet integrated
-into the CLI.
+Portrait Mode HEIC files from iPhones with LiDAR carry a disparity map
+(576x768, uint8). `extract_lidar_depth()` decodes it to metres, resizing the
+disparity (not the metres) to the render size. With the default
+`--depth-source auto` the renderer uses it whenever it is present (guided
+smoothing, diopter mapping) and falls back to the monocular model above only
+when it is not, with a `note:` line.
 
 ## Known limitations
 
 - **DA-v2 Small, not DA3-Base.** Smaller model = noisier depth on fine
   structures. Upgrade path is a one-line constant change.
-- **Monocular depth is relative, not metric.** The reciprocal-difference
+- **Monocular depth is relative, not metric** (the fallback path). The reciprocal-difference
   formula and percentile normalization handle this, but extreme scenes
   (all objects at similar depth) may produce flat defocus maps.
 - **No temporal consistency.** Single-frame estimation only.

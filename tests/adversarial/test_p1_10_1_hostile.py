@@ -1,12 +1,11 @@
-"""P1.10.1 — Adversarial hostile-probe coverage.
+"""Adversarial hostile-probe coverage of the per-pixel radial-basis kernel blend.
 
-Round 1 Adversarial pass over per-pixel radial-basis kernel blend path.
-This file is INTENDED to find ways the new path breaks under hostile
-or unexpected inputs that the Coder's own tests may not catch.
+This file is INTENDED to find ways the new path breaks under hostile or
+unexpected inputs that its own unit tests may not catch.
 
-Scope (categories 1..14 in adversarial brief):
+Scope (categories 1..14):
  1. scalar-collapse regression (extreme inputs)
- 2. G1 SHOWSTOPPER stress (kill-switch determinism, r_blend_strength edges)
+ 2. bench-hash stress (kill-switch determinism, r_blend_strength edges)
  3. radial_frac edge cases (NaN/Inf/negative; non-monotone r_centers)
  4. Tensor degeneracy (Nr=1, Nr=2, zero-L1 slice)
  5. Image degeneracy (1×1, all-zero, all-saturated, NaN, single channel)
@@ -19,9 +18,6 @@ Scope (categories 1..14 in adversarial brief):
 12. xfail flip claim (pytest collection)
 13. r_blend_strength deprecation warning across modes
 14. Argparse round-trip (invalid value, case-sensitive)
-
-Locked spec: doc/plan/phase1/section16/locked-spec-P1_10_1.md
-Coder handoff: doc/plan/phase1/section16/coder-handoff-P1_10_1.md
 """
 from __future__ import annotations
 
@@ -51,7 +47,7 @@ def _make_gaussian_tensor(R=4, D=4, ksize=33, sigma=4.0,
     kernels = np.tile(g[None, None, :, :], (R, D, 1, 1))
     delta = np.zeros((ksize, ksize), dtype=np.float32)
     delta[cy, cx] = 1.0
-    kernels[:, 0] = delta  # S2 delta guard
+    kernels[:, 0] = delta  # delta guard
     obj_dist = None
     if with_distance:
         obj_dist = np.linspace(0.7, 5.0, D).astype(np.float64)
@@ -68,11 +64,11 @@ def _make_gaussian_tensor(R=4, D=4, ksize=33, sigma=4.0,
 
 
 # ---------------------------------------------------------------------------
-# Category 1 — scalar-collapse regression (hostile inputs)
+# Category 1: scalar-collapse regression (hostile inputs)
 # ---------------------------------------------------------------------------
 
 class TestScalarCollapseHostile:
-    """Beyond Coder's test, attempt to silently collapse the basis weights to
+    """Beyond the unit test, attempt to silently collapse the basis weights to
     a scalar via degenerate radial_frac maps. The helper MUST always return
     (Nr, H, W) and produce sane PoU regardless."""
 
@@ -105,7 +101,7 @@ class TestScalarCollapseHostile:
     def test_all_nan_does_not_silently_collapse(self):
         """All-NaN input must not silently produce a wrong-but-valid
         looking output (e.g. all weight on ri=0). Either NaN propagates,
-        or a clear-error is raised — but PoU on the NaN entries should
+        or a clear-error is raised, but PoU on the NaN entries should
         NOT be 1.0 if the helper is honest about the bad input."""
         rc = np.linspace(0.05, 0.95, 12, dtype=np.float64)
         H, W = 4, 4
@@ -134,7 +130,7 @@ class TestScalarCollapseHostile:
 
 
 # ---------------------------------------------------------------------------
-# Category 2 — G1 SHOWSTOPPER stress
+# Category 2: bench-hash stress
 # ---------------------------------------------------------------------------
 
 class TestG1Stress:
@@ -153,7 +149,7 @@ class TestG1Stress:
 
 
 # ---------------------------------------------------------------------------
-# Category 3 — radial_frac edge cases (helper-level)
+# Category 3: radial_frac edge cases (helper-level)
 # ---------------------------------------------------------------------------
 
 class TestRadialFracEdges:
@@ -195,7 +191,7 @@ class TestRadialFracEdges:
         assert np.isfinite(bw).all(), "Non-monotone r_centers produced NaN/Inf"
 
     def test_duplicate_r_centers_no_div_by_zero(self):
-        """Duplicate r_centers → zero span between adjacent centers — must not divide by zero."""
+        """Duplicate r_centers → zero span between adjacent centers: must not divide by zero."""
         rc = np.array([0.1, 0.5, 0.5, 0.5, 0.9], dtype=np.float64)
         rf = np.array([[0.5]], dtype=np.float32)  # exactly on the duplicate
         bw = _radial_basis_weights(rf, rc)
@@ -206,7 +202,7 @@ class TestRadialFracEdges:
 
 
 # ---------------------------------------------------------------------------
-# Category 4 — tensor degeneracy
+# Category 4: tensor degeneracy
 # ---------------------------------------------------------------------------
 
 class TestTensorDegeneracy:
@@ -240,7 +236,7 @@ class TestTensorDegeneracy:
 
 
 # ---------------------------------------------------------------------------
-# Category 5 — image degeneracy
+# Category 5: image degeneracy
 # ---------------------------------------------------------------------------
 
 class TestImageDegeneracy:
@@ -256,7 +252,7 @@ class TestImageDegeneracy:
 
     def test_all_saturated_image(self):
         """uint8=255 saturated input through basis path: must not NaN.
-        Pre-P1.11 hard-cap on `image.max() > 1.001` could trip if the
+        The old hard-cap on `image.max() > 1.001` could trip if the
         renderer runs in LDR mode; uint8 casts to 1.0 which is fine."""
         H, W = 32, 32
         img = np.full((H, W, 3), 255, dtype=np.uint8)
@@ -276,11 +272,11 @@ class TestImageDegeneracy:
 
 
 # ---------------------------------------------------------------------------
-# Category 6 — top-hat × basis interaction
+# Category 6: top-hat × basis interaction
 # ---------------------------------------------------------------------------
 
 class TestTophatBasisChromaticity:
-    """G10 chromaticity gate must hold with BOTH top-hat AND basis flags
+    """The chromaticity gate must hold with BOTH top-hat AND basis flags
     active (canonical-bench possible future combo)."""
 
     def test_chromaticity_warm_under_tophat_and_basis(self):
@@ -314,40 +310,40 @@ class TestTophatBasisChromaticity:
 
 
 # ---------------------------------------------------------------------------
-# Category 7 — layered + basis interaction (kill-switch under layered)
+# Category 7: layered + basis interaction (kill-switch under layered)
 # ---------------------------------------------------------------------------
 
 
-    # P1.10.4 C4b: `test_layered_basis_differs_from_layered_slab` deleted —
-    # mathematically obsolete after slab→basis dispatch redirect collapsed
-    # to basis-only (radial_blend_mode kwarg is now a silently-accepted noop).
+    # `test_layered_basis_differs_from_layered_slab` was deleted: obsolete
+    # after the slab->basis dispatch redirect collapsed to basis-only
+    # (the radial_blend_mode kwarg is now a silently-accepted noop).
 
 
 # ---------------------------------------------------------------------------
-# Category 8 — wedge ordering (docstring + actual loop nesting)
+# Category 8: wedge ordering (docstring + actual loop nesting)
 # ---------------------------------------------------------------------------
 
 
 
 # ---------------------------------------------------------------------------
-# Category 9 — D-axis stance
+# Category 9: D-axis stance
 # ---------------------------------------------------------------------------
 
 class TestDAxisStance:
     def test_build_basis_kernel_docstring_d_axis(self):
-        """Spec mandates D-axis stance docstring verbatim."""
+        """The D-axis stance docstring must be present verbatim."""
         ds = inspect.getdoc(_build_basis_kernel) or ""
         assert "D-axis remains 2-tap bilinear" in ds, (
             f"D-axis stance docstring missing from `_build_basis_kernel`; "
             f"got: {ds[:200]!r}"
         )
-        assert "OUT OF SCOPE for P1.10.1" in ds, (
-            "D-axis 'OUT OF SCOPE for P1.10.1' marker missing"
+        assert "per-pixel D-axis blend is not done here" in ds, (
+            "D-axis 'per-pixel D-axis blend is not done here' marker missing"
         )
 
     def test_build_basis_kernel_d_axis_is_scalar(self):
         """Smoke: at fixed ri + scalar d_center, output is one (kH, kW)
-        kernel — not a per-pixel array (would indicate D-axis became per-pixel)."""
+        kernel; not a per-pixel array (would indicate D-axis became per-pixel)."""
         tensor = _make_gaussian_tensor(R=4, D=4, ksize=33, sigma=4.0)
         kernels = tensor["kernels"]
         defocus_ratios = tensor["defocus_ratios"]
@@ -364,25 +360,25 @@ class TestDAxisStance:
 
 
 # ---------------------------------------------------------------------------
-# Category 10 — memory probe (estimate-only, no OOM risk)
+# Category 10: memory probe (estimate-only, no OOM risk)
 # ---------------------------------------------------------------------------
 
 class TestMemoryEstimate:
     def test_native_res_memory_estimate_below_8gb(self):
         """Estimate-only: at native HEIC res 5712×4284, _radial_basis_weights
         allocates Nr × H × W × 4 bytes = 12 × 24.5e6 × 4 ≈ 1.18 GB.
-        Verify the spec § S9.3 soft-warn arithmetic still holds."""
+        Verify the soft-warn arithmetic still holds."""
         Nr, H, W = 12, 4284, 5712
         bytes_alloc = Nr * H * W * 4
         gb = bytes_alloc / (1024 ** 3)
-        # Sanity: this matches the spec's 1.18 GB estimate.
+        # Sanity: this matches the 1.18 GB estimate.
         assert 1.0 < gb < 1.5, (
             f"Memory estimate drift: expected ~1.18 GB, got {gb:.2f} GB"
         )
         # Verify the half-MAX_PIXELS gate would soft-warn at native res.
         max_pixels = 36e6  # MAX_PIXELS from convolve.py
-        threshold = 0.5 * max_pixels * 4  # spec § S9.3 formula
-        # spec text: `Nr × H × W × 4 > 0.5 × MAX_PIXELS budget`
+        threshold = 0.5 * max_pixels * 4  # soft-warn threshold formula
+        # `Nr × H × W × 4 > 0.5 × MAX_PIXELS budget`
         # At native res this should trigger the soft warn.
         assert bytes_alloc > threshold, (
             "Native-res Nr×H×W×4 below 0.5×MAX_PIXELS budget — soft warn dead"
@@ -390,17 +386,17 @@ class TestMemoryEstimate:
 
 
 # ---------------------------------------------------------------------------
-# Category 13 — r_blend_strength deprecation warning across modes
+# Category 13: r_blend_strength deprecation warning across modes
 # ---------------------------------------------------------------------------
 
 
 
 # ---------------------------------------------------------------------------
-# Category 14 — argparse round-trip
+# Category 14: argparse round-trip
 # ---------------------------------------------------------------------------
-# P1.10.4 C4b: `TestArgparseRoundtrip` deleted — `--radial-blend-mode`
-# CLI flag removed; argparse now errors with "unrecognized argument" on
-# any value, so the {garbage, uppercase} probes are structurally obsolete.
+# `TestArgparseRoundtrip` was deleted: the `--radial-blend-mode` CLI flag is
+# removed and argparse now errors with "unrecognized argument" on any value,
+# so the {garbage, uppercase} probes are obsolete.
 
 
 # ---------------------------------------------------------------------------
@@ -431,7 +427,7 @@ class TestDispatchSignatureParity:
         # Should NOT depend on n_slabs / _norm_slab_weights / radial_edges.
         forbidden = {"n_slabs", "_norm_slab_weights", "radial_edges"}
         present_forbidden = forbidden & params
-        # Spec § S2 + 'r-axis collapse' implies these are no longer needed.
+        # The 'r-axis collapse' implies these are no longer needed.
         # If present, that's a sign the basis path retained legacy plumbing
         # (not strictly a bug, but a code-hygiene smell).
         assert not present_forbidden, (

@@ -380,7 +380,7 @@ def test_shipped_tensors_load_silently():
 
 
 def test_no_kind_key_dispatch_in_render_path():
-    """The render path must not branch on npz provenance strings: the spec
+    """The render path must not branch on npz provenance strings: the design
     makes the autos unconditional, so a tensor-kind switch would be a
     silent fork."""
     src = (ROOT / "summicron" / "render" / "convolve.py").read_text()
@@ -494,7 +494,7 @@ def _stripped_copy(src: Path, dst: Path) -> Path:
     keep = ("kernels", "radial_edges", "defocus_ratios", "object_distances_m",
             "focus_distance_m", "corpus_ref_long_edge", "delta_guard_applied",
             "schema_version", "efl_mm", "pixel_pitch_um",
-            # schema 2.0 (s35): the signed front block and its axes
+            # schema 2.0: the signed front block and its axes
             "kernels_front", "front_signed_diopters", "front_object_distances_m",
             "front_defocus_ratios", "front_kernel_box", "signed_diopters",
             "focus_index", "kernels_sha256", "kernels_front_sha256", "front_build",

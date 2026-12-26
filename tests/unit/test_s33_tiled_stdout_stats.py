@@ -1,10 +1,10 @@
-"""S33 Tier B WP2, gate G-B4: stdout and stats through the engine directly.
+"""Stdout and stats through the engine directly.
 
 ``render()`` is run twice on the same synthetic scene: once with its own
 reference gather (spied) and once with ``convolve._layered_gather_diffuse``
 monkeypatched to the tiled gather (``_tile_n`` forced so the small frame holds
 several tiles) and ``_build_image_fft_state`` swapped for a stub (the tiled
-engine builds no image FFT state). Nothing here needs ``runs/`` or IMG_6915.
+engine builds no image FFT state). Nothing here needs ``runs/`` or a photo.
 """
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def test_five_tuple_accumulators_array_equal():
     for i, name in ((2, "weight_sum"), (3, "delta_weight_sum"), (4, "acc_alpha")):
         assert np.array_equal(ref["five"][i], got["five"][i]), name
     assert np.array_equal(ref["stats"]["acc_alpha"], got["stats"]["acc_alpha"])
-    # diffuse and bright images are inside the Tier B ceilings
+    # diffuse and bright images are inside the TIERS["B"] ceilings
     res = tol.evaluate(ref["five"][0] + ref["five"][1], got["five"][0] + got["five"][1], "B")
     assert res["ok"], tol.summary(res)
     res = tol.evaluate(ref["lin"], got["lin"], "B")
@@ -116,7 +116,7 @@ def test_progress_sequence_and_stdout_lines_identical():
 
 
 def test_bright_energy_ratio_digits_unchanged():
-    """A changed digit in bright_energy_ratio is a STOP (R-B3), not a fix."""
+    """A changed digit in bright_energy_ratio is a failure to report, not a fix."""
     ref, got = _pair()
     pick = lambda r: [x for x in r["lines"] if "bright_energy_ratio=" in x]   # noqa: E731
     assert len(pick(ref)) == 1

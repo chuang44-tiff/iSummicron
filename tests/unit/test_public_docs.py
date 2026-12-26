@@ -72,7 +72,7 @@ FIGURES = [
     "fig_psf_grid_50.png",
     "fig_wedges_8_dark.png",
     "fig_wedges_8.png",
-    *(["fig_kitchen_4up.jpg"] if OLD_PHOTO else ["fig_tree_4up.jpg", "fig_tree_lenses_35_50_petzval35.jpg"]),
+    *(["fig_kitchen_4up.jpg"] if OLD_PHOTO else ["fig_tree_4up.jpg", "fig_tree_lenses_35_50_petzval85.jpg"]),
     "fig_xmas_35_plain_disc.jpg",
     "fig_xmas_35_real_lens.jpg",
     "fig_xmas_50_plain_disc.jpg",
@@ -83,9 +83,12 @@ FIGURES = [
     "fig_report054_crop_lens35.png",
     "fig_report054_detail_vs_distance.png",
 ]
+# the Mac app files are release assets from 0.6.1 on
+APP_FILES = [f"BokehLab-{VER}-arm64.dmg", f"BokehLab-{VER}-sources.zip"] \
+    if VER == "{{VERSION}}" or tuple(int(x) for x in VER.split(".")[:3] if x.isdigit()) >= (0, 6, 1) else []
 ASSETS = [f"isummicron-{VER}-py3-none-any.whl", f"isummicron-{VER}.tar.gz", f"{STEM}.HEIC", PORTRAIT, "SHA256SUMS",
           f"{STEM}_before.jpg", f"{STEM}_after.jpg", f"{STEM}_before_edge.jpg", f"{STEM}_after_edge.jpg",
-          *FIGURES, "isummicron_pipeline.html",
+          *APP_FILES, *FIGURES, "isummicron_pipeline.html",
           *([] if OLD_PHOTO else ["isummicron_layers.html"])]
 REMOVED_FLAGS = {"--dof-m", "--kernel-centring", "--radial-blend-mode", "--layered-gather",
                  "--r-blend-strength", "--bright-pass-knee", "--dual-tensor", "--working-long-edge"}
@@ -106,7 +109,7 @@ def _render_flags() -> set[str]:
     return {o for a in p._actions for o in a.option_strings}
 
 
-# ---------------------------------------------------------------- T1 commands
+# ---------------------------------------------------------------- commands
 def _blocks(text: str):
     for m in re.finditer(r"```(\w+)\n(.*?)```", text, re.S):
         yield m.group(1), m.group(2)
@@ -256,7 +259,7 @@ def _exec_api_example(code) -> None:
     assert seen["opts"].downres == 2048
 
 
-# ---------------------------------------------------------------- T2 inline flags
+# ---------------------------------------------------------------- inline flags
 @pytest.mark.parametrize("path", NON_CHANGELOG, ids=lambda p: p.name)
 def test_t2_inline_flags(path):
     text = _read(path)
@@ -269,7 +272,7 @@ def test_t2_inline_flags(path):
         assert f not in text, (path.name, f)
 
 
-# ---------------------------------------------------------------- T3 links
+# ---------------------------------------------------------------- links
 def _slug(heading: str) -> str:
     h = re.sub(r"[`*_]", "", heading.strip().lower()) if False else heading.strip().lower().replace("`", "")
     h = re.sub(r"[^a-z0-9 _-]", "", h)
@@ -307,7 +310,7 @@ def test_t3_links(path):
             assert _rurl_ok(url) or path.name == "CHANGELOG.md", (path.name, url)
 
 
-# ---------------------------------------------------------------- T4 privacy-lite
+# ---------------------------------------------------------------- privacy-lite
 @pytest.mark.parametrize("path", DOC_FILES, ids=lambda p: p.name)
 def test_t4_privacy_lite(path):
     text = _read(path)
@@ -322,7 +325,7 @@ def test_t4_privacy_lite(path):
         assert not re.search(r"(?<![0-9a-f])[0-9a-f]{12,40}(?![0-9a-f])", line), (path.name, i)
 
 
-# ---------------------------------------------------------------- T5 generated reference
+# ---------------------------------------------------------------- generated reference
 def _gen():
     spec = importlib.util.spec_from_file_location("gen_cli_reference", ROOT / "scripts" / "gen_cli_reference.py")
     mod = importlib.util.module_from_spec(spec)
@@ -358,7 +361,7 @@ def test_t5_description_ranges_match_render_options():
                 RenderOptions(image_path=Path("x"), **{f: cast(bad)})
 
 
-# ---------------------------------------------------------------- T6 facts
+# ---------------------------------------------------------------- facts
 def test_t6_trademark_and_lens_facts():
     assert TRADEMARK in _read(README)
     assert TRADEMARK in _read(DOCROOT / "docs" / "faq.md")
@@ -374,7 +377,7 @@ def test_t6_trademark_and_lens_facts():
 
 def test_t6_no_stale_claims():
     # "radially outward" is no longer stale: 0.5.0 verifies the orientation end to end (tests/unit/test_raytrace_orientation.py,
-    # tests/adversarial/test_rotation_adversarial.py), so the s24 README may state it.
+    # tests/adversarial/test_rotation_adversarial.py), so the public README may state it.
     stale = ["Summicron-M 35", "no implementation yet", "Depth Anything 3", "MediaPipe",
              "47×47", "~100 mm", "ag_" + "dblgauss", "--psf-norm l1", "--psf-norm peak"]
     files = NON_CHANGELOG + sorted((ROOT / "summicron").rglob("README.md"))
@@ -422,7 +425,7 @@ def test_t6_troubleshooting_messages_exist_in_source():
     assert 0 < external <= 3
 
 
-# ---------------------------------------------------------------- T7 changelog
+# ---------------------------------------------------------------- changelog
 def test_t7_changelog_links():
     text = _read(DOCROOT / "CHANGELOG.md")
     versions = re.findall(r"(?m)^## \[([^\]]+)\]", text)

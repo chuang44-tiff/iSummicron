@@ -1,4 +1,4 @@
-"""s35 A4: signed depth leaf functions (diopter and linear)."""
+"""Signed depth leaf functions (diopter and linear)."""
 from __future__ import annotations
 
 import numpy as np
@@ -91,7 +91,7 @@ def test_input_not_mutated():
     assert np.array_equal(depth, before, equal_nan=True)
 
 
-# ---- linear (Q5, signed for both depth sources) ----
+# ---- linear (signed for both depth sources) ----
 
 def _lin_depth():
     rng = np.random.default_rng(0)
@@ -141,7 +141,7 @@ def test_linear_range_to_1_4276_D_and_beyond_count():
     assert front[0, 2]
     assert mags[0, 2] == pytest.approx(1.0 / 0.7 - 1.0 / 1e3, abs=1e-4)
     assert mags[front].max() <= 1.0 / 0.7 - 1.0 / 1e3 + 1e-4
-    # 1.4276 D stays within the +2.0 D FH2 range: nothing beyond
+    # 1.4276 D stays within the +2.0 D front range: nothing beyond
     assert beyond.sum() == 0
     # with a short node list the same pixel is beyond
     _, _, beyond2, _ = signed_tap_focus_shift(d, (0.0, 0.99), front_nodes_dp=[0.1, 0.5])

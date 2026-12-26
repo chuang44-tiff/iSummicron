@@ -1,8 +1,7 @@
 """JS to Python bridge for the Bokeh Lab window, and its demo implementation.
 
-CONTRACT (version 1, FROZEN 2026-12-01 at the Phase M sign-off; changes bump the version)
-Additions to roadmap section 5 are listed in locked-roadmap.md section 5, "Contract additions since roadmap section 5 (pending freeze)".
-===================================================================
+CONTRACT (version 1, FROZEN; changes bump the version)
+====================================================
 
 Rules
 -----
@@ -22,12 +21,14 @@ Rules
 * ``x``, ``y`` of every point (``focusXY``, ``focusInfo``) are fractions
   (0 to 1) of the ORIENTED frame, x to the right, y down.
 * One worker renders one job at a time; the newest preview wins; a preview never stops a
-  protected export (the scheduler rules of the roadmap, section 6.1).
+  protected export (the scheduler rules).
 
 Calls (Python method name = JS name)
 ------------------------------------
  1. ``chooseImage()`` -> ``path | null``
- 2. ``openImage(path)`` -> ``{imageId, name, w, h, hasDepth, originalUrl}`` or ``{error: kind}``.
+ 2. ``openImage(path)`` -> ``{imageId, name, w, h, hasDepth, originalUrl, memMaxPx?}`` or ``{error: kind}``.
+    ``memMaxPx`` (additive, contract stays 1) is present only when the memory limit rules out a full-size
+    export: the largest export size that fits, 4096 or 2048.
     (``stripCells`` is removed: the corner sheet is gone, the viewer zooms instead.)
  3. ``focusInfo(imageId, x, y)`` -> ``{depthM | null, snapXY | null}`` (depth at the tap,
     metres). ``snapXY`` is stub-only: the prepared point the tap snapped to (``null`` when
@@ -44,8 +45,8 @@ Calls (Python method name = JS name)
     the exact engine (the page's retry after an ``error`` of kind ``tiled-refused``).
  6. ``startFullSize({imageId, lensId, focusXY, size: "full"|4096|2048|"auto", exact,
     forExport})`` -> ``{jobId}``; ``{jobId: null}`` when ``size`` is ``"auto"`` (not an export) and not even
-    3072 px fits the memory budget: nothing was started and the page waits for the user ("Press F", roadmap
-    section 6.6). StubBridge never answers it.
+    3072 px fits the memory budget: nothing was started and the page waits for the user ("Press F").
+    StubBridge never answers it.
  7. ``protect(jobId)`` -> ``{ok}`` (false when the job already ended)
  8. ``fullSizeRegion(source, x, y, w, h)`` -> ``{url}``. ``source`` is a finished
     full-size ``jobId`` (the ``"original:<imageId>"`` source is dropped). ``x, y, w, h``
@@ -116,7 +117,7 @@ SNAP_EPS = 0.002
 SCENES = ("kitchen", "christmas")
 MISSING_ASSETS_HINT = "Mock assets are missing. Run: python scripts/s36/make_mock_assets.py"
 
-# (prelude s, blur s, tail s) per job size. Measured or ruled numbers of the roadmap, section 2 M2.
+# (prelude s, blur s, tail s) per job size. Measured or chosen numbers.
 PROFILES = {
     "fast": {"preview": (0.8, 2.8, 0.4), "full": (3.5, 12.5, 1.0)},
     "slow": {"preview": (2.0, 8.0, 1.0), "full": (8.0, 48.0, 4.0)},
@@ -317,7 +318,7 @@ class _Job:
 
 
 class _SchedulerBase:
-    """The scheduler both bridges share (roadmap section 6.1): one worker thread, per-job tokens,
+    """The scheduler both bridges share: one worker thread, per-job tokens,
     protected exports, the newest preview wins, and exactly one terminal event per job.
 
     Subclasses fill in ``_run`` (one job, returns ``"done" | "cancelled" | "error"``), ``_held_match``,
@@ -442,7 +443,7 @@ class _SchedulerBase:
                 return {"ok": False}
             job.protected = True
             if job.state == "queued":
-                # rule 4: a protected view is stopped only by cancel(jobId); a newer tap must not drop it
+                # a protected view is stopped only by cancel(jobId); a newer tap must not drop it
                 if self._pending_view is job:
                     self._pending_view = None
                 if self._pending_preview is job:
@@ -1136,19 +1137,27 @@ class RealBridge(_SchedulerBase):
         except Exception:  # noqa: BLE001  (never show the text; the kind says enough)
             return {"error": "internal"}
         if photo.depth is None:
-            return {"error": "no-depth"}      # U2: a photo without LiDAR is refused
+            return {"error": "no-depth"}      # a photo without LiDAR is refused
         with self._cv:
             self._counter += 1
             image_id = f"img-{self._counter}"
         orig = self._tmp / f"{image_id}-original.png"
         orig.write_bytes(encode_png(photo.original_u8))
         photo.original_u8 = None              # the parent keeps no picture arrays
+        w, h, max_px = _core.supported_size(photo.w, photo.h)
         with self._cv:
-            self._images_open[image_id] = {"path": str(p), "name": p.name, "w": photo.w, "h": photo.h,
+            self._images_open[image_id] = {"path": str(p), "name": p.name, "w": w, "h": h, "max_px": max_px,
                                            "depth": photo.depth, "orig": str(orig)}
         self._prune_images(image_id)
-        return {"imageId": image_id, "name": p.name, "w": photo.w, "h": photo.h, "hasDepth": True,
-                "originalUrl": self._images.file_url(orig)}
+        out = {"imageId": image_id, "name": p.name, "w": w, "h": h, "hasDepth": True,
+               "originalUrl": self._images.file_url(orig)}
+        try:
+            mem_max = _core.memory_max_px(w, h)   # of the supported size, which is what "full size" renders
+        except Exception:  # noqa: BLE001  (the render guard still applies; the form just offers every size)
+            mem_max = None
+        if mem_max is not None:
+            out["memMaxPx"] = mem_max
+        return out
 
     def _prune_images(self, current: str) -> None:
         """Keep the current photo and at most 2 previous ones (depth grids, original PNGs); a photo that a
@@ -1173,7 +1182,7 @@ class RealBridge(_SchedulerBase):
 
     def startFullSize(self, params):
         """As the base; an auto start where not even 3072 px fits half the memory gets ``{jobId: null}``,
-        which the page reads as "Full size not rendered. Press F." (section 6.6)."""
+        which the page reads as ``Full size not rendered. Press F.``."""
         if isinstance(params, dict) and params.get("size") == "auto" and not params.get("forExport"):
             iid, lens_id = params.get("imageId"), params.get("lensId")
             info = self._images_open.get(iid) if _is_id(iid) else None
@@ -1233,7 +1242,7 @@ class RealBridge(_SchedulerBase):
         return self._key(a) == self._key(b)
 
     def _feed_records(self, job: _Job, recs: list[dict]) -> None:
-        # With front pixels the s35 renderer prints the back-pass tail lines BEFORE the front pass, which then runs
+        # With front pixels the renderer prints the back-pass tail lines BEFORE the front pass, which then runs
         # silent for several seconds. Hold the stage at "blur" until front-pass says the pass ended.
         if job.plan.get("hold_blur"):
             recs = [r for r in recs if r["code"] != "finish"]
@@ -1291,7 +1300,7 @@ class RealBridge(_SchedulerBase):
         self._progress(job, "read-photo")
         out_png = self._tmp / f"{job.id}.png"
         req = {"image_path": info["path"], "lens_id": job.lens_id, "focus_xy": list(job.focus_xy),
-               "downres": px, "engine": engine, "out_png": str(out_png)}
+               "downres": info.get("max_px") if px is None else px, "engine": engine, "out_png": str(out_png)}
         finished = threading.Event()
         pump = threading.Thread(target=self._pump, args=(job, finished), name="bridge-pump", daemon=True)
         pump.start()
@@ -1305,7 +1314,7 @@ class RealBridge(_SchedulerBase):
         res = res if isinstance(res, dict) else {}
         st = res.get("status")
         if st == "cancelled" or (st == "done" and job.token.is_set()):
-            self._discard(out_png)           # rule 8: a cancelled result is dropped, an export writes nothing
+            self._discard(out_png)           # a cancelled result is dropped, an export writes nothing
             return "cancelled"
         if st != "done":
             self._discard(out_png)
@@ -1340,8 +1349,11 @@ class RealBridge(_SchedulerBase):
                     reduced_by = "lens-limit"
                 else:
                     reduced_by = "memory-cap" if job.size == "auto" else ("guard" if after else None)
+        info, scale = self._images_open[job.image_id], float(res["scale"])
+        if info.get("max_px"):              # the worker measured against the file, not the size we work with
+            scale = max(res["w"], res["h"]) / max(info["w"], info["h"])
         rec = {**self._base_rec(job), "imageUrl": self._images.file_url(png), "w": int(res["w"]),
-               "h": int(res["h"]), "scale": round(float(res["scale"]), 4), "anchorM": meta.get("anchor_m"),
+               "h": int(res["h"]), "scale": round(scale, 4), "anchorM": meta.get("anchor_m"),
                "settings": meta.get("settings") or {}, "reducedBy": reduced_by}
         for w in res.get("warnings") or []:
             self._feed_records(job, [r for r in messages.map_warning(str(w)) if r["code"] != "other"])

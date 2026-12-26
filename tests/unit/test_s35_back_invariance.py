@@ -1,14 +1,13 @@
-"""s35 A5/B3 (fast + slow): back-pixel invariance, scoped per path (Skeptic 4).
+"""Back-pixel invariance (fast + slow), scoped per path.
 
 The reference for every case is the v1 tensor + switch OFF, rendered in the
 SAME process (a unit test cannot reach the base tree). Property checked on
 the LINEAR output with ``shadow_match_mode`` off; u8 and the frame-global
-stats lines are not compared (Skeptic 4 scope).
+stats lines are not compared.
 
-Re-derived for B3 (locked-spec-s35-composite.md §2.5/§2.7): the front pass
-is now the OVER composite, so the untouched region is the OUTSIDE of the
-support S = dilate(front, max(pf,pb)+1) — the spill band inside S is the
-new computed territory (verified against the independent float64 truth in
+The front pass is the OVER composite, so the untouched region is the OUTSIDE
+of the support S = dilate(front, max(pf,pb)+1); the spill band inside S is
+computed territory (verified against the independent float64 truth in
 test_s35_front_composite, reported only here).
 
 * OFF path: every pixel OUTSIDE S (and outside the front mask) is
@@ -16,10 +15,10 @@ test_s35_front_composite, reported only here).
   slab drops below ``_EMPTY_SKIP_THRESH`` because front pixels left it, the
   test reports counts and gates the pixels with zero weight on that slab.
 * ON path (``--occlusion-compositing on``): every pixel farther than the
-  B3 band max(pf, pb) + 1 px (OB-8, was back pad + 1) from any front pixel
-  satisfies |d| <= 1e-6 * max(ref, 1) on the linear output (user ruling,
-  RULINGS.md 2026-11-18); the count and max abs of nonzero diffs there are
-  printed. Pixels inside the band are reported, not gated.
+  band max(pf, pb) + 1 px from any front pixel satisfies
+  |d| <= 1e-6 * max(ref, 1) on the linear output; the count and max abs of
+  nonzero diffs there are printed. Pixels inside the band are reported, not
+  gated.
 
 Scenes: the kitchen (tap 0.40 0.39), the bench (0.40 0.45) and an internal
 FG-type fixture (front plane + subject), both lenses. Real HEICs / built
@@ -98,7 +97,7 @@ def _render(tmp_path, monkeypatch, img_or_path, tensor_p, *, focus_xy,
         depth_mapping="diopter", depth_gain=1.0, hdr_source="none",
         tonemap="ci", downres=DOWNRES if patch_depth is None else None,
         occlusion_compositing=occlusion, front_focus=front_focus,
-        edge_layers="off",      # s42: the oracle is the front pass, which the layers replace
+        edge_layers="off",      # the oracle is the front pass, which the layers replace
         back_halo="off", wedge_blend="legacy",   # the goldens predate back_halo (0.5.5) and blended angles
         save=False, return_linear=True, out_dir=tmp_path / "o",
     )
@@ -111,7 +110,7 @@ def _render(tmp_path, monkeypatch, img_or_path, tensor_p, *, focus_xy,
 
 
 def _front_masks(tensor_p, depth, focus_xy):
-    """(z_t, front, beyond) from the A4 float64-signed leaf function (E2),
+    """(z_t, front, beyond) from the float64-signed leaf function,
     with the SAME anchor the pipeline uses (3x3 tap median)."""
     from summicron.depth.diopter import signed_equivalent_depth
     from summicron.depth.estimate import apply_tap_focus_shift
@@ -130,7 +129,7 @@ def _front_masks(tensor_p, depth, focus_xy):
 
 def _scaled_pads(t, H, W):
     """(pf, pb): the engine's own scaled pads at this resolution — back box
-    from ``kernels``, FRONT box from the v2 front block (§0 fact 6 rule
+    from ``kernels``, FRONT box from the v2 front block (the rule
     Hf >= 183 gives pf >= pb, but the max is taken as in the product)."""
     ps = max(H, W) / int(t["corpus_ref_long_edge"])
     box_b = int(np.asarray(t["kernels"]).shape[-1])
@@ -141,15 +140,15 @@ def _scaled_pads(t, H, W):
 
 
 def _assert_invariant(ref_lin, got_lin, front, *, mode, pf, pb):
-    """ON-path band gate: B3 widened the band to max(pf, pb) + 1 (OB-8);
-    pixels FARTHER than that from any front pixel agree to rtol 1e-6
-    (ruling 2026-11-18); inside the band is reported, not gated.
+    """ON-path band gate: the band is max(pf, pb) + 1; pixels FARTHER than
+    that from any front pixel agree to rtol 1e-6; inside the band is
+    reported, not gated.
     (The OFF-path gate lives in :func:`_assert_invariant_off` — it must
     account for renderer slabs dropped below ``_EMPTY_SKIP_THRESH``.)"""
     from scipy.ndimage import binary_dilation
 
     assert mode == "on", "OFF path must use _assert_invariant_off (Q13 iv)"
-    # square window: the composite footprint is max(pf, pb) + 1 (S, §2.5)
+    # square window: the composite footprint is max(pf, pb) + 1 (S)
     band = binary_dilation(
         front, structure=np.ones((3, 3), dtype=bool),
         iterations=max(int(pf), int(pb)) + 1
@@ -172,25 +171,25 @@ def _assert_invariant(ref_lin, got_lin, front, *, mode, pf, pb):
 
 def _assert_invariant_off(ref_lin, got_lin, front, depth, anchor, od,
                           pf, pb):
-    """OFF path per spec (Skeptic 4 / Q13 iv), re-derived for B3: pixels
-    OUTSIDE the composite support S = dilate(front, max(pf,pb)+1) are byte-
-    identical (§2.5 copy rule) PROVIDED the active back-slab set is
-    unchanged; when forcing front pixels to the focus row drops a slab
-    below ``_EMPTY_SKIP_THRESH``, report counts and gate only the pixels
-    with zero weight on every dropped slab (same rule as the FG-fixture
-    branch, one implementation). Pixels inside S but off the front mask are
-    the NEW computed spill — reported, compared against the independent
-    truth in test_s35_front_composite, never gated against the v1 ref here.
+    """OFF path: pixels OUTSIDE the composite support
+    S = dilate(front, max(pf,pb)+1) are byte-identical (the composite copy
+    rule) PROVIDED the active back-slab set is unchanged; when forcing front
+    pixels to the focus row drops a slab below ``_EMPTY_SKIP_THRESH``, report
+    counts and gate only the pixels with zero weight on every dropped slab
+    (same rule as the FG-fixture branch, one implementation). Pixels inside S
+    but off the front mask are the computed spill: reported, compared against
+    the independent truth in test_s35_front_composite, never gated against
+    the v1 ref here.
     """
     from summicron.depth.diopter import diopter_equivalent_depth
     from summicron.render.convolve import _EMPTY_SKIP_THRESH, compute_slab_weights
 
     # BOTH sets describe the RENDERER's slabs: gather weights come from the
-    # MAPPED depth (convolve.py:2535 consumes the pipeline's diopter-mapped
+    # MAPPED depth (convolve.py consumes the pipeline's diopter-mapped
     # depth_m), never the raw metric depth. OFF = folded mapping (what the
     # pipeline hands render() with the switch off); ON = the same mapping
     # with front pixels forced to the focus node (the signed leaf keeps
-    # back pixels tobytes-equal to the folded mapping, E4).
+    # back pixels tobytes-equal to the folded mapping).
     mapped = diopter_equivalent_depth(depth, anchor, gain=1.0, z_focus=0.7,
                                       z_far=float(od[-1]))
     back_view = np.where(front, np.float32(0.7), mapped)
@@ -231,7 +230,7 @@ def _fast_front(n=64):
 
 
 def test_scaled_pads_fast():
-    """§0 fact 6 / OB-8: the helper reproduces the engine's scaled pads —
+    """The helper reproduces the engine's scaled pads:
     exact boxes at pix_scale 1, odd-rounded scaling below 0.95 (front box
     from the v2 front block, back box from ``kernels``)."""
     t = {"kernels": np.zeros((1, 1, 183, 183)),
@@ -245,7 +244,7 @@ def test_scaled_pads_fast():
 
 
 def test_assert_invariant_on_band_rule():
-    """ON gate (OB-8): diffs inside the band max(pf, pb) + 1 are reported,
+    """ON gate: diffs inside the band max(pf, pb) + 1 are reported,
     not gated; any pixel BEYOND the band exceeding rtol 1e-6 must RAISE."""
     front = _fast_front()
     ref = np.zeros((64, 64, 3), dtype=np.float32)
@@ -260,7 +259,7 @@ def test_assert_invariant_on_band_rule():
 
 
 def test_assert_invariant_off_copy_rule():
-    """OFF gate (§2.5 copy rule): the byte compare runs on ~front & ~S; the
+    """OFF gate (the composite copy rule): the byte compare runs on ~front & ~S; the
     spill band inside S and the front pixels themselves are exempt, a change
     beyond S must RAISE (depth flat at a back node -> no dropped slab)."""
     front = _fast_front()
@@ -303,7 +302,7 @@ def test_real_scene_back_invariance(tmp_path, monkeypatch, lens, scene,
     got, so, _w = _render(tmp_path, monkeypatch, path, v2,
                           focus_xy=focus, front_focus=True,
                           occlusion=occlusion)
-    # the composite pads of the reference engine at this downres (§2.5/§2.8)
+    # the composite pads of the reference engine at this downres
     from summicron.render.convolve import load_tensor
     t = load_tensor(v2)
     H, W = ref.output_linear.shape[:2]
@@ -349,7 +348,7 @@ def test_fg_fixture_back_invariance(tmp_path, monkeypatch, lens, occlusion):
                           front_focus=True, occlusion=occlusion,
                           patch_depth=depth)
     assert "front-pass:" in so  # the fixture really has front pixels
-    assert "front-composite:" in so  # B3: the new line too (§2.7)
+    assert "front-composite:" in so  # the composite line too
     z_t, front, beyond, anchor = _front_masks(v2, depth, (0.5, 0.5))
     assert front.any()
     from summicron.render.convolve import load_tensor
@@ -358,8 +357,8 @@ def test_fg_fixture_back_invariance(tmp_path, monkeypatch, lens, occlusion):
     H, W = front.shape
     pf, pb = _scaled_pads(t, H, W)
     if occlusion == "off":
-        # same dropped-slab report-and-gate rule as the real scenes (Q13 iv),
-        # widened outside the B3 composite support S (§2.5 copy rule)
+        # same dropped-slab report-and-gate rule as the real scenes,
+        # widened outside the composite support S (copy rule)
         _assert_invariant_off(ref.output_linear, got.output_linear, front,
                               depth, anchor, od, pf, pb)
     else:

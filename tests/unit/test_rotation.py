@@ -1,4 +1,4 @@
-"""Unit tests for P1.0 angular kernel rotation in the bin-and-convolve renderer."""
+"""Unit tests for angular kernel rotation in the bin-and-convolve renderer."""
 from __future__ import annotations
 
 import time
@@ -18,8 +18,8 @@ from tests.fixtures.defocus import render_with_defocus
 def _make_asymmetric_kernel(ksize: int = 65, offset: int = 5) -> np.ndarray:
     """Gaussian offset upward from center (tail pointing UP in array coords).
 
-    The centroid sits above the geometric center, matching the tensor convention
-    described in the locked spec (tails point UP).
+    The centroid sits above the geometric center, matching the tensor
+    convention (tails point UP).
     """
     k = np.zeros((ksize, ksize), dtype=np.float32)
     cy, cx = ksize // 2, ksize // 2
@@ -47,7 +47,7 @@ def _make_tensor_from_kernel(kernel: np.ndarray, R: int = 6, D: int = 4) -> dict
 
 
 def _rotation_formula(a: int) -> float:
-    """Compute the rotation in degrees for angular wedge *a* (spec S3)."""
+    """Compute the rotation in degrees for angular wedge *a*."""
     theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
     return -(theta_a * 180.0 / np.pi + 90.0)
 
@@ -133,10 +133,10 @@ class TestCardinalOrientation:
         ],
     )
     def test_cardinal(self, math_angle_deg, expected_quadrant):
-        """Apply spec rotation formula at 4 cardinal azimuths and verify
+        """Apply the rotation formula at 4 cardinal azimuths and verify
         peak-energy quadrant.
 
-        The spec angles (0, 90, 180, 270) are in standard math convention
+        The angles (0, 90, 180, 270) are in standard math convention
         (y-up, CCW positive). arctan2 in array coords (y-down) inverts the
         y-axis, so math_angle 90 deg = theta_a = -pi/2 in array arctan2.
         """
@@ -156,8 +156,8 @@ class TestCardinalOrientation:
         )
 
     def test_formula_cardinal_angles(self):
-        """Verify the spec rotation formula maps 4 cardinal azimuths to
-        correct centroid directions. Centroid angle error < 25 deg (G3).
+        """Verify the rotation formula maps 4 cardinal azimuths to
+        correct centroid directions. Centroid angle error < 25 deg.
 
         theta_a is in array-coord arctan2 convention (y-down):
           theta_a = 0      -> pixel at 3 o'clock  -> tail RIGHT

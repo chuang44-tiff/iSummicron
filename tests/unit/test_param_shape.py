@@ -1,4 +1,4 @@
-"""P1.9.3 L9 / G2 / G3 — synthetic shape parameterization smoke tests.
+"""Synthetic shape parameterization smoke tests.
 
 Drives ``load_tensor`` + ``render`` through non-default ``(R, D)`` tensor
 shapes to prove the pipeline no longer gates on the legacy 12×11 literals.
@@ -24,7 +24,7 @@ _SHAPES = [(3, 2), (12, 11), (24, 11)]
 
 @pytest.mark.parametrize("shape", _SHAPES)
 def test_render_smoke_non_default_shape(tmp_path, shape):
-    """G3 — render() completes, output is finite, shape matches input image.
+    """render() completes, output is finite, shape matches input image.
 
     Runs through a small image (64x64) to keep wall-time tiny. Depth map
     spans the tensor's object_distances_m range so layered gather has
@@ -58,7 +58,7 @@ def test_render_smoke_non_default_shape(tmp_path, shape):
 
 
 def test_in_memory_synthetic_tensor_roundtrips_through_render():
-    """L9 — make_synthetic_tensor (without on-disk round-trip) also works.
+    """make_synthetic_tensor (without on-disk round-trip) also works.
 
     Proves the factory's dict schema is directly usable as a render()
     tensor argument, not just as a disk artifact.

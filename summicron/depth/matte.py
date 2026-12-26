@@ -1,4 +1,4 @@
-"""Apple portrait-matte correction of LiDAR depth (section15 locked spec, 2.1-2.2).
+"""Apple portrait-matte correction of LiDAR depth.
 
 Leaf module: numpy + scipy.ndimage + PIL; ``pillow_heif`` is imported
 function-locally; no import from ``summicron.render``.

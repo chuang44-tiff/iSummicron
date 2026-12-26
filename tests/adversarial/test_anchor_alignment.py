@@ -1,11 +1,10 @@
-"""Anchor / orientation alignment tests — designed to catch the class of bug
-R0 shipped with invisible to automated tests but visible to the user.
+"""Anchor / orientation alignment tests, designed to catch a class of bug
+that once shipped invisible to automated tests but visible to the user.
 
-R0 LESSON: the 10-axis robust audit passed (shape parity, Laplacian ratio,
+The lesson: a 10-axis audit passed (shape parity, Laplacian ratio,
 32×32 downsampled luminance correlation, LDR bit-identity) while the visual
 face sharpness dropped 15.8× at the eye region. The audit lacked two gates
 that would have caught it:
-
 1. FULL-RESOLUTION content alignment between LDR and HDR (not 32×32).
    A coarse correlation can read 0.99 while content at the face pixel level
    is rotated/flipped wrong, because both images have similar regional
@@ -33,11 +32,10 @@ IMG_6915 = REPO / "iphoneImage" / "IMG_6915.HEIC"
 IMG_6651 = REPO / "iphoneImage" / "IMG_6651.HEIC"
 TENSOR = default_tensor_path()
 
-# Canonical face-anchor coord for IMG_6915 in PORTRAIT storage orientation
-# (post-R0 fix). Lands on the eyes per scene content at face-correct
-# (0.40, 0.45). The pre-R0 baseline_face_v2.jpg used (0.34, 0.60) which is
-# the shoulder in portrait — see doc/plan/phase1/section11/TLDR-R0-orientation.md
-# for the anchor-semantic regression finding.
+# Canonical face-anchor coord for the bench photo in PORTRAIT storage
+# orientation. Lands on the eyes per scene content at face-correct
+# (0.40, 0.45). An older baseline used (0.34, 0.60), which is the shoulder in
+# portrait.
 IMG_6915_FACE_ANCHOR = (0.40, 0.45)
 
 pytestmark = pytest.mark.skipif(
@@ -72,7 +70,7 @@ def _tiled_lap_var_map(rgb: np.ndarray, tile: int = 64) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # Test 1: Full-resolution LDR ↔ HDR content alignment.
 # Catches: rotation-direction bugs (np.rot90 wrong k value, EXIF mis-reading)
-# that the R0 32×32 downsampled correlation missed.
+# that a 32×32 downsampled correlation missed.
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("img_path", [IMG_6915, IMG_6651], ids=["IMG_6915", "IMG_6651"])
 def test_ldr_hdr_content_aligned_at_full_resolution(img_path):
@@ -140,8 +138,8 @@ def test_ldr_hdr_content_aligned_at_full_resolution(img_path):
 # ---------------------------------------------------------------------------
 # Test 2: Focus-xy anchor → sharpest-region ground truth.
 # Catches: anchor-coord semantic change where the rendered-sharp location
-# is NOT where the user tapped. R0 shipped with face-anchor coord (0.34, 0.60)
-# landing in the shoulder/shirt after the portrait-grid fix, not the face.
+# is NOT where the user tapped. A face-anchor coord (0.34, 0.60) once landed
+# in the shoulder/shirt after the portrait-grid fix, not the face.
 # ---------------------------------------------------------------------------
 @pytest.mark.slow
 def test_focus_xy_anchor_is_locally_sharp(tmp_path):
@@ -154,7 +152,7 @@ def test_focus_xy_anchor_is_locally_sharp(tmp_path):
     the focal-plane content in L1-normed output). Top-20% is the right
     contract: the anchor landed on something sharp.
 
-    This catches the R0-debug regression mode: if --focus-xy points at
+    This catches the regression mode: if --focus-xy points at
     shoulder while renderer puts face in focus (or vice versa), the anchor
     tile's Lap variance will rank LOW among all tiles.
     """
@@ -202,15 +200,15 @@ def test_focus_xy_anchor_is_locally_sharp(tmp_path):
 
 # ---------------------------------------------------------------------------
 # Test 3: Face-region visual-quality floor on canonical bench.
-# Catches: face blur regressions (the R0 eye-region went from Lap var 0.002
-# to 0.0001 — 15.8× worse — and no test noticed). Hard floor against drift.
+# Catches: face blur regressions (an eye-region once went from Lap var 0.002
+# to 0.0001, 15.8× worse, and no test noticed). Hard floor against drift.
 # ---------------------------------------------------------------------------
 @pytest.mark.slow
 def test_face_region_sharpness_floor_canonical(tmp_path):
-    """Face-region Laplacian variance on IMG_6915 canonical bench must be
-    above a floor. Pre-regression v2 baseline: ~0.00135 at eyes (in rotated-
-    for-viewing landscape). Post-anchor-fix R0: ~0.00151. Floor set at
-    0.0008 (~60% of baseline) to allow R1 bright-pass variation but catch
+    """Face-region Laplacian variance on the canonical bench photo must be
+    above a floor. Pre-regression baseline: ~0.00135 at eyes (in rotated-
+    for-viewing landscape). After the anchor fix: ~0.00151. Floor set at
+    0.0008 (~60% of baseline) to allow bright-pass variation but catch
     gross face-softening regressions."""
     focus_x, focus_y = IMG_6915_FACE_ANCHOR
     out = tmp_path / "IMG_6915_face_sharpness_test.jpg"
@@ -232,7 +230,7 @@ def test_face_region_sharpness_floor_canonical(tmp_path):
     rgb = np.asarray(Image.open(out).convert("RGB"), dtype=np.float32) / 255.0
     H, W = rgb.shape[:2]
 
-    # Post-R0, output is native portrait. Eye coord = face anchor directly.
+    # Output is native portrait. Eye coord = face anchor directly.
     eye_x, eye_y = int(focus_x * W), int(focus_y * H)
     r = 100  # 200×200 patch
     eye_patch = rgb[max(0, eye_y - r):eye_y + r, max(0, eye_x - r):eye_x + r]
@@ -251,7 +249,7 @@ def test_face_region_sharpness_floor_canonical(tmp_path):
 # Test 4: Cross-path anchor consistency — LDR and HDR renders with the same
 # --focus-xy must put the sharpest region in the SAME scene location.
 # Catches: load-path shape disagreement causing one path's focus-xy to hit
-# different scene content than the other (R0 root-cause class).
+# different scene content than the other (the root cause seen before).
 # ---------------------------------------------------------------------------
 @pytest.mark.slow
 def test_ldr_hdr_anchor_region_both_sharp(tmp_path):
@@ -283,7 +281,7 @@ def test_ldr_hdr_anchor_region_both_sharp(tmp_path):
         assert out.exists(), f"{tag} render failed"
         outs[tag] = np.asarray(Image.open(out).convert("RGB"), dtype=np.float32) / 255.0
 
-    # Must be same shape post-R0 (this itself is a regression gate)
+    # Must be same shape (this itself is a regression gate)
     assert outs["ldr"].shape == outs["hdr"].shape, (
         f"LDR and HDR output shapes differ: "
         f"ldr={outs['ldr'].shape} hdr={outs['hdr'].shape}. "

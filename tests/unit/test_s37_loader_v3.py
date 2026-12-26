@@ -1,6 +1,6 @@
-"""s37 A3: loader and schema for the v3 back grid (``back_diopters``).
+"""Loader and schema for the v3 back grid (``back_diopters``).
 
-``validate_v2`` accepts the retraced back grid (R1 list) and still accepts
+``validate_v2`` accepts the retraced back grid (the diopter list) and still accepts
 v1/v2 files exactly as before. ``convolve.py`` is untouched.
 """
 from __future__ import annotations

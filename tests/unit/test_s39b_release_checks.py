@@ -1,4 +1,4 @@
-"""s39b items 7 and 10: ``release_checks`` derives the lens set from the staged registry (FAST).
+"""``release_checks`` derives the lens set from the staged registry (FAST).
 
 Every stage here is synthetic (tmp_path), so the tests do not depend on the real lens JSONs
 or the real npz files. The staged ``_artifacts.py`` is only ever AST-read, never imported.
@@ -73,7 +73,7 @@ def _ledger(md5, keys=KEYS, none_for=("petz",)):
 
 
 def _facts(stage: Path) -> dict[str, str]:
-    """F5 lines of ``cmd_facts`` as {check name: PASS|FAIL}."""
+    """Lens-facts lines of ``cmd_facts`` as {check name: PASS|FAIL}."""
     ns = type("A", (), {"stage": str(stage)})()
     buf = io.StringIO()
     with redirect_stdout(buf):

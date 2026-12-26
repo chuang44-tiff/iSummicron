@@ -1,4 +1,4 @@
-"""Known-answer tests for M2, M3, M4 (LOCKED SPEC §4 items 2-5)."""
+"""Known-answer tests for M2, M3, M4."""
 from __future__ import annotations
 
 import numpy as np
@@ -60,7 +60,7 @@ def test_m2_two_to_one_ellipse():
 def test_m3_sag_tan_1p5_at_corner():
     """Synthetic elongated blob at a known corner with sag:tan = 1.5:1.
 
-    P0.2 regression witness. Place at corner NE (904, 120) so
+    Regression witness. Place at corner NE (904, 120) so
     radial direction from optical center (512, 512) is ~(+1, -1)/sqrt(2).
     Build an ellipse whose major axis aligns with that radial direction
     (sagittal) with semi-major = 1.5 * semi-minor; then |sag_tan| ≈ 1.5.

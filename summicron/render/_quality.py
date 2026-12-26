@@ -1,9 +1,9 @@
-"""Q-a R-eval-gates: paired focus-fidelity metrics (PRIVATE, dev/QA).
+"""Paired focus-fidelity metrics (PRIVATE, dev/QA).
 
 Measurement only; nothing here touches the render path. All image inputs are
 float linear ``(H, W, 3)`` arrays (HDR values > 1 allowed); luma is Rec.709 Y.
 
-Design (see ``doc/plan/phase2/section13_eval-gates/locked-spec-Q-a.md``):
+Design:
 
 * Metrics live on the *band* ``0.02 < alpha < 0.98`` (the transition zone of
   the identity-snap alpha), minus a 3-px dilation of ``(ref>1)|(out>1)``
@@ -43,7 +43,7 @@ MIN_PX = 100
 _EPS = 1e-6
 _PAD = 8  # context pixels around the window so gradients/SSIM are valid at its edge
 
-# Gate thresholds (spec §(c)).
+# Gate thresholds.
 GATE_OV = 0.006
 GATE_CEIL = 1.02
 GATE_BG = 0.01
@@ -173,7 +173,7 @@ def q1_metrics(
 ) -> dict[str, Any]:
     """Band metrics (see module docstring). ``None`` entries if ``n_px < 100``.
 
-    ``alpha`` is accepted for signature symmetry with the spec; the mask has
+    ``alpha`` is accepted for signature symmetry; the mask has
     already been derived from it.
     """
     n_px = int(mask.sum())
@@ -405,7 +405,7 @@ def matte_spill_dp(
     thresholds_d: tuple[float, ...] = (0.41, 0.9),
     matte_min: float = 0.5,
 ) -> dict[float, float]:
-    """S22 G4: share of subject pixels (``matte > matte_min``) whose effective
+    """Share of subject pixels (``matte > matte_min``) whose effective
     diopter defocus ``|dp|`` exceeds each threshold (diopters), as fractions.
 
     ``dp`` is ``_eval_sink["dp"]`` (render-effective ``g * dp`` after the cap);

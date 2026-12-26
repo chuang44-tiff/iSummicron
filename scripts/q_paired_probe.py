@@ -1,4 +1,4 @@
-"""Q-a paired focus-fidelity probe (local QA tool, not CI).
+"""Paired focus-fidelity probe (local QA tool, not CI).
 
 Subcommands
 -----------
@@ -14,14 +14,14 @@ Subcommands
 
 ``compare BASE VAR --lever {band,nonband} [--expect {better,worse}] [--footprint {none,slab0}]``
     10 placements x {w128, w256}; per-scene table; footprint check; exit
-    code != 0 on any gate FAIL. Gated scenes: IMG_6651 and Demo_input
-    (IMG_6915 is report-only). The bloom mask is built from BASE output so
+    code != 0 on any gate FAIL. Gated scenes: the ``GATED`` tuple below (the
+    canonical-bench scene is report-only). The bloom mask is built from BASE output so
     base and variant share one mask. CH (inter-channel) is report-only.
     The BG gate is always FULL FRAME (|d bgGER| <= 0.01; per-placement bg is
     report-only; no measurable bg -> FAIL). ``--footprint slab0`` excludes
     pixels with ``dmap < defocus_ratios[2]`` (the lever's own footprint)
     from it, and reports the signed dGER inside
-    footprint & bg separately ("footprint d, for G11"; not gated).
+    footprint & bg separately ("footprint d, for the visual check"; not gated).
 """
 from __future__ import annotations
 

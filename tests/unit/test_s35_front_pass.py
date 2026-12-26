@@ -1,23 +1,20 @@
-"""s35 A5/B3: the front pass through the FIXED SYNTHETIC ENTRY — E6 lines,
-E7 guard, Q3/Q5 on the switch.
+"""The front pass through the FIXED SYNTHETIC ENTRY: the printed lines, the
+memory guard, and the node clamp and linear mapping with the switch on.
 
-Re-derived for B3 (locked-spec-s35-composite.md §2.1-2.7): the Tier A output
-splice is GONE — the front layers now composite OVER the subject on the
-support S (band max(pf,pb)+1). Two model-level consequences are asserted
-here:
+The front layers composite OVER the subject on the support S (band
+max(pf,pb)+1). Two model-level consequences are asserted here:
 
-* at a front pixel whose only front source is ITSELF (single light), V2
-  restored the sharp value (out == img). Since B4 (V2c, OB-1 ii) the light
-  pixel also carries the front-kernel INPAINT of its behind neighbours, so
-  it equals the independent V2c truth instead (no longer img);
+* at a front pixel whose only front source is ITSELF (single light), the light
+  pixel also carries the front-kernel INPAINT of its behind neighbours, so it
+  equals the independent truth (not the sharp input value);
 * the disc spill lives on the S ring (back pixels inside the band), so the
   ring pixels are compared against the INDEPENDENT float64 scatter truth
   (``tests/fixtures/front_expect`` weights + ``front_truth``), and the
-  front-vs-folded discriminators moved from the light pixel to the ring.
+  front-vs-folded discriminators are on the ring, not the light pixel.
 
-The α-snap discriminators (Q2c-b back curve vs the rejected distance-space
-interp) moved the same way: at a single-source light pixel α cancels in the
-ratio, on the ring it does not.
+The alpha-snap discriminators (the back curve vs the rejected distance-space
+interpolation) are on the ring too: at a single-source light pixel alpha
+cancels in the ratio, on the ring it does not.
 """
 from __future__ import annotations
 
@@ -66,7 +63,7 @@ def _write_img(tmp_path: Path, light_yx=None, n: int = N) -> Path:
 
 def _scene_depth(*, light_dp: float, light_yx, n: int = N) -> np.ndarray:
     """Depth flat at ANCHOR with the light pixel at the depth producing
-    diopter offset ``light_dp`` FRONT of the anchor (E1: front is positive)."""
+    diopter offset ``light_dp`` FRONT of the anchor (front is positive)."""
     depth = np.full((n, n), ANCHOR, dtype=np.float32)
     depth[int(light_yx[0]), int(light_yx[1])] = np.float32(
         1.0 / (1.0 / ANCHOR + light_dp)
@@ -95,7 +92,7 @@ def _drive(tmp_path, monkeypatch, tensor_path, *, front_focus, depth,
         hdr_source="none",
         tonemap="ci",
         front_focus=front_focus,
-        back_blend="legacy",      # s37 REPIN: the oracle models the 0.5.3 (legacy) blend and box
+        back_blend="legacy",      # the oracle models the 0.5.3 (legacy) blend and box
         box_parity="legacy",
         save=False,
         return_linear=True,
@@ -121,7 +118,7 @@ def _lines_after(out: str, marker: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# E6: exact lines, and NOTHING on front-free scenes
+# Exact printed lines, and NOTHING on front-free scenes
 # ---------------------------------------------------------------------------
 
 def _front_focus_line(n_px: int, total_px: int, max_dp: float, F: int,
@@ -144,7 +141,7 @@ def test_e6_front_scene_exact_lines_and_positions(tmp_path, monkeypatch):
     after = _lines_after(out, "  diopter:")
     assert after[0] == _front_focus_line(1, N * N, 0.100, len(FRONT_DIOPTERS), 0.0)
     # exactly one pass line, right after the alpha-blend line; the ONE new
-    # composite line (§2.7) sits DIRECTLY after it (G-B9)
+    # composite line sits DIRECTLY after it
     ap = _lines_after(out, "  α-blend:")
     front_pass_lines = [l for l in out.splitlines()
                         if l.startswith("  front-pass:")]
@@ -183,20 +180,20 @@ def test_e6_front_free_scene_prints_nothing_new(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# B3 composite correctness against the independent float64 scatter truth
+# Composite correctness against the independent float64 scatter truth
 # ---------------------------------------------------------------------------
 
 def _front_weights_and_alpha(v2, zt_val, *, dmap_mode="back_curve"):
-    """(w_f row list, alpha) for ONE front pixel at z_t — the Q3 clamp and
-    the pou rows mirror the render's node arithmetic EXACTLY (float32 grids);
+    """(w_f row list, alpha) for ONE front pixel at z_t. The clamp and the
+    pou rows mirror the render's node arithmetic EXACTLY (float32 grids);
     the KERNEL / CONVOLUTION / WEIGHT SHAPE stays the independent part
-    (fx.pou_weights; the §2.2 source-side weights + §2.3 scatter are the
+    (fx.pou_weights; the source-side weights and the scatter are the
     INDEPENDENT float64 implementation in front_truth, never the renderer).
 
-    ``dmap_mode``: ``"back_curve"`` is the RULED Q2c-b semantics (the back
+    ``dmap_mode``: ``"back_curve"`` is the renderer's semantics (the back
     defocus curve at |dD|, linear extrapolation past the last node);
-    ``"distance"`` reproduces the REJECTED distance-space interp for the
-    discriminator test only.
+    ``"distance"`` reproduces the rejected distance-space interpolation for
+    the discriminator test only.
     """
     raw = np.load(v2)
     od_front = np.asarray(raw["front_object_distances_m"], dtype=np.float64)
@@ -206,7 +203,7 @@ def _front_weights_and_alpha(v2, zt_val, *, dmap_mode="back_curve"):
     zt = np.minimum(np.float32(zt_val), np.float32(FOCUS))
     odw = od_f_wf.astype(np.float32)
     gridf = -odw
-    if -zt > gridf[-1]:  # beyond the nearest node -> Q3 clamp
+    if -zt > gridf[-1]:  # beyond the nearest node -> clamp to it
         zt = odw[-1]
     rows = fx.pou_weights(float(-zt), gridf)
     if dmap_mode == "distance":
@@ -228,9 +225,9 @@ def _front_weights_and_alpha(v2, zt_val, *, dmap_mode="back_curve"):
 
 
 def _composite_truth(v2, img_lin, yx, rows, alpha):
-    """The B3 truth on the WHOLE frame for a single front light: §2.2
-    source-side omega + the §2.3 float64 scatter + the §2.5 composite
-    (front_truth, independent implementation)."""
+    """The truth on the WHOLE frame for a single front light: source-side
+    omega, the float64 scatter and the composite (front_truth, independent
+    implementation)."""
     raw = np.load(v2)
     F = len(FRONT_DIOPTERS)
     mask = np.zeros(img_lin.shape[:2], dtype=bool)
@@ -257,9 +254,8 @@ def _composite_truth(v2, img_lin, yx, rows, alpha):
     from scipy.ndimage import binary_dilation
     S = binary_dilation(mask, structure=np.ones((3, 3), dtype=bool),
                         iterations=max(fb_k, bb_k) // 2 + 1)
-    # B4 V2c: the OB-1 (ii) front-kernel inpaint of the BEHIND pixels with
-    # the OB-15 continuous mask u = 1 - m*(1 - a_f) (RULINGS 2026-11-20)
-    # at the light's own node rows, the continuous OB-10 ramp.
+    # the front-kernel inpaint of the BEHIND pixels with the continuous mask
+    # u = 1 - m*(1 - a_f) at the light's own node rows, the continuous ramp.
     w_f64 = np.zeros((F + 1,) + img_lin.shape[:2], dtype=np.float64)
     for j, wv in w_row.items():
         w_f64[j][yx] = wv
@@ -280,7 +276,7 @@ def _img_lin_from_file(img_path: Path) -> np.ndarray:
 
 def _leaf_zt(depth):
     """The EXACT float32 signed z_t the pipeline feeds the front pass
-    (A4 leaf; the weight/convolution expectation stays independent)."""
+    (independent of the renderer's weight/convolution expectation)."""
     from summicron.depth.diopter import signed_equivalent_depth
 
     z_t, front, beyond, _stats = signed_equivalent_depth(
@@ -296,7 +292,7 @@ def test_front_point_light_equals_direct_front_convolution(tmp_path, monkeypatch
     S ring the spill matches the independent truth; outside S byte-identity
     to the folded back pass. Folded-vs-front now discriminates ON THE RING
     (at 96 px every kernel zooms to a K=3 near-delta, so the light pixel
-    itself is sharp in both paths — see the block below)."""
+    itself is sharp in both paths: see the block below)."""
     v2 = _front_npz(tmp_path)
     yx = (24, 24)
     depth = _scene_depth(light_dp=0.1, light_yx=yx)
@@ -308,10 +304,9 @@ def test_front_point_light_equals_direct_front_convolution(tmp_path, monkeypatch
     zt_front = float(zt_arr[yx[0], yx[1]])
     _zt, rows, alpha = _front_weights_and_alpha(v2, zt_front)
     truth, S = _composite_truth(v2, img_lin, yx, rows, alpha)
-    # the light pixel: B4 V2c — the front-kernel inpaint of its behind
-    # neighbours enters, so it equals the independent V2c truth there
-    # (V2 restored img exactly; the V2c value differs from img by the
-    # inpaint share, printed below).
+    # the light pixel: the front-kernel inpaint of its behind neighbours
+    # enters, so it equals the independent truth there (the value differs
+    # from img by the inpaint share, printed below).
     got = lin_on[yx[0], yx[1]]
     print("light pixel: V2c", got, "truth", truth[yx[0], yx[1]],
           "img", img_lin[yx[0], yx[1]])
@@ -325,7 +320,7 @@ def test_front_point_light_equals_direct_front_convolution(tmp_path, monkeypatch
                        rtol=1e-6, atol=0.0)
 
     # the folded render at the SAME |dp|: no front lines, and the RING is
-    # the discriminator — the composite spills light onto the S ring, the
+    # the discriminator; the composite spills light onto the S ring, the
     # folded pass (depth below the back grid -> slab 0 delta) does not.
     res_off, out_off, _w2 = _drive(tmp_path, monkeypatch, v2,
                                    front_focus=False, depth=depth,
@@ -357,7 +352,7 @@ def test_front_point_light_matches_direct_convolution_node_f12(tmp_path, monkeyp
                           depth=depth, light_yx=yx)
     zt_arr, _f, _b = _leaf_zt(depth)
     zt_front = float(zt_arr[yx[0], yx[1]])
-    # cross-check the leaf against the ruled formula (front is positive, E1)
+    # cross-check the leaf against the formula (front is positive)
     assert abs(zt_front - 1.0 / (1.0 / FOCUS + dp)) < 1e-6
     img_lin = _img_lin_from_file(tmp_path / "in.png")
     _zt, rows, alpha = _front_weights_and_alpha(v2, zt_front)
@@ -374,13 +369,13 @@ def test_front_point_light_matches_direct_convolution_node_f12(tmp_path, monkeyp
 
 
 def test_front_dmap_offnode_is_back_curve_in_abs_dD(tmp_path, monkeypatch):
-    """Q2c-b pins the snap dmap to the BACK CURVE AT |ΔD| (ray_kernel.
+    """The snap dmap is the BACK CURVE AT |dD| (ray_kernel.
     front_labels_from_back_curve): between nodes the distance-space interp
-    differs (lens 35: at 0.15 D, 0.037252 vs the ruled 0.036864; alpha
-    0.6943 vs 0.7002). Under B3 the α enters through the SOURCE-side ω split
-    (§2.2), so the discriminator is the S ring (at a single-source light
-    pixel α cancels in the ratio): the ring must match the ruled truth and
-    NOT the distance-space truth."""
+    differs (lens 35: at 0.15 D, 0.037252 vs 0.036864 from the curve; alpha
+    0.6943 vs 0.7002). Alpha enters through the SOURCE-side omega split, so
+    the discriminator is the S ring (at a single-source light pixel alpha
+    cancels in the ratio): the ring must match the back-curve truth and NOT
+    the distance-space truth."""
     v2 = _front_npz(tmp_path)
     yx = (24, 24)
     depth = _scene_depth(light_dp=0.15, light_yx=yx)  # between nodes 0.1/0.2
@@ -412,9 +407,9 @@ def test_front_dmap_offnode_is_back_curve_in_abs_dD(tmp_path, monkeypatch):
 
 
 def test_printed_beyond_mask_equals_front_pass_clamp_set(tmp_path):
-    """The E6 fraction is printed from the SAME predicate that drives the
-    Q3 clamp — ``front_slab_weights``' float32 ``beyond`` (``c > grid[-1]``
-    after ``np.minimum(z_t, focus)``) — never from the leaf's float64
+    """The clamped fraction is printed from the SAME predicate that drives the
+    clamp, ``front_slab_weights``' float32 ``beyond`` (``c > grid[-1]``
+    after ``np.minimum(z_t, focus)``): never from the leaf's float64
     ``gain*dp_s > max(nodes)``, which can disagree by one ulp when ``z_t``
     collapses onto the last node (a pixel printed "clamped" but not
     clamped). Dense float32 neighbourhood of the last node, pixel-by-pixel
@@ -447,7 +442,7 @@ def test_printed_beyond_mask_equals_front_pass_clamp_set(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Q3: beyond the largest front node -> clamp to it, printed fraction
+# Beyond the largest front node -> clamp to it, printed fraction
 # ---------------------------------------------------------------------------
 
 def test_beyond_node_clamps_and_prints_note(tmp_path, monkeypatch):
@@ -464,7 +459,7 @@ def test_beyond_node_clamps_and_prints_note(tmp_path, monkeypatch):
     notes = [l for l in lines if l.startswith("  note:")]
     assert len(notes) == 1
     assert "clamped" in notes[0] and "2.000 D" in notes[0]
-    # clamp applied: the truth reproduces the Q3 clamp-to-nearest node — the
+    # clamp applied: the truth reproduces the clamp-to-nearest node: the
     # beyond pixel renders with rows F-1 and F at 0.5/0.5 (NOT an unclamped
     # delta at its true distance, NOT the far rows)
     zt_arr, _f, _b = _leaf_zt(depth)
@@ -496,7 +491,7 @@ def test_beyond_node_clamps_and_prints_note(tmp_path, monkeypatch):
 
 def test_mask_decided_in_float64_not_float32_z(tmp_path, monkeypatch):
     """A pixel whose float64 dp is positive but whose float32 z_t collapses
-    to exactly z_focus still counts as front (E2 — never ``z_t < z_focus``)."""
+    to exactly z_focus still counts as front (never ``z_t < z_focus``)."""
     v2 = _front_npz(tmp_path)
     from summicron.depth.diopter import signed_equivalent_depth
 
@@ -527,11 +522,11 @@ def test_mask_decided_in_float64_not_float32_z(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Q5: signed LINEAR mapping through the pipeline
+# Signed LINEAR mapping through the pipeline
 # ---------------------------------------------------------------------------
 
 def test_linear_mapping_is_signed_for_both_sources(tmp_path, monkeypatch):
-    """Q5(a): under linear mapping the tap-shift magnitude keeps its sign —
+    """Under linear mapping the tap-shift magnitude keeps its sign:
     pixels the shift moves nearer than the focus get FRONT kernels."""
     v2 = _front_npz(tmp_path)
     depth = np.full((N, N), ANCHOR, dtype=np.float32)
@@ -542,7 +537,7 @@ def test_linear_mapping_is_signed_for_both_sources(tmp_path, monkeypatch):
     ff = [l for l in out.splitlines() if l.startswith("  front-focus:")]
     assert len(ff) == 1 and "front_px=1" in ff[0]
     assert any(l.startswith("  front-pass:") for l in out.splitlines())
-    # independent Q5 expectation: today's wrapped magnitude, front side
+    # independent expectation: the wrapped magnitude, front side
     raw = float(depth[yx]) + (FOCUS - ANCHOR)
     assert raw < FOCUS
     shifted = 2 * FOCUS - raw
@@ -561,7 +556,7 @@ def test_linear_mapping_is_signed_for_both_sources(tmp_path, monkeypatch):
     err = float(ft.e_metric(res.output_linear, truth)[S].max())
     assert err <= 1e-6, err
     # folded OFF differs measurably on the ring (no sign under the old
-    # |dp| fold — the wrapped side selects BACK kernels there)
+    # |dp| fold; the wrapped side selects BACK kernels there)
     res_off, out_off, _ = _drive(tmp_path, monkeypatch, v2, front_focus=False,
                                  depth=depth, mapping="linear", light_yx=yx)
     assert "front-focus" not in out_off
@@ -574,7 +569,7 @@ def test_linear_mapping_is_signed_for_both_sources(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# E7: the second memory guard names the front pass
+# The second memory guard names the front pass
 # ---------------------------------------------------------------------------
 
 def test_second_memory_guard_names_front_pass(tmp_path, monkeypatch):
@@ -608,7 +603,7 @@ def test_second_memory_guard_names_front_pass(tmp_path, monkeypatch):
     assert type(ei.value).__name__ == "MemoryBudgetError"
     assert "front pass" in str(ei.value)
 
-    # front-free scene at the same budget -> no new raise (E7)
+    # front-free scene at the same budget -> no new raise
     res, out, _w = _drive(
         tmp_path, monkeypatch, v2, front_focus=True,
         depth=np.full((big, big), ANCHOR, dtype=np.float32), n=big,

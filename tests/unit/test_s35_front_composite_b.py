@@ -1,4 +1,4 @@
-"""s35 B3 front-composite tests, part 2 (V2b, stamp, bright split; split from test_s35_front_composite.py).
+"""Front-composite tests, part 2 (behind coverage, stamp, bright split; split from test_s35_front_composite.py).
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def _live_modules():
     yield
 
 # ---------------------------------------------------------------------------
-# V2b (G-B8 "V2b disabled" fast half; the real factor-20 gate is slow below)
+# behind coverage ("disabled" fast half; the real factor-20 gate is slow below)
 # ---------------------------------------------------------------------------
 
 def test_v2b_disabled_mutant_changes_the_band():
@@ -51,9 +51,8 @@ def test_v2b_disabled_mutant_changes_the_band():
 
 
 def test_v2b_behind_mask_is_the_continuous_form():
-    """OB-3 (user ruling 2026-12-02): the V2b coverage source is
-    u = 1 - m*(1 - a_f), the same form V2c uses (OB-15): exactly 1.0 off
-    the front mask, clip(a_f) on it."""
+    """The behind-coverage source is u = 1 - m*(1 - a_f), the same form the
+    front inpaint uses: exactly 1.0 off the front mask, clip(a_f) on it."""
     tensor, u8, depth, mask = _v2b_scene()
     seen = {}
     orig_b = convolve._v2b_behind
@@ -78,7 +77,7 @@ def test_v2b_behind_mask_is_the_continuous_form():
     finally:
         convolve._v2b_behind = orig_b
         convolve._layered_gather_diffuse = orig_g
-    # the back pass, then V2b's colour gather, then V2b's coverage gather
+    # the back pass, then the behind colour gather, then the coverage gather
     assert len(grabs) == 3, "back pass + the two V2b gathers"
     pad = seen["pad"]
     u = grabs[2][pad:-pad, pad:-pad]
@@ -94,7 +93,7 @@ def test_v2b_behind_mask_is_the_continuous_form():
 
 
 def test_v2b_not_applied_under_on():
-    """OB-4 / §2.4: under ON the V2b gathers are not run at all."""
+    """Under ON the behind-coverage gathers are not run at all."""
     tensor, u8, depth, mask = _v2b_scene()
     calls = []
     orig = convolve._v2b_behind
@@ -116,8 +115,8 @@ def test_v2b_not_applied_under_on():
 
 
 # ---------------------------------------------------------------------------
-# G-B13 (fast half): two front planes vs the independent ADDITIVE truth;
-# G-B14 non-negativity under the OB-11 form
+# two front planes vs the independent ADDITIVE truth (fast half);
+# non-negativity under the clamped form
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow
@@ -133,12 +132,11 @@ def test_two_planes_vs_additive_truth_and_nonnegative():
         _, lin = render_it(tensor, u8, depth, mask, stats=st)
     S = support_of(mask)
     truth, C_F, A_F, img_lin, _, _ = truth_v2c(tensor, u8, depth, mask, S)
-    # FIX-1 (STOP-2 ruling): THIN-family fixture (two-plane) — assert the
-    # ruled G-B4 ceilings directly (max e 1.8157e-08 AND p99.9 e 8.903e-09)
-    # over the FULL frame (as before the diff — outside S both sides are the
-    # byte copy of the back render, so the comparison is meaningful frame-
-    # wide; no region reduction is authorized), never the §317 disc-identity
-    # rtol 1e-6. A miss is a STOP.
+    # THIN-family fixture (two-plane): assert the fixed truth ceilings
+    # directly (max e 1.8157e-08 AND p99.9 e 8.903e-09) over the FULL frame
+    # (outside S both sides are the byte copy of the back render, so the
+    # comparison is meaningful frame-wide; no region reduction), never the
+    # disc-identity rtol 1e-6. A miss is a failure, not a looser limit.
     e_full = ft.e_metric(lin, truth)
     e = float(e_full.max())
     e999 = float(np.percentile(e_full, 99.9))
@@ -147,14 +145,14 @@ def test_two_planes_vs_additive_truth_and_nonnegative():
     assert e <= GB4_THIN_MAX_E, e
     assert e999 <= GB4_THIN_P999_E, e999
     assert np.isfinite(lin).all()
-    assert st["front_out_min"] >= 0.0             # G-B14 under the OB-11 form
+    assert st["front_out_min"] >= 0.0             # non-negative under the clamped form
     assert np.isfinite(st["front_coverage_max"])
-    # G-B13 OVER tripwire: product vs the per-group OVER truth (Porter-Duff,
-    # nearest first — the strip over the plane) is the STATED inter-object
-    # error of ONE additive group. P-B0 item 9 records the max abs of
-    # |prod - OVER| as 0.23879981207832301 (two_plane r 0.0, lens 35; the
-    # 0.121/0.127 pair is the §0-fact-9 float64 SKEPTIC TOY, not the
-    # recorded anchor). Gate: 1.5 x the RECORDED value; larger is a STOP.
+    # OVER tripwire: product vs the per-group OVER truth (Porter-Duff,
+    # nearest first: the strip over the plane) is the STATED inter-object
+    # error of ONE additive group. The recorded max abs of |prod - OVER| is
+    # 0.23879981207832301 (two_plane r 0.0, lens 35; the 0.121/0.127 pair is
+    # from a float64 toy model, not the recorded anchor). Gate: 1.5 x the
+    # RECORDED value; larger fails.
     # The product must also track the ADDITIVE truth, never the OVER one.
     strip = np.zeros((N, N), dtype=bool)
     strip[30:60, 20:50] = True                     # the nearer (1.0 D) plane
@@ -175,15 +173,15 @@ def test_two_planes_vs_additive_truth_and_nonnegative():
         groups.append((C_i, A_i))
     acc_over = ft.over_truth(img_lin.astype(np.float64), groups)
     err_over = float(np.max(np.abs(lin.astype(np.float64) - acc_over)[S]))
-    # B4 (V2c-front, clamp form): probe-B0 item 8 G-B13 records for B4
+    # With the inpaint (clamp form) the recorded value is
     # 0.7193520367103119 (two_plane r 0.9 lens 35, tripwire 1.079...)
     _OVER_ANCHOR = 0.7193520367103119
-    assert err_over <= 1.5 * _OVER_ANCHOR, err_over   # tripwire / STOP
+    assert err_over <= 1.5 * _OVER_ANCHOR, err_over   # tripwire
     assert e <= err_over                               # additive is closer
 
 
 # ---------------------------------------------------------------------------
-# G-B8 mutants on the synthetic tensor (real-tensor mutants: kernels_live)
+# mutants on the synthetic tensor (real-tensor mutants: kernels_live)
 # ---------------------------------------------------------------------------
 
 def _good_and_bad(mutated, dp=0.6, light=21, seed=29):
@@ -250,7 +248,7 @@ def test_mutant_rot_deg_flipped_fails(monkeypatch):
 
 
 def test_mutant_coverage_independent_of_stamp():
-    """Coverage must be L1-only (§2.3): a stamp change must not move it."""
+    """Coverage must be L1-only: a stamp change must not move it."""
     tensor, u8, depth, mask = block_scene(0.6, light=21, seed=31)
     st = {}
     with contextlib.redirect_stdout(io.StringIO()):
@@ -288,11 +286,11 @@ def test_mutant_l1_for_bright_colour_fails():
 
 
 def test_bright_split_front_and_back_agree_in_the_core():
-    """§0 fact 3 / OB-13 / B3 proof (Skeptic 8): the composite recomputes
+    """The composite recomputes
     the region-aware bright split on the FRONT-padded luminance (per-pass
-    split, D-B9). Interior pixels whose region windows never see the pad
-    must split BYTE-IDENTICALLY in front and back passes (Skeptic measured
-    no difference on fg_p10); any difference beyond that core is PRINTED,
+    split). Interior pixels whose region windows never see the pad
+    must split BYTE-IDENTICALLY in front and back passes (no difference
+    measured on fg_p10); any difference beyond that core is PRINTED,
     not gated (the kitchen / chart rule)."""
     tensor, u8, depth, mask = block_scene(0.6, light=21, seed=31,
                                           bright=True)

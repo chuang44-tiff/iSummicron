@@ -1,7 +1,7 @@
 """Adversarial tests for the optiland ray-traced PSF tensors (0.5.0).
 
 FAST, numpy-only, isummicron env, no ``runs/`` dependence. Attacks
-``summicron.psf_model.ray_kernel``, the G-O orientation gate (wrong-polarity
+``summicron.psf_model.ray_kernel``, the orientation gate (wrong-polarity
 fixture), the two SHIPPED tensors under ``summicron/_artifacts/``, the shipped
 default pin, and the reproducibility of the ``scripts/build_psf`` tooling.
 
@@ -205,7 +205,7 @@ def test_assemble_nonfinite_rejected():
 
 
 def test_assemble_forces_non_delta_d0_to_exact_delta():
-    # A caller handing a real (blurred) d0 gets it replaced by the spec's exact delta.
+    # A caller handing a real (blurred) d0 gets it replaced by the exact delta.
     k = _ker()
     k[:, 0] = 1.0 / 25
     t = rk.assemble_tensor(k, {})
@@ -281,7 +281,7 @@ def test_load_tensor_roundtrip_sizes(tmp_path, n):
 
 # =========================================================================== 2. wrong polarity
 def test_G_O_gate_can_fail_on_inward_tensor(tmp_path, monkeypatch):
-    """MANDATORY wrong-polarity fixture: the real G-O test, fed a tensor whose mass is
+    """MANDATORY wrong-polarity fixture: the real orientation test, fed a tensor whose mass is
     placed INWARD (opposite sign), must fail on the outward-cosine assertion."""
     import tests.unit.test_raytrace_orientation as go
 
@@ -324,11 +324,11 @@ def test_shipped_tensor_integrity(lens):
         # every non-d0 node is a real spread kernel, not a stray delta
         assert np.all(k[:, 1:].max(axis=(2, 3)) < 1.0)
         np.testing.assert_array_equal(z["radial_edges"], rk.RADIAL_EDGES)
-        # s37 REPIN: the shipped back grid is the v3 retrace (rk.OBJECT_DISTANCES_M stays the 0.5.3 grid, O-D3)
+        # the shipped back grid is the v3 retrace (rk.OBJECT_DISTANCES_M stays the 0.5.3 grid)
         np.testing.assert_array_equal(z["object_distances_m"], np.array([0.7, 0.7526881720430108, 0.813953488372093, 0.8860759493670887, 0.9722222222222223, 1.0769230769230769, 1.206896551724138, 1.590909090909091, 2.333333333333333, 4.374999999999998, 20.0]))
         np.testing.assert_array_equal(z["defocus_ratios"], rk.DEFOCUS_RATIOS)
         assert str(z["schema_version"]) == "2.0"
-        # s35 schema 2.0 (layout L-sep): the back block above is the v1 block,
+        # schema 2.0 (two-block layout): the back block above is the v1 block,
         # byte for byte; the signed front block sits beside it.
         for fk in ("kernels_front", "front_signed_diopters", "front_object_distances_m",
                    "front_defocus_ratios", "front_kernel_box", "signed_diopters",

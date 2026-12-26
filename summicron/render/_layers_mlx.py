@@ -1,4 +1,4 @@
-"""s43: the MLX backend of the edge layers (``--engine gpu``; see ``_layers.CpuOps``).
+"""The MLX backend of the edge layers (``--engine gpu``; see ``_layers.CpuOps``).
 
 ``mlx`` is imported only inside functions. A failure here is an error: there is
 no fall back to the CPU. Window filters (min/max) and ``claim_strip`` stay on

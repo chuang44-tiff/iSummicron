@@ -1,6 +1,6 @@
 """M7 — wrap-probe sanity.
 
-Per LOCKED SPEC §3.M7: for every disc flagged ``wrap_applied=true``, assert
+For every disc flagged ``wrap_applied=true``, assert
 the ROI is finite, has non-zero support, and its diameter ratio relative to
 a reference disc (same post-wrap kernel cell; for ``bubble_grid`` that is
 disc #3 at 0.98m) is approximately 1.0.

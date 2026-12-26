@@ -1,6 +1,5 @@
-"""s37 Tier C (package C4): the float64 truth and the ruled stress ratio on the
-v3 grid under ``back_blend="tent"`` and ``box_parity="odd"``
-(locked-spec-s37-engines.md section 2.4).
+"""The float64 truth and the stress ratio on the v3 grid under
+``back_blend="tent"`` and ``box_parity="odd"``.
 
 ``tests/fixtures/truth.py``, ``front_truth.py``, ``front_stress_truth.py`` and
 ``front_expect.py`` stay read-only. This file is the parity- and tent-aware
@@ -11,24 +10,24 @@ Contents
 --------
 * ``truth_gather_s37(kw, *, box_parity, bank_node=None)``: the
   ``truth.truth_gather`` algorithm rewritten here. The builder gets
-  ``box_parity`` only under odd (so the product's Q-C1 ``trans`` resample of
+  ``box_parity`` only under odd (so the product's ``trans`` resample of
   even sides is what the truth uses); ``is_delta`` is
-  ``cv._basis_is_delta`` (R10.4: one definition for every engine), with
-  ``bank_node`` naming the front node of a sliced one-row bank (E3: never
+  ``cv._basis_is_delta`` (one definition for every engine), with
+  ``bank_node`` naming the front node of a sliced one-row bank (never
   inferred from index 0 of a view). Float64 one-shot FFTs.
 * ``stress_ratio_s37`` / ``assert_stress_s37``: the ``truth.stress_ratio`` /
   ``assert_stress`` formulas on ``truth_gather_s37``, with the ceiling as an
   argument (tiled 1.5, gpu 7.0).
 * ``truth_render_s37(...)``: the float64 end-to-end truth over BOTH blocks
-  (``front_stress_truth.truth_front_render`` structure) with the four s37
+  (``front_stress_truth.truth_front_render`` structure) with four
   changes: tent back weights, tent front partition, the diopter-knee alphas
-  written IN this file (R10.2), and every convolution through
+  written IN this file, and every convolution through
   ``truth_gather_s37`` (front calls with ``bank_node=j``). The
   ``front_truth.scaled_kernel`` / ``is_delta`` copies are NOT used.
 * ``render_ratio`` / ``assert_render_ratio``: the render-level p99.9 ratio
-  (same ``e = |d| / max(truth, 1)`` arithmetic as the s33 / s35 gates).
-* ``v3_synth_tensor(lens)``: the synthetic v3-grid tensor of the C4 rows
-  (R1 back node literals, field-varying non-symmetric back kernels in the
+  (same ``e = |d| / max(truth, 1)`` arithmetic as the tiled and front gates).
+* ``v3_synth_tensor(lens)``: the synthetic v3-grid tensor of the rows
+  (back node literals, field-varying non-symmetric back kernels in the
   shipped 183 box, the SHIPPED front block of the lens).
 * scene builders (``gather_stress_case``, ``front_stress_scene``,
   ``tent_row_scene``) and engine runners, shared by the per-engine files.
@@ -63,11 +62,11 @@ ROOT = Path(__file__).resolve().parents[2]
 TILED_RATIO_CEILING = 1.5
 GPU_RATIO_CEILING = 7.0
 _FLOOR = 1e-9                 # reference error floor (divide guard)
-REF_TRUTH_BOUND = 1e-6        # section 2.4(c)(a): round-off-close truth
+REF_TRUTH_BOUND = 1e-6        # round-off-close truth
 
 FOCUS = 0.7
-PS_2048 = 2048.0 / 5712.0     # the ruled 2048 geometry: back Z 66, K 67
-# R1: the 10 back nodes in diopters behind the 0.7 m focus; the last is the 20 m cap
+PS_2048 = 2048.0 / 5712.0     # the 2048 geometry: back Z 66, K 67
+# the 10 back nodes in diopters behind the 0.7 m focus; the last is the 20 m cap
 BACK_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.0 / FOCUS - 1.0 / 20.0])
 V3_OD = np.concatenate(([FOCUS], 1.0 / (1.0 / FOCUS - BACK_DD)))
 KNEE_DEFAULT = 0.10           # written here, asserted equal to the product constant in the tests
@@ -245,8 +244,8 @@ def assert_stress_s37(kw, ref5, got5, what, *, box_parity, ceiling, tier="B",
     1.5, gpu 7.0), full frame AND the annulus. The exact accumulators
     (weight_sum, delta_weight_sum, acc_alpha) must be bit-equal. The
     per-pixel max is printed, never gated. ``ref_truth_bound`` (when given) is
-    the section 2.4(c) truth-agreement bound on the reference's own p99.9
-    error, asserted BEFORE the ratio is taken."""
+    the truth-agreement bound on the reference's own p99.9 error, asserted
+    BEFORE the ratio is taken."""
     for i, name in ((2, "weight_sum"), (3, "delta_weight_sum"), (4, "acc_alpha")):
         assert np.array_equal(ref5[i], got5[i]), f"{what}: {name} differs"
     assert np.isfinite(got5[0]).all() and np.isfinite(got5[1]).all(), what
@@ -304,8 +303,8 @@ def assert_render_ratio(truth, ref, got, what, *, ceiling=None, limits=None):
 # ---------------------------------------------------------------------------
 
 def _knee_alpha64(x, knee):
-    """cos^2(pi/2 * min(x / knee, 1)) in float64, cast to float32 (R10.2,
-    written here independently of ``cv._tent_knee_alpha``)."""
+    """cos^2(pi/2 * min(x / knee, 1)) in float64, cast to float32 (written
+    here independently of ``cv._tent_knee_alpha``)."""
     return (np.cos(0.5 * np.pi * np.minimum(np.asarray(x, dtype=np.float64) / knee, 1.0))
             ** 2).astype(np.float32)
 
@@ -446,14 +445,14 @@ def truth_render_s37(
     if not bool(front_mask.any()):
         return output
 
-    # front partition, Q3 clamp and front alpha
+    # front partition, clamp and front alpha
     od_front = np.asarray(front_block["object_distances_m"], dtype=np.float64)
     od_f_wf = np.concatenate(([focus_od], od_front))
     zt_pre = np.minimum(z_t_signed, np.float32(focus_od)).astype(np.float32)
     _, beyond_f = _front.front_slab_weights(zt_pre, front_mask, od_f_wf)
     zt_w = np.where(beyond_f, np.float32(float(od_front[-1])), zt_pre).astype(np.float32)
     if tent:
-        # change 2: the tent partition (the product's, DEP-C6)
+        # change 2: the tent partition (the product's)
         w_f = _front.TentFrontPartition(zt_w, front_mask, od_f_wf)
     else:
         w_f, _ = _front.front_slab_weights(zt_w, front_mask, od_f_wf)
@@ -483,7 +482,7 @@ def truth_render_s37(
     S = binary_dilation(front_mask, structure=_STRUCT3, iterations=max(pf, pb) + 1)
     S_b = (binary_dilation(front_mask, structure=_STRUCT3, iterations=pb + 1) & ~front_mask)
 
-    # (b) V2b: two masked back gathers (BACK slab_w, BACK kernels, pb)
+    # (b) behind the front: two masked back gathers (BACK slab_w, BACK kernels, pb)
     u_v2b = np.where(front_mask, np.clip(np.asarray(alpha_f, dtype=np.float32), 0.0, 1.0),
                      np.float32(1.0)).astype(np.float32)
     u_pad_b = np.pad(u_v2b, ((pb, pb), (pb, pb)), mode="reflect")
@@ -536,7 +535,7 @@ def truth_render_s37(
 
     for j in plan["rows"]:
         row = _front._front_row_buffers(plan, j)
-        # change 4: every front call carries bank_node=j (E3)
+        # change 4: every front call carries bank_node=j
         D, Bt = tg(_front_kw((row["col_full"], row["col_diff"], row["col_bright"]), j, sw_cc), j)
         Dv, _ = tg(_front_kw((row["cov_img"], row["cov_img"], row["cov_bright"]), j, sw_cc), j)
         C_F += D + Bt
@@ -573,7 +572,7 @@ def cached_truth_render(image, tensor, *, depth_m, front_mask, back_blend, box_p
 
 
 # ---------------------------------------------------------------------------
-# the synthetic v3-grid tensor of the C4 rows
+# the synthetic v3-grid tensor of the rows
 # ---------------------------------------------------------------------------
 
 def _g2(size, cy, cx, sy, sx):
@@ -584,7 +583,7 @@ def _g2(size, cy, cx, sy, sx):
 
 @lru_cache(maxsize=2)
 def _back_kernels_183(lens="35"):
-    """(12, 11, 183, 183) float32: node 0 an exact centred delta (the S2
+    """(12, 11, 183, 183) float32: node 0 an exact centred delta (the
     focus delta); nodes 1..10 field-varying NON-symmetric two-lobe blobs with
     sigma growing with the node (so the 2048 zoom, 66 px, keeps real extent).
     The lens only varies the synthetic kernels (lens 50: sigma x 1.15, lobe
@@ -613,10 +612,10 @@ def _shipped(lens):
 
 
 def v3_synth_tensor(lens, *, ref_long_edge=None):
-    """The schema-2.0 dict of the C4 rows: R1 back grid (focus + 10 traced
+    """The schema-2.0 dict of the rows: back grid (focus + 10 traced
     nodes), synthetic field-varying non-symmetric back kernels in the shipped
     183 box, the SHIPPED front block of the lens (byte-identical kernels, its
-    own box, FH2 diopters) with its Q2c labels re-derived from the v3 back
+    own box, front diopters) with its labels re-derived from the v3 back
     curve, and ``signed.back_diopters`` (so the tent knees are the first
     traced node on each side). ``ref_long_edge`` sets ``corpus_ref_long_edge``."""
     base = _shipped(lens)
@@ -639,7 +638,7 @@ def v3_synth_tensor(lens, *, ref_long_edge=None):
 
 def with_ps(t, h, w, ps):
     """Copy of ``t`` whose ``corpus_ref_long_edge`` yields ``pix_scale == ps``
-    on an ``h x w`` frame (the s35 C5 method)."""
+    on an ``h x w`` frame."""
     out = dict(t)
     out["corpus_ref_long_edge"] = np.int64(int(round(max(h, w) / ps)))
     return out
@@ -700,7 +699,7 @@ def run_engine_gather(engine, kw, **extra):
     raise ValueError(engine)
 
 
-# s33 gather-level family, unreduced amplitudes: name -> (amplitude, gain, patch)
+# gather-level stress family, unreduced amplitudes: name -> (amplitude, gain, patch)
 GATHER_STRESS = {
     "l1g8_hdr16": (16.0, 8.0, None),
     "l1g16_hdr16": (16.0, 16.0, None),
@@ -713,7 +712,7 @@ GATHER_STRESS = {
 
 
 def gather_stress_case(name, h, w, lens, *, n_lights=16, K=67, ps=PS_2048):
-    """One s33 gather-level stress case on the v3 grid: returns ``kw``."""
+    """One gather-level stress case on the v3 grid: returns ``kw``."""
     from tests.unit.test_s33_tiled_field_character import build_chart
     amp, gain, patch = GATHER_STRESS[name]
     t = v3_synth_tensor(lens)
@@ -746,7 +745,7 @@ BRIGHT_THRESH = 0.5
 
 
 def front_stress_scene(lens, name, scale, *, control, tensor=None):
-    """The s35 ``STRESS_FRONT`` scene (same layout, halos, swapped rows, scales
+    """The ``STRESS_FRONT`` scene (same layout, halos, swapped rows, scales
     and light placements as ``test_s35_front_stress._stress_scene``) built on
     the synthetic v3-grid tensor (or ``tensor``, e.g. the real v3clean file)."""
     from unittest import mock
@@ -756,11 +755,11 @@ def front_stress_scene(lens, name, scale, *, control, tensor=None):
     orig_swapped = s35._is_swapped
 
     def _swapped(lens_, name_, scale_):
-        # C4 fix (OC-8): on the synthetic v3 tensor the lens-35 ps1 l1g8_hdr16
-        # layout trips the reference layered energy gate (0.8451 < 0.85), the
-        # same pre-existing gather energy loss that s35 rule (2) swapped for
-        # lens 50. Same swap (same-depth halo block, amplitude 16 and gain 8
-        # unchanged), both twins; the real-tensor rows keep the s35 layout.
+        # on the synthetic v3 tensor the lens-35 ps1 l1g8_hdr16 layout trips
+        # the reference layered energy gate (0.8451 < 0.85), a gather energy
+        # loss, so it uses the same swap as lens 50 (same-depth halo block,
+        # amplitude 16 and gain 8 unchanged), both twins; the real-tensor
+        # rows keep the original layout.
         if tensor is None and (lens_, name_, scale_) == ("35", "l1g8_hdr16", "ps1"):
             return True
         return orig_swapped(lens_, name_, scale_)
@@ -784,7 +783,7 @@ def render_kwargs(sc, *, front_on=True):
 def render_scene(engine, sc):
     """One ``convolve.render`` of the scene under tent + odd. Returns
     ``(lin, lines, stats)``. A render-gate RuntimeError propagates (the caller
-    reports it: OC-8 on the reference, STOP on an engine)."""
+    reports it)."""
     lines: list[str] = []
     stats: dict = {}
     with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
@@ -819,7 +818,7 @@ def agreement_scene(lens, *, n=256):
                 meta=[], h=n, w=n, focus=FOCUS)
 
 
-# the four tent rows (section 2.4(d)): a light on a back node, at a back tent
+# the four tent rows: a light on a back node, at a back tent
 # midpoint, on a front node, at a front tent midpoint; l1g8_hdr16 amplitude.
 TENT_ROWS = {
     "back_node": ("back", 4),            # back node 4: 0.4 D behind
@@ -886,11 +885,11 @@ def tent_row_scene(kind, lens, *, h=224, w=256, amp=16.0, gain=8.0):
 # ---------------------------------------------------------------------------
 
 def tiny_v3_tensor(ref_long_edge=128, box_b=33, box_f=49):
-    """Hand-built schema-2.0 dict, R1 back grid, field-varying non-symmetric
+    """Hand-built schema-2.0 dict, v3 back grid, field-varying non-symmetric
     kernels in a 33 px back / 49 px front box. At ``ref_long_edge = 128`` on a
     64 px long edge the pitch is 0.5: back Z = 16 (K 17), front Z = 24
     (K 25), both EVEN. Nodes 4 (back) and 3 (front) are planted point-like
-    (R10.4: they take the wedge path under odd, the delta branch under
+    (they take the wedge path under odd, the delta branch under
     legacy); node 0 is the exact centred delta."""
     R, D = 12, 11
     fd = np.asarray(rk_front_diopters(), dtype=np.float64)
@@ -973,15 +972,15 @@ def ceiling_of(engine):
 
 
 def gather_row(engine, kw, what, *, tile_n=None, ref_truth_bound=None):
-    """One s33 gather-level row under tent + odd: reference and ``engine``
+    """One gather-level stress row under tent + odd: reference and ``engine``
     gathers, the hole-free precondition, then ``assert_stress_s37``.
 
-    DEVIATION (reported): the section 2.4(c) bound ``reference-vs-truth p99.9
-    <= 1e-6`` is NOT applied to a stress row (default ``ref_truth_bound=None``):
-    a stress row is by definition above it (float32 FFT round-off of the
-    reference at L1 gain >= 8 / HDR lights, measured 4e-5 to 1e-4 p99.9 on
-    peak_hdr50 and ldr_peak_patch41). The truth is proven round-off-close on
-    each geometry's non-stress twin (``twin_agreement``) instead."""
+    The bound ``reference-vs-truth p99.9 <= 1e-6`` is NOT applied to a stress
+    row (default ``ref_truth_bound=None``): a stress row is by definition
+    above it (float32 FFT round-off of the reference at L1 gain >= 8 / HDR
+    lights, measured 4e-5 to 1e-4 p99.9 on peak_hdr50 and ldr_peak_patch41).
+    The truth is proven round-off-close on each geometry's non-stress twin
+    (``twin_agreement``) instead."""
     ref5, _ = run_engine_gather("reference", kw)
     got5, _ = run_engine_gather(engine, kw, **({"_tile_n": tile_n} if tile_n else {}))
     assert float(ref5[4].min()) >= 0.02, f"{what}: holes in the back view (acc_alpha min {float(ref5[4].min()):.3g})"
@@ -993,8 +992,7 @@ def gather_row(engine, kw, what, *, tile_n=None, ref_truth_bound=None):
 def gather_level_ratios(engine, lens, tensor=None):
     """The gather-level p99.9 ratio of one lens and region on THIS code
     (l1g8_hdr16 small control layout under tent + odd), measured with
-    ``engine`` (G-C9 rule (2): 'the gather-level ratio for that lens and
-    region measured on the same code')."""
+    ``engine``."""
     key = (engine, lens, id(tensor))
     if key in _GATHER_RATIOS:
         return dict(_GATHER_RATIOS[key])
@@ -1027,8 +1025,8 @@ def render_cached(engine, sc):
 
 
 def assert_ob16_row(engine, sc):
-    """OB-16 (ruling A): the peak stamp with front pixels is refused with the
-    exact one-line ValueError on the reference and on ``engine``."""
+    """The peak stamp with front pixels is refused with the exact one-line
+    ValueError on the reference and on ``engine``."""
     import pytest
 
     from summicron.render._resolve import PEAK_FRONT_REFUSAL
@@ -1044,10 +1042,10 @@ def assert_ob16_row(engine, sc):
 
 
 def front_row(engine, name, lens, scale, *, tensor=None):
-    """One s35 STRESS_FRONT row under tent + odd (G-C9 verbatim): the CONTROL
-    row REPORTED with its ratio, the FRONT row at the per-region limit
-    max(ceiling, same-scene CONTROL ratio, gather-level ratio); OB-16 rows
-    assert the refusal on both engines. Returns the result dict or None."""
+    """One ``STRESS_FRONT`` row under tent + odd: the CONTROL row REPORTED
+    with its ratio, the FRONT row at the per-region limit max(ceiling,
+    same-scene CONTROL ratio, gather-level ratio); peak-stamp rows assert the
+    refusal on both engines. Returns the result dict or None."""
     from tests.unit import test_s35_front_stress as s35
     sc_c = front_stress_scene(lens, name, scale, control=True, tensor=tensor)
     ref_c, lines_c, stats_c = render_cached("reference", sc_c)
@@ -1101,9 +1099,9 @@ def twin_kw(h, w, lens, *, K=67, ps=PS_2048, n_lights=16, dense=False):
 
 
 def twin_agreement(kw, what, tile_n=None):
-    """Section 2.4(c)(a) on a gather twin: reference-vs-truth p99.9 e <=
-    1e-6, full frame and annulus (above it the truth is not round-off-close:
-    STOP). Returns the numbers."""
+    """Reference-vs-truth p99.9 e <= 1e-6 on a gather twin, full frame and
+    annulus (above it the truth is not round-off-close). Returns the
+    numbers."""
     ref5, _ = run_engine_gather("reference", kw)
     res = stress_ratio_s37(kw, ref5, ref5, box_parity="odd")
     print(f"[s37-stress] truth agreement (gather twin) {what}: " + format_ratio(res))

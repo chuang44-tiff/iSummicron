@@ -1,4 +1,4 @@
-"""S33 Tier A (exact) adversarial: try to break bit-identity of WP1 to WP3.
+"""Byte-exact adversarial tests: try to break bit-identity of the speed changes.
 
 Oracle: ``tests/fixtures/s33_base_gather.py``, a VERBATIM frozen copy of the
 base hot-path functions from ``git show 2a741a8:summicron/render/convolve.py``.
@@ -40,7 +40,7 @@ from tests.fixtures.defocus import render_with_defocus
 
 # Staged FFT modes this build may run: the guarded build runs both (the staged
 # path is the default there; False is what CI / other builds run). Never force
-# True on a build the WP2 proof does not cover.
+# True on a build the staged-FFT proof does not cover.
 _STAGED_MODES = [True, False] if cv._STAGED_FFT else [False]
 _FLAG_MATRIX = [(True, True), (True, False), (False, True), (False, False)]
 _SLOW = pytest.mark.slow
@@ -228,7 +228,7 @@ def _assert_gather_same(kw, *, staged, monkeypatch, **over):
 
 
 class _Coverage:
-    """Counts which WP1 branches the CURRENT gather actually took, so a green
+    """Counts which speed-change branches the CURRENT gather actually took, so a green
     equality is not vacuous."""
 
     def __init__(self, monkeypatch):
@@ -477,7 +477,7 @@ def test_render_wild_depth_nan_and_out_of_range():
 
 
 def test_render_nonfinite_input_same_outcome():
-    """R-A3: one NaN input pixel. The gather's 5-tuple may differ under WP1 at
+    """One NaN input pixel. The gather's 5-tuple may differ under the speed changes at
     mix == 0 pixels, but render() must end the same way (today: both raise
     the NaN output gate with the same text)."""
     h, w = 45, 60
@@ -676,7 +676,7 @@ def test_apply_kernel_unit_vs_frozen(support, staged, monkeypatch):
 @_SLOW
 @pytest.mark.parametrize("staged", _STAGED_MODES)
 def test_gather_traced_peak_not_above_frozen(staged, monkeypatch):
-    """The memory estimator is unchanged in Tier A, so the gather must not
+    """The memory estimator is unchanged by the speed work, so the gather must not
     allocate more than the base gather did (numpy allocations, traced)."""
     kw = _ramp_kw("35", 200, 150, 700.0)
     monkeypatch.setattr(cv, "_STAGED_FFT", staged)

@@ -1,4 +1,5 @@
-"""s37 Tier C adversarial lens "engines" (locked-spec-s37-engines.md §5).
+"""Adversarial tests of the tiled and gpu engines.
+
 
 Attacks the tiled and gpu engines on the NEW path (v3 back grid, diopter
 tents, ``box_parity="odd"``):
@@ -15,20 +16,20 @@ tents, ``box_parity="odd"``):
 * odd sides through the tile schedule: an even zoomed side reaching the bank
   under odd shows up as a centroid bias (back 183 at 2048, front 251 at 2048,
   front 243 at ps 0.5) through the ENGINE front call; K / N / tile plan fixed;
-* the E3 trap through the engine front calls (planted strict delta at a
+* the trap through the engine front calls (planted strict delta at a
   front row >= 1 takes wedges; row 0 stays the delta unit);
 * field-edge lights at radial_frac > 0.9 and at tile corners;
-* a short stress subset (ratio rule against the s37 float64 truth);
+* a short stress subset (ratio rule against the float64 truth);
 * cancel and progress lines;
 * the memory-guard arguments are identical across the four switch
   combinations and the engines;
 * a silent fallback (engine entry point swapped for the reference gather) is
   caught by the detector, and the real engines never enter the reference;
-* an engine that drops ``box_parity`` on ONE path (back, V2b, front
+* an engine that drops ``box_parity`` on ONE path (back, masked behind, front
   colour/coverage, front inpaint) or drops the node (``bank_node``) fails the
   tolerance at ps 0.5 (2856 geometry) and at 2048;
-* the tiny-frame odd error (DEP-16, open) is the same ValueError on all
-  three engines, mirrored per engine as a strict xfail.
+* a tiny frame renders finite under odd on all three engines and agrees with
+  the reference within the engine tolerances.
 
 Tolerances only (never bit-identity across FFT tile sizes). Self-contained:
 synthetic tensors from ``tests/fixtures/s37_truth.py`` (read-only), nothing
@@ -99,8 +100,8 @@ def _front_name(engine):
 
 
 def _node_kw(engine):
-    """The node keyword of the engine GATHER. Spec §2.2 names it ``bank_node``
-    on both; C3 used ``_bank_node`` on gpu (E6 signature test). Reported, not
+    """The node keyword of the engine GATHER. The intended name is ``bank_node``
+    on both; gpu uses ``_bank_node`` (signature test). Reported, not
     pinned here."""
     return "_bank_node" if engine == "gpu" else "bank_node"
 
@@ -158,7 +159,7 @@ def _assert_close(ref5, got5, engine, what, centers=()):
     res = tolerance.evaluate(_total(ref5), _total(got5), tier=_tier(engine))
     loc = tolerance.local_max_e(_total(ref5), _total(got5), list(centers)) if centers else []
     assert res["ok"], f"{engine} {what}: {tolerance.summary(res)} local_max_e={loc}"
-    # the exact accumulators are bit-equal (s33 assert_stress rule)
+    # the exact accumulators are bit-equal (assert_stress rule)
     for i, nm in ((2, "weight_sum"), (3, "delta_weight_sum"), (4, "acc_alpha")):
         assert np.array_equal(np.asarray(ref5[i]), np.asarray(got5[i])), f"{engine} {what}: {nm}"
     return res
@@ -386,7 +387,7 @@ def test_bank_sha_every_v3_node_vs_reference_capture(engine, parity, ps):
     assert {k[2] for k in eng_rec if k[2] != "delta"} == set(range(cv.N_ANG))
     deltas = {k[0] for k in eng_rec if k[2] == "delta"}
     if parity == "odd":
-        # R10.4: only node 0 (the strict centred delta) is a delta unit; the
+        # only node 0 (the strict centred delta) is a delta unit; the
         # planted point-like node 4 and the first traced node 1 take wedges
         assert deltas == {0}, sorted(deltas)
         assert {k[0] for k in eng_rec if k[2] != "delta"} == set(range(1, 11))
@@ -460,7 +461,7 @@ def _centroid_bias(k):
 def test_even_zoomed_side_never_reaches_the_engine_bank_under_odd(engine, box, ps):
     """A centred isotropic kernel through the ENGINE front call (Route A):
     under odd every banked unit is K-square, K odd, centroid within 0.05 px
-    of centre (the ruled box-bias ceiling); under legacy the even side shows
+    of centre (the box-bias ceiling); under legacy the even side shows
     the half-pixel shift (negative control)."""
     _need(engine)
     assert T.even_z(box, ps)
@@ -495,7 +496,7 @@ def test_even_zoomed_side_never_reaches_the_engine_bank_under_odd(engine, box, p
 
 
 # ---------------------------------------------------------------------------
-# 4. the E3 trap through the engine front calls
+# 4. the trap through the engine front calls
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("engine", ENGINES)
@@ -536,7 +537,7 @@ def test_planted_front_delta_takes_wedges_row0_stays_delta(engine):
 
 
 # ---------------------------------------------------------------------------
-# 5. stress subset (ratio rule vs the s37 float64 truth)
+# 5. stress subset (ratio rule vs the float64 truth)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow                       # ~1.2-1.6 s here at load ~5; ~3 s on CI
@@ -697,7 +698,7 @@ def test_engine_gather_never_falls_back_and_the_detector_catches_a_mutant(engine
 
 
 # ---------------------------------------------------------------------------
-# 9. tiny frame (DEP-16, fixed R16.1): odd renders on all three engines
+# 9. tiny frame: odd renders on all three engines
 # ---------------------------------------------------------------------------
 
 def _tiny_frame(engine, parity):
@@ -721,9 +722,9 @@ def test_tiny_frame_renders_under_odd_on_fast_engines(engine):
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_tiny_frame_odd_renders_finite_and_agrees_with_the_reference(engine):
-    """R16.1 (was: the K=1 ValueError identical on every engine). After the
-    DEP-16 fix the reference, tiled and gpu all render the tiny frame finite
-    under odd and agree within the engine tier ceilings."""
+    """The reference, tiled and gpu all render the tiny frame finite
+    under odd and agree within the engine tier ceilings (it used to raise the
+    K=1 ValueError on every engine)."""
     _need(engine)
     ref = _tiny_frame("reference", "odd")
     got = _tiny_frame(engine, "odd")
@@ -874,7 +875,7 @@ def test_render_never_enters_the_reference(engine):
 @pytest.mark.slow
 @pytest.mark.parametrize("engine", ENGINES)
 def test_render_with_forced_small_tiles_back_and_front(engine, monkeypatch):
-    """Every engine gather (back, V2b, every front call) at N = K + 7: seams
+    """Every engine gather (back, masked behind, every front call) at N = K + 7: seams
     everywhere, through the transition and at the 8-azimuth lights."""
     _need(engine)
     mod = _eng_mod(engine)

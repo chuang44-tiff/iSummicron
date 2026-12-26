@@ -1,4 +1,4 @@
-"""s44 ``wedge_blend``: 64 blended PSF angles ("linear", the ``RenderOptions`` default) beside the 8 hard wedges ("legacy").
+"""``wedge_blend``: 64 blended PSF angles ("linear", the ``RenderOptions`` default) beside the 8 hard wedges ("legacy").
 
 Small synthetic scenes on the zoomed-down lens-35 kernels. The ``gpu``-marked
 test runs in ``isummicron-gpu`` with ``ISUMMICRON_REQUIRE_GPU=1``.
@@ -211,11 +211,11 @@ def _outward_kernel_truth(bases, centres, q):
 
 @pytest.mark.parametrize("side", ["back", "front"])
 def test_point_lights_show_the_kernel_rotated_to_their_field_angle(side):
-    """petzval35 (the most asymmetric lens), 1.0 D behind and in front. The
-    relative disc error is at most 0.07 (behind, next to +-180 degrees; order-1
-    rotation blur). A flipped rotation sign gives at least 0.16 and a mirrored
-    kernel at least 0.18."""
-    t = dict(ht.tensor("petzval35"))
+    """Lens 35, 1.0 D behind and in front. The relative disc error is at most
+    0.045 (order-1 rotation blur). A truth with a flipped rotation sign is off by
+    up to 0.73 behind and 0.64 in front, one with inward and outward swapped by
+    0.39 and 0.29."""
+    t = dict(ht.tensor("35"))
     t["corpus_ref_long_edge"] = SIDE / 0.36              # the kernel size of a 2048 px render
     ps = SIDE / t["corpus_ref_long_edge"]
     if side == "back":
@@ -251,7 +251,7 @@ def test_point_lights_show_the_kernel_rotated_to_their_field_angle(side):
 
 # -- the other lenses: the engines agree under "linear" ------------------------
 
-OTHER_LENSES = ["50", "petzval35", "petzval85"]
+OTHER_LENSES = ["50", "petzval85"]
 
 
 def _lens_pair(lens, layers, engine):
@@ -312,7 +312,7 @@ def test_a_24_mp_frame_is_admitted_for_every_lens_that_takes_it(engine):
     """Every guard call of a 4284x5712 render, on the lenses without a size cap."""
     from summicron.gui import _core
 
-    for lens in ("35", "50", "petzval35"):
+    for lens in ("35", "50"):
         t = _core._tensor_shapes(lens)
         k, kf = (_core._scaled_side(t[x], 5712, t["corpus_ref"]) for x in ("kH", "front_k"))
         base = dict(kernel_size=k, n_radial=t["R"], engine=engine, wedge_blend=True)

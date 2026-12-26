@@ -1,10 +1,9 @@
-"""P1.10 region-aware bright-pass — adversarial tests T8-T12.
+"""Region-aware bright-pass: adversarial tests T8-T12.
 
-Spec: ``doc/plan/phase1/section16/locked-spec-P1_10.md`` § 7.
 
 T8: NaN/Inf safety (no crash; finite at non-affected pixels).
 T9: single-pixel input (1×1) does not crash.
-T10: deleted in HYG-0 item 14 (dead duplicate of G1; passed removed --layered-gather).
+T10: deleted (a dead duplicate test; passed the removed --layered-gather).
 T11: wall-clock < 500ms on 2856×2142 float32 (slow).
 T12: chromaticity gate — region detector operates on luminance only.
 """
@@ -66,8 +65,7 @@ def test_T11_wallclock_under_500ms_on_full_res():
 def test_T12_chromaticity_gate_luminance_only():
     """The detector consumes a single 2D luminance map (Rec.709 RGB→Y is done
     upstream by render()); two RGB fixtures with identical luminance produce
-    identical bright_weight regardless of chroma. Mandatory per
-    ``feedback_adversarial_chromaticity_gate.md``: warm + cool saturated
+    identical bright_weight regardless of chroma. Warm + cool saturated
     HDR fixtures must produce the same multiplier."""
     rec709 = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     target_lum = 2.0

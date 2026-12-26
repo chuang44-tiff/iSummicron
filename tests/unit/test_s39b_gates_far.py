@@ -1,4 +1,4 @@
-"""s39b item 13: G-B-FAR derived from the shipped npz (U-4 under the s38 owner's C1-C5)."""
+"""The far-kernel gate derived from the shipped npz."""
 from __future__ import annotations
 
 import hashlib

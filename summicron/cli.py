@@ -16,7 +16,7 @@ import sys
 def _cmd_render(args: argparse.Namespace) -> int:
     """Render a single image through the v0 pipeline.
 
-    P1.audit Item 2: in-process delegation (no subprocess) to
+    In-process delegation (no subprocess) to
     :func:`summicron.render.api.render_image`. Lazy imports keep the
     cli.py import-time path lean — renderer-only deps (scipy, PIL,
     pillow_heif) load on first invocation.
@@ -26,7 +26,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
     ``FileNotFoundError``). Unhandled exceptions still raise with a
     traceback (matches existing convolve.main behavior).
     """
-    # Local imports per cli.py:53-57 lazy-import discipline.
+    # Local imports: cli.py keeps its import-time path lazy.
     from summicron.render.api import RenderOptions, render_image
     from summicron.render.convolve import (
         _validate_args,
@@ -50,7 +50,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
 def _cmd_eval(args: argparse.Namespace) -> int:
     """Pass-through to ``python -m summicron.eval``.
 
-    P1.audit Item 2: ``--`` collects the eval-CLI argv via
+    ``--`` collects the eval-CLI argv via
     ``argparse.REMAINDER`` so the eval subcommand surface
     (``--input/--rendered/--output/--metrics``) is inherited verbatim
     without flag-translation drift.
@@ -72,7 +72,7 @@ GUI_PLATFORM = "gui: the desktop app needs macOS on Apple silicon"
 def _cmd_gui(args: argparse.Namespace) -> int:
     """Open the desktop app on the real renderer (``python -m summicron.gui --real``).
 
-    s36 Phase X. Lazy imports: neither ``webview`` nor ``summicron.gui`` loads unless
+    Lazy imports: neither ``webview`` nor ``summicron.gui`` loads unless
     this subcommand runs. Off macOS, or without pywebview, it is one stderr line and
     exit 2. Run-time failures follow the render error contract: one ``gui: <msg>``
     line and exit 2; ``NotImplementedError`` / ``RecursionError`` propagate, and so
@@ -106,12 +106,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="isummicron")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # --- Active v0 subcommands (P1.audit Item 2) ---------------------------
+    # --- Active v0 subcommands ---------------------------------------------
     rnd = sub.add_parser(
         "render",
         help="Render a single image through the v0 pipeline (HEIC/JPG/PNG in, JPG/PNG out)",
     )
-    # CLI-1a C3: single argparse source shared with
+    # single argparse source shared with
     # `python -m summicron.render.convolve` (stdlib-only module, so the
     # renderer's numpy/scipy/PIL deps stay lazy in _cmd_render).
     from summicron.render._render_args import add_render_arguments
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     (console-script, ``python -m summicron.cli``, tests) can propagate
     via ``sys.exit(main())``.
 
-    P1.audit Item 2 fix-round (F1): the eval subcommand intercepts
+    The eval subcommand intercepts
     BEFORE parse_args because ``argparse.REMAINDER`` does not capture
     flag-like tokens that appear before any positional starts consuming.
     The natural form ``isummicron eval --input X --rendered Y --output Z``

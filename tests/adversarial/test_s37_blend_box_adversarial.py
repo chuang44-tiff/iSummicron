@@ -1,12 +1,11 @@
-"""s37 Tier B adversarial lens L2 "box" (locked-spec-s37-blend.md §2.2, §5 L2).
+"""Adversarial (box parity): attacks ``box_parity="odd"``.
 
-Attacks ``box_parity="odd"`` (R7, Q-C1 ``trans``): even zoomed sides anywhere
-(back or front block, every node, every real long edge), a rule that
-re-introduces the -0.5 px bias or the F1 seam (on synthetic CENTRED kernels
-only; real-kernel bias and the hard-disc wedge residual are P9 / report-only),
-the block-order trap (a common box before the resample), the S2 exact delta at
-ps < 0.95, ``is_delta`` re-derived from zoomed content, a point-like traced
-kernel skipping the wedges or the stamp, the front-bank row 0 losing its delta
+Attacks: even zoomed sides anywhere (back or front block, every node, every
+real long edge), a rule that re-introduces the -0.5 px bias or the seam at the
+image centre column (on synthetic CENTRED kernels only; real-kernel bias and
+the hard-disc wedge residual are report-only), the block-order trap (a common
+box before the resample), the exact focus delta at ps < 0.95, ``is_delta``
+re-derived from zoomed content, a point-like traced
 branch, a silent legacy box on tiled/gpu, legacy byte identity, and field
 dependence (12 bins, every node, 8 wedges, ``rot_deg`` unchanged, tails kept).
 
@@ -133,7 +132,7 @@ def _long_edges_for_every_z(N):
 def test_every_real_long_edge_gives_an_odd_unbiased_side(N):
     """Sweep EVERY distinct zoomed side Z >= 2 of the real boxes at real pixel
     scales (L / 5712): the odd side equals the renderer's scaled_ksize, the
-    centred-Gaussian centroid stays within 0.05 px (R7 / ceiling) and L1 = 1.
+    centred-Gaussian centroid stays within 0.05 px (ceiling) and L1 = 1.
     Legacy at every even Z >= 12 is the negative control (>= 0.5 px)."""
     g = _gauss(N)
     bank = _bank1(g)
@@ -496,7 +495,7 @@ def test_occlusion_on_point_like_node_rotates_under_odd(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 6. F1 seam, a miniature of the gated recipe (not the gate itself)
+# 6. Centre-column seam, a miniature of the gated recipe (not the gate itself)
 # ---------------------------------------------------------------------------
 
 def _seam(ref, node, parity, W=64, H=48, edge=24):
@@ -542,13 +541,13 @@ def test_mini_f1_seam_odd_side_control():
 # 7. engines: odd is refused on tiled/gpu unconditionally (never a silent box)
 # ---------------------------------------------------------------------------
 
-# s37 C1 (DEP-C3): test_odd_refused_on_fast_engines_even_at_native_or_folded
-# moved verbatim, split per engine, to tests/unit/test_s37_odd_engine_tiled.py
+# test_odd_refused_on_fast_engines_even_at_native_or_folded moved, split per
+# engine, to tests/unit/test_s37_odd_engine_tiled.py
 # and tests/unit/test_s37_odd_engine_gpu.py.
 
 
 # ---------------------------------------------------------------------------
-# 8. DEP-16 (fixed, R16.1): a zoomed side of 0 (tiny frames) renders under odd
+# 8. (fixed) a zoomed side of 0 (tiny frames) renders under odd
 # ---------------------------------------------------------------------------
 
 def test_tiny_frame_renders_under_odd_wherever_legacy_renders():

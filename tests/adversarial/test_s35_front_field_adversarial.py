@@ -1,11 +1,10 @@
-"""s35 Tier A adversarial, field lens: field dependence survives and extends
-to the front of focus.
+"""Adversarial field tests: field dependence survives and extends to the front
+of focus.
 
-Claims probed (locked-spec-s35.md §1 E4/E5/E10, §3 A5; CLAUDE.md "Field
-dependence is the product"):
+Claims probed:
 
 1. Per (signed depth node, radial bin, wedge) the front pass uses the traced
-   front kernel the spec names: ``kernels_front[ri, k]`` in file order, all
+   front kernel: ``kernels_front[ri, k]`` in file order, all
    12 radial bins, all 8 wedges, ``rot_deg = -(theta_a + 90 deg)`` unchanged,
    and the kernel arrives as-is (no crop to the back box, no clip, smoothing,
    mirroring or zeroed tail; only the documented pix_scale zoom).
@@ -30,7 +29,7 @@ dependence is the product"):
 
 Self-contained: every tensor is a small synthetic schema-2.0 file in
 ``tmp_path`` (R = 12 radial bins, D = 11 back nodes in a 61 px box, F = 12
-FH2 front nodes in a 183 px box); nothing under ``runs/`` is read. Renders
+front nodes in a 183 px box); nothing under ``runs/`` is read. Renders
 call ``convolve.render`` with ``front_focus=True`` and an explicit float64
 front mask (the pipeline's own interface into the front pass); bright pass
 off (``bright_thresh`` default 1e9) so the output is linear in the image.
@@ -235,7 +234,7 @@ def _rot_mut(k2d, a):
 
 def _expect_gather(img1, rows, provider, *, box, rc, wedge=None,
                    rotate=fx.rotate_renorm, ri_map=None):
-    """Independent Tier A gather of the single-channel linear image ``img1``.
+    """Independent gather of the single-channel linear image ``img1``.
 
     ``rows`` = [(weight, row)], row None = the focus delta. Per row: for every
     radial bin ri and wedge a, conv(mirror-padded img, rot_a(zoom(K[ri])))
@@ -335,16 +334,15 @@ def _mid(grid, d):
 def test_front_pass_feeds_every_traced_front_kernel_as_is_all_bins_all_wedges(
         tensors, monkeypatch):
     """Every active front row j reaches _apply_kernel TWICE per radial bin
-    (W2, RULINGS 2026-11-19: the front pass applies each traced front kernel
-    twice — the colour scatter and the coverage scatter, locked-spec-s35-
-    composite.md §2.3 / OB-5); since B4 (V2c, RULINGS 2026-11-20) it applies
-    it FOUR times: colour, coverage, inpaint colour and inpaint coverage
-    (OB-1 ii, the same FRONT kernel). ALL 12 radial bins x 4 applications
+    (the front pass applies each traced front kernel twice: the colour scatter
+    and the coverage scatter); with the inpaint it applies it FOUR times:
+    colour, coverage, inpaint colour and inpaint coverage (the same FRONT
+    kernel). ALL 12 radial bins x 4 applications
     per row, so 4 x 3R = 144 non-delta applications over the 3 active
     rows. In ALL FOUR calls each kernel equals the zoomed
     ``kernels_front[ri, j-1]`` of the FILE (no crop to the back box, clip,
     smoothing, mirror or reuse), and each call rotates at the wedge angles
-    -(theta_a + 90 deg) of the wedges that bin covers and nothing else — a
+    -(theta_a + 90 deg) of the wedges that bin covers and nothing else; a
     mutant feeding a different or modified kernel to either call fails."""
     raw = _raw(tensors["in"])
     rc = _rc(raw)
@@ -380,11 +378,11 @@ def test_front_pass_feeds_every_traced_front_kernel_as_is_all_bins_all_wedges(
     want_rows = [j for (w, j) in _front_rows(raw, z) if w >= 0.01 and j is not None]
     assert len(want_rows) == 3
     # expected kernel bases, in call order: row-major (row asc); inside a row
-    # the R colour calls (bin asc, the §2.3 colour scatter), then the same R
-    # bases again for the coverage calls (§2.3: coverage is the same call on
+    # the R colour calls (bin asc), then the same R
+    # bases again for the coverage calls (coverage is the same call on
     # (omega_j, omega_j, omega_j | 0 bright), always the L1 kernel).  Each
     # traced kernel is applied four times (colour, coverage, then the two
-    # V2c inpaint calls on u = 1 - m: same L1 kernel), 4 x 3R = 144.
+    # inpaint calls on u = 1 - m: same L1 kernel), 4 x 3R = 144.
     kinds = ("colour", "coverage", "inpaint_colour", "inpaint_coverage")
     expected = []
     for j in sorted(want_rows):

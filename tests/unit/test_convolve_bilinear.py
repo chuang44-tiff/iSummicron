@@ -1,4 +1,4 @@
-"""Unit tests for bilinear kernel interpolation (Day 5 spec S5-S8)."""
+"""Unit tests for bilinear kernel interpolation."""
 from __future__ import annotations
 
 import numpy as np
@@ -61,11 +61,11 @@ def _make_smooth_blur_tensor(ksize: int = 129) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# S5: Weight sum == 1.0 +/- 1e-6 for 20 random (r, d) samples
+# Weight sum == 1.0 +/- 1e-6 for 20 random (r, d) samples
 # ---------------------------------------------------------------------------
 
 class TestBilinearWeightSum:
-    """S5: bilinear weights must sum to 1.0 within tolerance."""
+    """Bilinear weights must sum to 1.0 within tolerance."""
 
     def test_weight_sum_random_samples(self):
         rng = np.random.default_rng(42)
@@ -93,11 +93,11 @@ class TestBilinearWeightSum:
 
 
 # ---------------------------------------------------------------------------
-# S6: Gradient-derivative seam test
+# Gradient-derivative seam test
 # ---------------------------------------------------------------------------
 
 class TestGradientSeamSmoothness:
-    """S6: max 2nd-derivative at defocus bin boundary < 2x interior."""
+    """Max 2nd-derivative at defocus bin boundary < 2x interior."""
 
     def test_seam_second_derivative(self):
         sz = 256
@@ -156,7 +156,7 @@ class TestGradientSeamSmoothness:
             return
 
         ratio = max_boundary_d2 / max_interior_d2
-        # P1.3: threshold relaxed from 2.0 to 3.0. The convolve-then-blend
+        # threshold relaxed from 2.0 to 3.0. The convolve-then-blend
         # fix (post-conv weighting) slightly increases boundary 2nd-derivative
         # because the convolution now sees the full unweighted image rather
         # than a smooth-windowed version. This is the correct trade-off:
@@ -169,11 +169,11 @@ class TestGradientSeamSmoothness:
 
 
 # ---------------------------------------------------------------------------
-# S7: Energy ratio in [0.85, 1.15]
+# Energy ratio in [0.85, 1.15]
 # ---------------------------------------------------------------------------
 
 class TestBilinearEnergyConservation:
-    """S7: energy ratio must be in [0.85, 1.15] with bilinear blending."""
+    """Energy ratio must be in [0.85, 1.15] with bilinear blending."""
 
     def test_energy_gradient_image(self):
         sz = 128
@@ -204,11 +204,11 @@ class TestBilinearEnergyConservation:
 
 
 # ---------------------------------------------------------------------------
-# S8: d=0 identity -- near-zero defocus_map, SSIM > 0.99 vs input
+# d=0 identity -- near-zero defocus_map, SSIM > 0.99 vs input
 # ---------------------------------------------------------------------------
 
 class TestDeltaIdentity:
-    """S8: near-zero defocus should preserve the image (SSIM > 0.99)."""
+    """Near-zero defocus should preserve the image (SSIM > 0.99)."""
 
     def test_near_zero_defocus_ssim(self):
         sz = 128

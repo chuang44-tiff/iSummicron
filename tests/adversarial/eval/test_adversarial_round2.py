@@ -1,13 +1,13 @@
-"""Adversarial round-2 tests for eval harness (post-Coder).
+"""Second set of adversarial tests for the eval harness.
 
-Attacks beyond §5 items 1-13 already covered in
+Attacks beyond the ones already covered in
 ``test_{fixtures,metrics}_adversarial.py``. Focus: sign correctness, donut
 PSFs, degenerate references, CLI end-to-end, numpy leaks in nested dicts,
 empty metrics tuple, annotation polarity contract, monotonicity under noise.
 
 Each test asserts either:
   - harness handles the edge correctly  (PASS → no real gap), or
-  - harness silently does the wrong thing  (FAIL → real gap, Coder owns the fix).
+  - harness silently does the wrong thing  (FAIL → real gap that needs a fix).
 
 If a test is written to document a baseline (not a bug), it is marked so.
 """
@@ -44,10 +44,10 @@ from tests.unit.eval.conftest import (
 
 
 # ============================================================================
-# Attack A — M3 sign correctness (post-mortem 1 pattern)
+# Attack A: M3 sign correctness
 # ============================================================================
 #
-# The spec says: "a flipped-polarity PSF shows up as sag_tan < 1 vs > 1, not
+# A flipped-polarity PSF must show up as sag_tan < 1 vs > 1, not
 # merely non-1". The existing test only checks magnitude. Build a synthetic
 # ellipse with KNOWN radial/tangential orientation and assert the sign.
 #
@@ -164,7 +164,7 @@ def test_round2_annular_psf_does_not_crash_ellipse_fit():
 # Attack C — M7 reference disc degenerate
 # ============================================================================
 #
-# Spec M7 uses disc #3 as reference. If reference ROI is empty (renderer bug)
+# M7 uses disc #3 as reference. If reference ROI is empty (renderer bug)
 # M7 must flag, not divide by zero or a tiny value. Existing tests cover
 # missing wrap disc but not missing reference.
 
@@ -180,7 +180,7 @@ def test_round2_m7_missing_reference_disc_flagged():
     assert result["finite_ok"] is True
     assert result["support_px"] >= 20
     assert np.isnan(result["diameter_ratio"])
-    # Flag must name the reference failure so TL probe can diagnose.
+    # Flag must name the reference failure so it can be diagnosed.
     assert "reference" in (result["flag"] or ""), (
         f"expected reference_* flag, got {result['flag']}"
     )
@@ -244,7 +244,7 @@ def test_round2_m4_monotonic_with_noise_still_high_rho():
 # ============================================================================
 # Attack E — score() with empty metrics tuple
 # ============================================================================
-# Spec §5 line 199 explicitly cut this as "solving a problem we don't have".
+# Deliberately not supported: "solving a problem we don't have".
 # Confirm the harness does not crash — returns only _meta.
 
 
@@ -304,7 +304,7 @@ def test_round2_score_output_json_dumpable_with_m3_list():
 # ============================================================================
 #
 # If a user hand-edits annotation so disc #3 has wrap_applied=true, what
-# happens? Spec says M2/M3/M4 filter wrap_applied discs out (correct); M7
+# happens? M2/M3/M4 filter wrap_applied discs out (correct); M7
 # iterates `wrap_applied=true` discs and reports the FIRST one. If disc #3 is
 # flagged, M7 measures disc #3 as the "wrap probe" — silently wrong.
 
@@ -361,7 +361,7 @@ def test_round2_m7_multiple_wrap_discs_flag_is_fragile():
 # Attack H — M2 on edge-cropped ellipse (center disc at the frame edge)
 # ============================================================================
 #
-# B's proposal had an edge-crop guard. If the "on-axis" disc is moved to the
+# There was a proposal for an edge-crop guard. If the "on-axis" disc is moved to the
 # edge (annotation hand-edited), the 64x64 ROI would clip. The ellipse fit
 # would see a truncated blob and report a bogus roundness < 1. There is no
 # M2 edge guard in the current impl. Whether this lands as a "real gap"
@@ -377,8 +377,8 @@ def test_round2_m2_clipped_on_frame_edge_silently_reports_nonround():
 
     Documented as a baseline: if M2 is ever used with a hand-edited
     annotation putting the 'on-axis' disc at a wall, the harness silently
-    reports a low roundness with no edge-crop warning. Not a P0 gap
-    (spec §2.1 pins disc #0 at (512,512)), but worth surfacing.
+    reports a low roundness with no edge-crop warning. Not a top-priority gap
+    (disc #0 is pinned at (512,512)), but worth surfacing.
     """
     h = w = 1024
     # Put a big disc ~radius 25 with center at (10, 512): half of it falls
@@ -399,8 +399,8 @@ def test_round2_m2_clipped_on_frame_edge_silently_reports_nonround():
     )
     val, flag = m2_roundness(rgb, ann)
     # Currently: no edge guard. Value will be < 1.0 (clipped half-disc).
-    # This test DOCUMENTS the baseline — adjust expectation if Coder adds
-    # edge guard in future round.
+    # This test DOCUMENTS the baseline; adjust the expectation if an
+    # edge guard is added.
     if flag is None:
         # Silent wrong answer.
         assert val < 1.0, f"expected clipped-edge M2 < 1, got {val}"
@@ -417,8 +417,8 @@ def test_round2_m2_clipped_on_frame_edge_silently_reports_nonround():
 def test_round2_m5_saturated_rendered_reports_low_sharpness_silently():
     """Rendered tile clipped to 1.0 over a wide area → gradient energy drops.
 
-    Spec cut the saturation flag. Document that M5 silently returns a
-    low ratio, NOT NaN. This is a known gap flagged in §5 cuts, not a
+    The saturation flag was cut. Document that M5 silently returns a
+    low ratio, NOT NaN. This is a known gap, not a
     regression.
     """
     h = w = 1024
@@ -447,7 +447,7 @@ def test_round2_m5_saturated_rendered_reports_low_sharpness_silently():
     }
     val, flag = m5_in_focus_sharpness(input_rgb, rendered_rgb, ann)
     # Baseline: saturated render yields M5 ≈ 0 with no saturation flag.
-    assert flag is None  # no saturation flag (cut per spec §12)
+    assert flag is None  # no saturation flag (cut on purpose)
     assert val < 0.05, f"saturated render should yield M5 near 0, got {val}"
 
 

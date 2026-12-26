@@ -1,14 +1,14 @@
-"""s37 Tier C, package C1 (locked-spec-s37-engines.md §2.1, §2.3, §3 C1 item 3).
+"""Tile schedule with box parity.
 
 ``slab_bank`` takes the keyword-only ``box_parity`` / ``bank_node``; the front
 executors thread ``box_parity``; ``render()`` no longer refuses odd on the fast
-engines (the engine stubs do, until C2/C3). Proof file:
+engines (the engine stubs refuse it until they support it). Proof file:
 
 (a) bank identity vs a reference-path CAPTURE (spies on the reference
     ``_build_basis_kernel`` / ``_apply_kernel`` / ``ndimage_rotate`` /
     ``_bright_stamp``; the convolutions are stubbed because only the kernels
     matter), both parities, even/odd zoomed sides, ps >= 0.95;
-(b) the E3 trap (front Route A passes a one-node view) with a ``bank_node``
+(b) the trap where the front equivalence path passes a one-node view, with a ``bank_node``
     negative control, planted deltas at back and front nodes, a low-ps case;
 (c) legacy: no keyword == ``legacy`` == ``legacy`` + ``bank_node``; exactly 9
     positionals and no keyword to the builder; sha literals captured at 3bf0b0b;
@@ -273,7 +273,7 @@ def test_bank_identity_vs_reference_capture(kind, box, ps, parity):
 
 
 # ---------------------------------------------------------------------------
-# (b) E3 trap, bank_node, planted deltas, low ps
+# (b) one-node view trap, bank_node, planted deltas, low ps
 # ---------------------------------------------------------------------------
 
 def _count(units):
@@ -285,7 +285,7 @@ def test_e3_trap_front_row_planted_delta_needs_bank_node():
     box, ps, j = 251, 2048 / REF, 3
     kf = _bank(box, 5).copy()
     kf[:, j] = _delta_kernel(box)                          # strict raw delta at row 3
-    # reference R10.4: only node 0 can be a delta under odd
+    # reference: only node 0 can be a delta under odd
     kb = cv._build_basis_kernel(0, j, True, np.linspace(0, 1, 5), kf, box, box,
                                 ps, _scaled_ksize(box, ps), box_parity="odd")
     assert cv._basis_is_delta(kf, 0, j, kb, "odd") is False
@@ -323,7 +323,7 @@ def test_low_ps_point_like_node_takes_wedges_under_odd():
     kb = cv._build_basis_kernel(0, 1, True, np.linspace(0, 1, 3), k, box, box, ps,
                                 _scaled_ksize(box, ps))
     frac = float(kb.max() / kb.sum())
-    assert 0.70 <= frac <= 0.88, frac                       # research D section 6 range
+    assert 0.70 <= frac <= 0.88, frac                       # expected range
     args = _bank_args(k, ps)
     leg = ts.slab_bank(1, **args)
     odd = ts.slab_bank(1, **args, box_parity="odd")
@@ -396,7 +396,7 @@ def _legacy_digest(kind, box, ps, n):
             "flags": fl.hexdigest()[:16]}
 
 
-# captured from the 3bf0b0b slab_bank BEFORE the C1 edit (see module docstring)
+# captured from the 3bf0b0b slab_bank BEFORE box_parity was added (see module docstring)
 _LEGACY_TABLE = {
     "('back', 183, 0.3585434173669468, 1)": {'n': 84, 'ndelta': 0, 'kernels': '7a548a4e56728b0e', 'stamped': '5c30579a6d3542ba', 'flags': 'b00e924473722510'},
     "('back', 183, 0.5, 2)": {'n': 84, 'ndelta': 0, 'kernels': '51b1515b5ef17e26', 'stamped': '93141de0d63d96b1', 'flags': 'b00e924473722510'},
@@ -465,7 +465,7 @@ def test_signature_is_keyword_only_with_legacy_defaults():
 # ---------------------------------------------------------------------------
 
 def test_render_odd_on_tiled_reaches_the_executor_not_a_refusal(monkeypatch):
-    # DEP-C2: the C1 refusal ("not supported by engine 'tiled' yet") is gone;
+    # the earlier refusal ("not supported by engine 'tiled' yet") is gone;
     # box_parity='odd' on the tiled engine now reaches the front executor.
     from tests.unit.test_s37_box_parity import _render, _scene, _tensor
     entered = []

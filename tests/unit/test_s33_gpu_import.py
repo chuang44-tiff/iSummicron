@@ -1,9 +1,9 @@
-"""S33 Tier C WP1: GPU engine import, isolation and availability tests.
+"""GPU engine import, isolation and availability tests.
 
 Runs in BOTH envs (it is not importorskip-guarded at module level): the plain
 ``isummicron`` env proves the package imports and renders without mlx; the
 dedicated mlx env makes the sentinel and the Metal-off check mandatory
-(G-C0: select them with ``-m gpu``).
+(select them with ``-m gpu``).
 """
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ def test_availability_none_when_usable_and_reason_when_metal_off():
 
 @pytest.mark.gpu
 def test_gpu_env_sentinel_fails_not_skips():
-    """With ISUMMICRON_REQUIRE_GPU=1, a missing mlx or Metal is a FAILURE (G-C0).
+    """With ISUMMICRON_REQUIRE_GPU=1, a missing mlx or Metal is a FAILURE.
     Without it this passes trivially (the gpu tests skip)."""
     if os.environ.get("ISUMMICRON_REQUIRE_GPU") != "1":
         return

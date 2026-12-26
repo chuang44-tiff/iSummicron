@@ -105,7 +105,7 @@ def test_artifacts_load_and_schema(lens):
     assert all(np.array_equal(k[r, 0], delta) for r in range(12))
     assert np.array_equal(t["radial_edges"], rk.RADIAL_EDGES)
     assert np.array_equal(t["defocus_ratios"], rk.DEFOCUS_RATIOS)
-    # s37 REPIN: the shipped back grid is the v3 retrace (rk.OBJECT_DISTANCES_M stays the 0.5.3 grid, O-D3)
+    # the shipped back grid is the v3 retrace (rk.OBJECT_DISTANCES_M stays the 0.5.3 grid)
     assert np.array_equal(t["object_distances_m"], np.array([0.7, 0.7526881720430108, 0.813953488372093, 0.8860759493670887, 0.9722222222222223, 1.0769230769230769, 1.206896551724138, 1.590909090909091, 2.333333333333333, 4.374999999999998, 20.0]))
     with np.load(_artifacts.default_tensor_path(lens), allow_pickle=False) as z:
         assert str(z["schema_version"]) == "2.0"

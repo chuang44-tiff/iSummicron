@@ -1,4 +1,4 @@
-"""Adversarial tests for Item B (tap-to-focus + wrap-around).
+"""Adversarial tests for tap-to-focus and wrap-around.
 
 Attacks: NaN tap pixel, OOB tap, NaN tap coords, closest-pixel tap (no wrap),
 farthest-pixel tap (massive wrap), 1×1 noise speck under 3×3 median.
@@ -97,12 +97,12 @@ def test_tap_with_nan_coord():
 # ---------------------------------------------------------------------------
 
 def test_tap_at_closest_pixel():
-    """IMG_6651: tap on a known-near pixel; verify shift moves anchor to focus
+    """Tap on a known-near pixel of a test photo; verify shift moves anchor to focus
     and wrap-mask covers ~no pixels (anchor IS the closest)."""
     if not HEIC.exists():
         pytest.skip("IMG_6651.HEIC fixture not present.")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
-    # Stuffed animal at (x=0.5, y=0.75) per spec — empirical 0.462m anchor.
+    # Stuffed animal at (x=0.5, y=0.75): empirical 0.462m anchor.
     shifted, anchor = apply_tap_focus_shift(
         depth_m, (0.5, 0.75), focus_target_m=FOCUS_M
     )
@@ -115,7 +115,7 @@ def test_tap_at_closest_pixel():
     wrap_count = int((raw_shift < FOCUS_M).sum())
     total = depth_m.size
     # Empirically a small minority of the scene is closer than the anchor
-    # (the stuffed animal is not strictly the closest pixel — the spec p2
+    # (the stuffed animal is not strictly the closest pixel: p2
     # is 0.43m vs tap median ~0.46m). Demand <15% wrap.
     assert wrap_count / total < 0.15, (
         f"wrap engaged on {wrap_count}/{total} = "
@@ -128,7 +128,7 @@ def test_tap_at_closest_pixel():
 # ---------------------------------------------------------------------------
 
 def test_tap_at_farthest_pixel():
-    """IMG_6651: tap on far center (~2.1m); verify many near pixels wrap."""
+    """Tap on far center (~2.1m) of a test photo; verify many near pixels wrap."""
     if not HEIC.exists():
         pytest.skip("IMG_6651.HEIC fixture not present.")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
@@ -144,7 +144,7 @@ def test_tap_at_farthest_pixel():
     )
     # No NaN/Inf
     assert np.isfinite(shifted).all()
-    # G3: invariant
+    # invariant
     assert (shifted >= FOCUS_M - 1e-5).all()
     # Defocus map sanity
     defocus = build_depth_defocus_map(shifted, FOCUS_M)
@@ -170,17 +170,16 @@ def test_tap_on_lidar_noise_speck():
 
 
 # ---------------------------------------------------------------------------
-# 7. Spec G5: defocus map mean on IMG_6651 with stuffed-animal tap is bounded
+# 7. defocus map mean on a test photo with stuffed-animal tap is bounded
 # ---------------------------------------------------------------------------
 
 def test_defocus_mean_under_tap_g5():
-    """Spec G5 (relaxed): 0.10 <= mean <= 0.70 for IMG_6651 tap @ (0.5, 0.75).
+    """Relaxed bound: 0.10 <= mean <= 0.70 for the stuffed-animal tap @ (0.5, 0.75).
 
-    NOTE: Spec § Gates G5 originally specified upper bound 0.55. Empirically
-    (this implementation) the mean is ~0.594 — below the failing PR4 baseline
-    of 0.97 (which is the load-bearing direction of the gate per the Source
-    column "PR4 reported 0.97 under degenerate anchor — new mean must be lower"),
-    but above 0.55. Coder-flagged deviation; see report.
+    NOTE: the upper bound was first set at 0.55. Empirically
+    (this implementation) the mean is ~0.594: below the failing earlier baseline
+    of 0.97 (which is the load-bearing direction of the check, since the new
+    mean must be lower than the one under a degenerate anchor), but above 0.55.
     """
     if not HEIC.exists():
         pytest.skip("IMG_6651.HEIC fixture not present.")
@@ -189,5 +188,5 @@ def test_defocus_mean_under_tap_g5():
     defocus = build_depth_defocus_map(shifted, FOCUS_M)
     mean = float(defocus.mean())
     assert 0.10 <= mean <= 0.70, f"defocus mean {mean:.4f} outside [0.10, 0.70]"
-    # Strict load-bearing gate: must be materially below PR4 baseline 0.97.
+    # Strict load-bearing check: must be materially below the earlier baseline 0.97.
     assert mean < 0.85, f"defocus mean {mean:.4f} not materially below PR4 0.97"

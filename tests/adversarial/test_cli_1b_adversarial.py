@@ -1,12 +1,10 @@
-"""CLI-1b Adversarial — try to BREAK the RenderOptions / render(stats=) /
+"""Adversarial: try to BREAK the RenderOptions / render(stats=) /
 _emit / _is_default_tensor / save + out_dir contract.
 
-Wrong-polarity focus (Post-mortem 1): the validator assumes "valid" means
+Wrong-polarity focus: the validator assumes "valid" means
 "in range and finite"; every numeric field is fed NaN / +-Inf / negative /
 zero, every enum gets case variants. Accepted-but-wrong values are pinned as
 ``xfail(strict=True, reason="BUG: ...")`` so a future fix flips them loudly.
-
-Spec: doc/plan/phase2/section10_cli-1b/locked-spec-CLI-1b.md
 """
 from __future__ import annotations
 
@@ -109,7 +107,7 @@ def test_valid_boundaries_accepted():
 
 
 def test_slab_batch_size_bool_true_accepted_by_design():
-    """Spec ruling: 'No bool rejection for slab_batch_size'. True == 1."""
+    """Rule: 'No bool rejection for slab_batch_size'. True == 1."""
     assert _ro(slab_batch_size=True).slab_batch_size is True
 
 
@@ -240,7 +238,7 @@ def test_is_default_tensor_path_variants(tmp_path):
     link = tmp_path / "link.npz"
     link.symlink_to(dflt)
     assert conv._is_default_tensor(link) is True  # resolve() follows symlinks
-    # A byte-identical COPY elsewhere is NOT the default (path-scoped by spec).
+    # A byte-identical COPY elsewhere is NOT the default (path-scoped by design).
     cp = tmp_path / "copy.npz"
     shutil.copyfile(dflt, cp)
     assert conv._is_default_tensor(cp) is False
@@ -403,7 +401,7 @@ def fake_pipeline(monkeypatch, tmp_path_factory):
 
     img, depth = _scene(32, 32)
     monkeypatch.setattr(conv, "load_image", lambda p: img.copy())
-    # s39b item 4: the default lens is a pinned registry entry, so the stand-in
+    # the default lens is a pinned registry entry, so the stand-in
     # must be a schema-2.0 tensor whose stored shas are the pins.
     _p = tmp_path_factory.mktemp("fake_v2") / "fake_v2.npz"
     np.savez(str(_p), **make_synthetic_v2_dict())
@@ -459,7 +457,7 @@ def test_diagnostics_center_ssim_none_without_focus(fake_pipeline, tmp_path):
     )
     d = res.diagnostics
     assert d.center_ssim is None
-    assert d.focus_fidelity is None  # Q-a: focus_xy=None -> no metrics
+    assert d.focus_fidelity is None  # focus_xy=None -> no metrics
     assert d.bright_pixels_pct > 0.0 and 0.0 < d.alpha_mean <= 1.0
 
 

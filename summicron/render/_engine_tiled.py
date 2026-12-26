@@ -1,16 +1,16 @@
-"""S33 Tier B: opt-in tiled overlap-save CPU engine for the layered gather.
+"""Opt-in tiled overlap-save CPU engine for the layered gather.
 
 ``tiled_layered_gather`` takes the kwargs of ``convolve._layered_gather_diffuse``
 (plus test-only ``threads`` and ``_tile_n``) and returns the same 5-tuple.
 ``convolve.render(engine="tiled")`` / ``--engine tiled`` call it (the switch is
 ``_resolve.resolve_engine``); the default path is the reference engine,
-byte-identical. Tier B contract (see the tier spec): hard ceilings against the
+byte-identical. Accuracy contract: hard ceilings against the
 reference on real scenes and charts at L1 gain <= 4; for the stress family, no
 worse than 1.5x the reference's float32 error against a float64 truth (p99.9 meets
 this everywhere measured; a few single-pixel maxima do not, see
 ``tests/unit/test_s33_tiled_stress_ratio.py``).
 
-Design (locked-spec-S33-tiled.md section 2):
+Design:
 
 * Output tiles of side T = N - K + 1 partition the frame; each tile is one
   N x N circular convolution (overlap-save) per kernel on the reflect-padded
@@ -18,7 +18,7 @@ Design (locked-spec-S33-tiled.md section 2):
 * The same kernel bank as the reference (``_tile_schedule.slab_bank``).
 * Weights on the fly from crops of the render's own maps; skips use the
   reference's global thresholds and exact-zero tile occupancy only.
-* Bright-sparse (provisional, ruling R-B3): a tile whose input window holds no
+* Bright-sparse (provisional): a tile whose input window holds no
   non-zero bright pixel has no bright inverse.
 * One thread pool per gather call; every pixel is owned by exactly one tile job
   with a fixed operation order, so the output does not depend on the thread
@@ -39,7 +39,7 @@ from summicron.render import _tile_schedule as ts
 from summicron.render import convolve as _cv
 
 _CHUNK = 2                      # C: units per batched inverse FFT (small: bounds per-thread
-                                # workspace; tiled peak RSS stays under the reference, R-B4)
+                                # workspace; tiled peak RSS stays under the reference)
 _SPEC_BATCH = 16                # kernels per batched forward FFT
 
 
@@ -63,9 +63,8 @@ def _kernel_spectra(arrays, n, labels=None, workers=1):
     out = np.empty((len(arrays), n, n // 2 + 1), dtype=np.complex64)
     for i0 in range(0, len(arrays), _SPEC_BATCH):
         chunk = arrays[i0:i0 + _SPEC_BATCH]
-        # SPEC AMENDMENT (user-ratified 2026-11-13, locked-spec-S33-tiled.md
-        # section 12, amending 2.3): kernel spectra may be float64 transforms
-        # stored as complex64. The image-side FFTs and the accumulation stay
+        # Kernel spectra may be float64 transforms stored as complex64. The
+        # image-side FFTs and the accumulation stay
         # float32 / complex64 (see _tile_spec).
         # float64 transform, rounded once to complex64: the kernel spectra are
         # reused by every tile, so their float32 round-off would be a systematic
@@ -132,7 +131,7 @@ def _update_best_donor(best_dist, best_d, best_b, d, sw_d, argmax_d_full,
 
 def _halo_spec(src, N):
     """rfft2 of a (h, w, C) window copied to the origin of a zero N x N buffer:
-    (C, N, N // 2 + 1) complex64 (the H-a masked spectra; same placement as
+    (C, N, N // 2 + 1) complex64 (the source-mask spectra; same placement as
     ``_tile_spec``)."""
     buf = np.zeros((src.shape[-1], N, N), dtype=np.float32)
     buf[:, : src.shape[0], : src.shape[1]] = np.moveaxis(src, -1, 0)
@@ -140,7 +139,7 @@ def _halo_spec(src, N):
 
 
 def _convolve_chunk_n(spectra_img, spectra_ker, K, th, tw, N):
-    """``_convolve_chunk`` for any channel count (the H-a masked job carries a
+    """``_convolve_chunk`` for any channel count (the masked job carries a
     4th, coverage channel)."""
     c = len(spectra_ker)
     ch = spectra_img[0].shape[0]
@@ -152,7 +151,7 @@ def _convolve_chunk_n(spectra_img, spectra_ker, K, th, tw, N):
 
 
 def _tile_mask_window(ctx, tile, sw_tile):
-    """The tile's H-a mask window ``M_d`` over its input window, or ``None``
+    """The tile's source-mask window ``M_d`` over its input window, or ``None``
     when the tile runs today's job (slab 0, or no mask effect: ``M == 1`` over
     the reach of the pixels that carry slab weight, or ``M == 0`` there, whose
     result is the unmasked fallback exactly)."""
@@ -172,7 +171,7 @@ def _tile_mask_window(ctx, tile, sw_tile):
 
 
 def _tile_unmasked_halo(ctx, tile, active, nd, has_b, win, wsafe):
-    """The unmasked diffuse / bright result of the tile (the H-a fallback;
+    """The unmasked diffuse / bright result of the tile (the masked job's fallback;
     computed only where it is read)."""
     K, N = ctx.K, ctx.N
     y0, y1, x0, x1 = tile
@@ -203,8 +202,8 @@ def _tile_unmasked_halo(ctx, tile, active, nd, has_b, win, wsafe):
 
 
 def _tile_job_halo(ctx, tile, sl, active, nd, has_b, wsum, sw_tile, Mw):
-    """s40 H-a for one tile of one slab ``d >= 1`` (locked-spec-r9.md §1, the
-    ``effmask2`` design): masked image spectra replace the unmasked ones (same
+    """``back_halo`` source mask for one tile of one slab ``d >= 1``:
+    masked image spectra replace the unmasked ones (same
     count), the mask's own spectrum rides as a 4th (coverage) channel of the
     diffuse inverse batch, the bright channel is NOT renormalised, and the
     unmasked fallback is computed only where ``r < 1`` on a pixel that carries
@@ -299,7 +298,7 @@ def _tile_job(ctx, ti):
     wsum = np.zeros((th, tw), dtype=np.float32)
     dwsum = np.zeros((th, tw), dtype=np.float32)
     active = []                      # (unit, w) of tile-active bank units
-    hats = {} if wt.dtype.kind == "f" else None     # s44: one hat per wedge
+    hats = {} if wt.dtype.kind == "f" else None     # one hat per wedge
     for u in ctx.units:
         if u.a is None:
             if not st.bpos[ti, u.ri]:
@@ -323,12 +322,12 @@ def _tile_job(ctx, ti):
     has_b = bool(st.has_bright[ti])
     nd = [x for x in active if x[0].a is not None]
     if ctx.halo is not None and ctx.d >= 1:
-        # s40 H-a: a tile whose mask window has no effect runs today's job below.
+        # back_halo: a tile whose mask window has no effect runs today's job below.
         Mw = _tile_mask_window(ctx, tile, sw_tile)
         if Mw is not None:
             _tile_job_halo(ctx, tile, sl, active, nd, has_b, wsum, sw_tile, Mw)
             return
-    C, Cb = ctx.output.shape[2], ctx.output_bright.shape[2]     # s42: any channel count
+    C, Cb = ctx.output.shape[2], ctx.output_bright.shape[2]     # any channel count
     conv_d = _convolve_chunk if C == 3 else _convolve_chunk_n
     conv_b = _convolve_chunk if Cb == 3 else _convolve_chunk_n
     out = np.zeros((C, th, tw), dtype=np.float32)
@@ -411,17 +410,17 @@ def tiled_layered_gather(
     ``(output, output_bright, weight_sum, delta_weight_sum, acc_alpha)``.
     ``threads`` and ``_tile_n`` are test-only.
 
-    s42: ``img_lin`` / the padded images may carry any number of channels
+    ``img_lin`` / the padded images may carry any number of channels
     (the edge layers pass colour + opacity); the bright pair may have its own
     count. ``src_mask`` needs exactly 3. ``exact_empty_skip`` skips a slab only
     when its weights are all exactly zero (default: today's threshold).
 
-    s40 H-a (``back_halo``, locked-spec-r9.md §1): ``src_mask`` is ``None``
+    ``back_halo`` (per-slab source mask): ``src_mask`` is ``None``
     (today's code path, byte-identical) or the tensor's ``object_distances_m``
     (an array, or a dict with key ``"od"``); every slab ``d >= 1`` then blurs
     only the sources behind ``M_d`` (see ``_tile_job_halo``).
     """
-    # s37 C2: validate (same messages as ``ts.slab_bank``); the keywords reach
+    # validate (same messages as ``ts.slab_bank``); the keywords reach
     # ``slab_bank`` only under odd (legacy call list unchanged).
     if not isinstance(box_parity, str) or box_parity not in ("legacy", "odd"):
         raise ValueError("box_parity must be 'legacy' or 'odd'")
@@ -500,7 +499,7 @@ def tiled_layered_gather(
     nt = len(tiles)
     holes_predicted = ts.predict_holes(slab_w, _cv._EMPTY_SKIP_THRESH)
     if _skip_holes:
-        # C7b: the front calls zero every pixel outside their read region
+        # the front calls zero every pixel outside their read region
         # themselves (the holes donors would be discarded), so the donor /
         # hole buffers (~14 planes at native) are never built. Inside the
         # region acc_alpha == 1.0, so no pixel there is ever a hole.
@@ -578,7 +577,7 @@ def tiled_layered_gather(
                 gmax_ri=stats.gmax_ri, gmax_ria=stats.gmax_ria,
                 bank_flags=bank_flags,
                 **_bp_kw,
-                # s44: blended wedges mean many more kernels; rotate on the threads
+                # blended wedges mean many more kernels; rotate on the threads
                 **({"stamp": any_bright, "pool": ex}
                    if wedge_idx.dtype.kind == "f" else {}),
             )
@@ -661,14 +660,9 @@ def tiled_layered_gather(
 
 
 # ---------------------------------------------------------------------------
-# s35 Tier C, package C2 (locked-spec-s35-engines.md §2.1 Route A): the tiled
-# front call. Everything below is an addition. Inside the 0.5.2 function
-# ``tiled_layered_gather`` the only edit is the C7b ``_skip_holes`` keyword and
-# its two holes-skip branches (departure DC-17, ACCEPTED BY USER 2026-12-01);
-# the 0.5.2 gather and every per-tile helper above are otherwise REUSED
-# UNCHANGED here.
-# This function reaches the front convolution through ``tiled_layered_gather``
-# alone and calls no reference convolution entry point (fact 5: never
+# The tiled front call. It reaches the front convolution through
+# ``tiled_layered_gather``
+# alone and calls no reference convolution entry point (never
 # ``_apply_kernel``, ``_scatter_one_slab_fixed_d_basis``,
 # ``_layered_gather_diffuse``, ``_build_image_fft_state``,
 # ``_fftconvolve_hoisted``, ``_irfft2_rows`` or ``_kernel_rfft2_staged``).
@@ -687,8 +681,8 @@ def tiled_front_call(
     _tile_n=None,
     box_parity="legacy",
 ):
-    """One front call of the tiled engine (Route A, locked-spec-s35-engines.md
-    §2.1): the UNCHANGED 0.5.2 :func:`tiled_layered_gather` driven with a
+    """One front call of the tiled engine:
+    the UNCHANGED :func:`tiled_layered_gather` driven with a
     ONE-ROW indicator weight stack and the kernel slice ``kf_all[:, j:j+1]``.
 
     ``kind`` is a test-spy label only — one of ``"colour"``, ``"coverage"``,
@@ -696,40 +690,40 @@ def tiled_front_call(
     for all four (the gather's own bank labels stay
     ``(0, ri, a | "delta", "diffuse" | "bright")``).
 
-    Route A facts (spec §0, facts 3-5):
+    How it works:
 
     * ``slab_w`` is the read-region indicator (float32 1.0 inside ``region``,
       0.0 outside), shape ``(1, H, W)``: inside the region the gather's
       ``out * sw_tile`` multiply is by exactly 1.0, so the tile output equals
       the reference's ``Σ w_ang·conv / max(Σ w_ang, 1e-8)`` up to FFT
       round-off. The joint-support flags ``(w_ang > 0) & (sw != 0)`` then
-      cannot clip spill (fact 3); the exact V2c output-side skip comes free
-      (fact 5, §2.2). No per-tile threshold, never a slab weight other than
-      the indicator (§2.2 forbidden list).
+      cannot clip spill; the exact output-side skip comes free.
+      No per-tile threshold, never a slab weight other than
+      the indicator.
     * ``kf_all[:, j:j+1]`` is a VIEW, never a copy of a different row and
       never a mirrored/flipped/reused back kernel: slab index 0 carries no
-      special meaning (fact 4) — ``_build_basis_kernel`` with ``use_idx=True``
-      reads ``kernels[ri, 0] == kf_all[ri, j]``, and the S2 delta / is_delta
+      special meaning: ``_build_basis_kernel`` with ``use_idx=True``
+      reads ``kernels[ri, 0] == kf_all[ri, j]``, and the focus-delta / is_delta
       branches are keyed on content under legacy and on the NODE index
-      under ``box_parity='odd'`` (s37 C2: this call passes ``bank_node=j``,
+      under ``box_parity='odd'`` (this call passes ``bank_node=j``,
       since the one-node view always shows d = 0), so row 0 (``_make_delta(Hf)``) still
       maps to the exact ``_make_delta(front_scaled)`` delta unit.
     * Front geometry only: ``K = front_scaled``, ``pad = front_pad``, its own
       N from ``tile_n_for_ksize`` and its own tile plan — never the back
-      pass's K/pf/pb/pad or tile plan (fact 6, §2.3).
+      pass's K/pf/pb/pad or tile plan.
     * Outside the read region the gather's holes path writes a donor or
-      ``img_lin`` (fact 5): the returned CONVOLVED arrays are ZEROED there
+      ``img_lin``: the returned CONVOLVED arrays are ZEROED there
       (``np.where(region, x, 0)``, by branch, never the holes donor or
-      ``img_lin``) before returning, as §2.1 requires. ``weight_sum`` is the
+      ``img_lin``) before returning. ``weight_sum`` is the
       gather's closed-form sum, ZEROED outside the read region like the
-      convolved arrays (``np.where(region, weight_sum, 0)``, CF FIX-3; the
-      §2.3 pair byte-equality gate compares the two calls of one pair, same
+      convolved arrays (``np.where(region, weight_sum, 0)``; a
+      test compares the two calls of one pair byte for byte, same
       region and same unit set).
 
     Returns ``(D, Bt, W_j)``: the diffuse result and the separate bright-stamp
     result of the one gather, each already ``max(wsum, 1e-8)``-divided by the
     gather itself (the executor must NOT divide again), and the closed-form
-    ``weight_sum`` for the §2.3 checks. ``threads`` / ``_tile_n`` are the
+    ``weight_sum``. ``threads`` / ``_tile_n`` are the
     gather's test-only hooks, passed through.
     """
     region = np.asarray(region, dtype=bool)
@@ -770,14 +764,14 @@ def tiled_front_call(
             **_bp,
         )
     )
-    # Zero outside the read region (§2.1; never the holes-path donor or
-    # img_lin). Inside, the ×1.0 indicator multiply is exact (fact 3).
-    # C7b: the ``np.where`` result is already float32, so ``astype`` does
+    # Zero outside the read region (never the holes-path donor or
+    # img_lin). Inside, the ×1.0 indicator multiply is exact.
+    # The ``np.where`` result is already float32, so ``astype`` does
     # not copy it a second time; the gather outputs die as soon as zeroed.
     D = np.where(region[..., None], output, 0).astype(np.float32, copy=False)
     del output
     Bt = np.where(region[..., None], output_bright, 0).astype(
         np.float32, copy=False)
     del output_bright
-    # CF FIX-3: zeroed outside the read region like the gpu executor (§2.1).
+    # zeroed outside the read region like the gpu executor.
     return D, Bt, np.where(region, weight_sum, 0).astype(np.float32, copy=False)

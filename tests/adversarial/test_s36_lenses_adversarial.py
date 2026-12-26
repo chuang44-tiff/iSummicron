@@ -124,17 +124,17 @@ def test_bridge_list_lenses_six_lenses_has_no_note(tmp_path):
     try:
         b.debugForce("six-lenses")
         rows = b.listLenses()
-        assert len(rows) == len(_core.lens_ids()) + 4  # the registry plus the stub's four synthetic lenses (s39b TL10)
+        assert len(rows) == len(_core.lens_ids()) + 4  # the registry plus the stub's four synthetic lenses
         for r in rows:
             keys = set(r) if r["id"] in ("35", "50") else set(r) - {"tag", "shownAs", "design", "maxLongEdge"}
             assert keys == {"id", "name", "focalMm", "fNumber", "citation", "line1", "line2", "apertureAssumed", "stripUrl"}
-            assert ("maxLongEdge" in r) == (_core.lens_cap_px(r["id"]) is not None)  # s41: the key is there iff the lens has a cap
+            assert ("maxLongEdge" in r) == (_core.lens_cap_px(r["id"]) is not None)  # the key is there iff the lens has a cap
             assert "\n" not in r["citation"]
     finally:
         b._close()
 
 
-# ---- two lenses with one focal length and f-number (s38 P1-GUI, items 8-10) ----
+# ---- two lenses with one focal length and f-number ----
 
 # ``json.dumps`` of the listLenses rows as shipped at 7a95472: the two lenses must not move by a byte.
 LENSES_35_50 = (
@@ -153,7 +153,7 @@ def _third_entry(lens_id="petzval35", **meta):
                                             "lens_citation": PETZVAL_CITATION, **meta})
 
 
-SHIPPED_IDS = ("35", "50")  # s39b (TL10): the required subset of the registry; further registry keys are not these tests' business
+SHIPPED_IDS = ("35", "50")  # the required subset of the registry; further registry keys are not these tests' business
 
 
 def _shipped_entries():
@@ -248,7 +248,7 @@ def _register_twin_of_50(monkeypatch, key="twin50"):
 
 
 def test_registry_twin_of_50_leaves_50_byte_identical_and_is_tagged(page, monkeypatch):
-    """s39b TL10 condition: a registered same-focal twin never renames or re-describes lens 50."""
+    """A registered same-focal twin never renames or re-describes lens 50."""
     _register_twin_of_50(monkeypatch)
     rows = [e.as_json() for e in lenses.list_lenses()]
     assert [r["id"] for r in rows][:2] == ["35", "50"] and "twin50" in [r["id"] for r in rows]

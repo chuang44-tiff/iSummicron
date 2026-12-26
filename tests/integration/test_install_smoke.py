@@ -1,4 +1,4 @@
-"""Install-smoke test (P1.audit Item 1).
+"""Install-smoke test.
 
 Builds the wheel via ``python -m build``, installs into a clean temp venv
 with NO extras, and asserts that the active CLI/render modules import

@@ -1,4 +1,4 @@
-"""S22 S1: bright-pass stamp (`_bright_stamp`, `bright_stamp_gain` threading)."""
+"""Bright-pass stamp (`_bright_stamp`, `bright_stamp_gain` threading)."""
 from __future__ import annotations
 
 import numpy as np

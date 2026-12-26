@@ -28,12 +28,12 @@ _STAGE_RULES: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), c) for 
     (r"^diopter:", "prepare"),
     (r"^bright-pass thr\b", "prepare"),
     (r"^Rendering \(", "prepare"),
-    # s35 front-of-focus lines (0.5.3). front-focus is the analysis before the slabs. front-pass and
+    # front-of-focus lines (0.5.3). front-focus is the analysis before the slabs. front-pass and
     # front-composite are printed when the front pass ENDS, so they are the finish. No new stage.
     (r"^front-focus:", "prepare"),
-    # s40 (0.5.5) back_halo notes (on; auto -> off at the memory guard or for a strong blur): before the slabs.
+    # back_halo notes (0.5.5: on; auto -> off at the memory guard or for a strong blur): before the slabs.
     (r"^note: back_halo\b", "prepare"),
-    # s42 (0.6.0) edge_layers: the layers line, or why they are off: before the slabs.
+    # edge_layers (0.6.0): the layers line, or why they are off: before the slabs.
     (r"^(note|render): edge_layers\b", "prepare"),
     (r"^Warning: edge_layers\b", "finish"),       # low total energy, printed after the gathers
     (r"^front-pass:", "finish"),

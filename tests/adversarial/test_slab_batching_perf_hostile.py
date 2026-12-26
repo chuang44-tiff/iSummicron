@@ -1,9 +1,9 @@
-"""R-perf-1 I1+I2 — hostile tests for slab-batching + streaming holes-fill.
+"""Hostile tests for slab-batching + streaming holes-fill.
 
-Adversarial probes against the Coder's claim that slab-batching is bit-exact
+Adversarial probes against the claim that slab-batching is bit-exact
 across batch sizes for the canonical bench scene. We attack:
 
-(a) Wrong-polarity depth (REQUIRED per Adversarial Rules) — focus FAR rather
+(a) Wrong-polarity depth (mandatory): focus FAR rather
     than NEAR, with the slab-w validity mask and tie-break unchanged.
 (b) is_delta mixed slabs — d=0 delta, d>=1 gaussian; bit-exactness across
     batch sizes proves the per-(d, ri) `kernel_base` build is not stale-cached
@@ -13,7 +13,7 @@ across batch sizes for the canonical bench scene. We attack:
 (d) `--slab-batch-size` hard guards — 0, negative, and pathological large
     values must raise ValueError.
 (e) D=1 degenerate — single-slab tensor renders or raises cleanly, no NaN.
-(f) Stdout-byte-identical (G1 contract) — the
+(f) Stdout-byte-identical: the
     `layered_gather: active_slabs=...` print line must match across batch
     sizes (active_count, acc_alpha mean ≥3 decimal, holes count).
 (g) RSS non-regression — batch_size=1 must NOT peak above batch_size=4 by
@@ -24,7 +24,7 @@ constructs a depth map where the subject is at the FAR boundary (~20 m) and
 the background is NEAR (~0.7 m). The focus_distance_m in the synthetic
 tensor sits at the near end (0.7 m), so this scene puts the in-focus content
 at the far end of the depth — opposite of the conventional "subject near,
-background far" polarity that Day-1 post-mortem tests covered.
+background far" polarity that earlier tests covered.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ _DR_D11 = np.linspace(0, 1, 11, dtype=np.float64)
 
 
 def _tensor_d11_mixed_delta(ksize: int = 33) -> dict:
-    """D=11 tensor: d=0 is delta (P1.9 S2 convention), d>=1 are gaussians.
+    """D=11 tensor: d=0 is delta (the delta guard convention), d>=1 are gaussians.
 
     Distinct sigma per d so cross-batch determinism is sensitive to ANY
     stale-cache or repeat-compute on the (d, ri) → kernel_base hand-off.
@@ -79,7 +79,7 @@ def _tensor_d11_mixed_delta(ksize: int = 33) -> dict:
 
 # ---------------------------------------------------------------------------
 # (a) WRONG-POLARITY: focus at FAR end of depth (subject far, bg near).
-#     Adversarial Rules require at least one wrong-polarity fixture.
+#     At least one wrong-polarity fixture is mandatory.
 # ---------------------------------------------------------------------------
 
 
@@ -137,7 +137,7 @@ def test_mixed_is_delta_invariant_to_batch_size(batch_size):
 
 def test_cancel_set_before_first_slab_raises_cancelled_error():
     """`cancel.set()` before render starts → first slab loop iteration
-    raises CancelledError (the loop's checkpoint at convolve.py :1585).
+    raises CancelledError (the slab loop's checkpoint in convolve.py).
     Verify no leaked accumulator state masquerades as a NaN-free output."""
     rng = np.random.default_rng(42)
     H, W = 48, 48
@@ -210,7 +210,7 @@ def test_slab_batch_size_pathologically_large_rejected():
 
 def test_module_default_constant_is_1():
     """Documents the default contract: module-level _SLAB_BATCH_SIZE = 1
-    (R-native-mem item 1; locked-spec-mem.md §3.1)."""
+    (see the native-memory work)."""
     assert _SLAB_BATCH_SIZE == 1, (
         f"default slab batch size drifted: expected 1, got {_SLAB_BATCH_SIZE}"
     )
@@ -248,7 +248,7 @@ def test_d1_single_slab_does_not_produce_nan():
 
 
 # ---------------------------------------------------------------------------
-# (f) Stdout-byte-identical (G1 contract) for the active_slabs/acc_alpha line.
+# (f) Stdout-byte-identical for the active_slabs/acc_alpha line.
 # ---------------------------------------------------------------------------
 
 
@@ -264,7 +264,7 @@ def _capture_layered_print(img, tensor, depth_m, batch_size):
 
 
 def test_stdout_layered_print_invariant_to_batch_size():
-    """G1 contract: the
+    """The
     `layered_gather: active_slabs=N/D, acc_alpha mean=X.XXX, holes=K pixels`
     line must be byte-identical across batch sizes (active_count + acc_alpha
     rounded to 3 decimals + holes count are all batch-size-invariant)."""
@@ -304,7 +304,7 @@ def _peak_rss_mb_during(callable_):
 
 def test_rss_does_not_regress_at_batch_size_1():
     """batch_size=1 must NOT cost more peak RSS than batch_size=4: smaller
-    batches are the whole point of I1's streaming holes-fill. A regression
+    batches are the whole point of the streaming holes-fill. A regression
     here means the per-batch `del + gc.collect` is leaking buffers."""
     rng = np.random.default_rng(7)
     H, W = 256, 256  # large enough for the working-set delta to be measurable

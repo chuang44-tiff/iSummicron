@@ -1,13 +1,10 @@
-"""P1.10 region-aware bright-pass — Adversarial-round HOSTILE probes.
+"""Region-aware bright-pass: HOSTILE probes.
 
-Companion to ``tests/adversarial/test_convolve_region_brightpass_adversarial.py``
-(Coder-authored T8-T12). This file targets the gaps the Coder did NOT cover —
-wrong-polarity, three-flag adversary, layered-gather + region-aware, boundary
-values, sparse / bimodal / extreme inputs, validator typing edge cases, HDR/LDR
-consistency, and concurrency with peak / r_blend / depth_m paths.
-
-Mandatory wrong-polarity fixture per ``DevTeam.iSummicron.md`` § Adversarial
-Rules. Probe numbers track the Adversarial brief's hostile-probe checklist.
+Companion to ``tests/adversarial/test_convolve_region_brightpass_adversarial.py``.
+This file targets the gaps that one does not cover: wrong-polarity,
+three-flag adversary, layered-gather + region-aware, boundary values, sparse /
+bimodal / extreme inputs, validator typing edge cases, HDR/LDR consistency, and
+concurrency with peak / r_blend / depth_m paths.
 """
 from __future__ import annotations
 
@@ -44,7 +41,7 @@ def _blur_tensor(k: int = 33) -> dict:
     }
 
 
-# Probe #1 — MANDATORY wrong-polarity: dim Gaussian on bright background.
+# Probe #1: MANDATORY wrong-polarity: dim Gaussian on bright background.
 # White top-hat is unidirectional; dark spot in bright field must NOT trigger
 # the detector. Floor (0.10) is the only contribution → bw_region ≈ 0.10·bw_lum.
 def test_hostile_wrong_polarity_dark_spot_on_bright_field():
@@ -69,7 +66,7 @@ def test_hostile_wrong_polarity_dark_spot_on_bright_field():
     )
 
 
-# Probe #2 — three-flag adversary: max region_size + zero floor + median norm.
+# Probe #2: three-flag adversary: max region_size + zero floor + median norm.
 def test_hostile_three_flag_adversary_no_crash_no_nan():
     """All three new flags pinned to extreme values simultaneously."""
     rng = np.random.default_rng(2)
@@ -87,12 +84,12 @@ def test_hostile_three_flag_adversary_no_crash_no_nan():
     assert np.all(np.isfinite(lin)), "extreme triple combo must not produce NaN/Inf"
 
 
-# Probe #3 — bright_thresh=1e9 (default) + region_size>0: detector still runs
+# Probe #3: bright_thresh=1e9 (default) + region_size>0: detector still runs
 # (wasted compute), but output must be valid (bw_lum=0 → bw_region=0).
 def test_hostile_thresh_1e9_default_with_region_size_runs_and_zeros():
     """When bright_thresh defaults to 1e9 (Python API default) but region_size
     is enabled, the detector runs but bw_lum ≈ 0 → bright_weight ≈ 0 → output
-    matches the no-bright-pass path. Documents the Skeptic R1 §3 #1 wasted-compute
+    matches the no-bright-pass path. Documents the wasted-compute
     concern."""
     rng = np.random.default_rng(3)
     img = rng.uniform(0.0, 0.95, (64, 64, 3)).astype(np.float32)
@@ -111,8 +108,8 @@ def test_hostile_thresh_1e9_default_with_region_size_runs_and_zeros():
     np.testing.assert_allclose(lin, lin_ref, atol=1e-5)
 
 
-# Probe #4 — layered_gather + region-aware: both bright-pass call sites
-# (padded L953 + unpadded L1232) consume the new kwargs; verify no stale value.
+# Probe #4: layered_gather + region-aware: both bright-pass call sites
+# (padded and unpadded) consume the new kwargs; verify no stale value.
 def test_hostile_layered_gather_with_region_aware():
     rng = np.random.default_rng(4)
     img = rng.uniform(0.0, 0.95, (64, 64, 3)).astype(np.float32)
@@ -128,7 +125,7 @@ def test_hostile_layered_gather_with_region_aware():
     assert lin.sum() > 0.0
 
 
-# Probe #5 — boundary value: region_size=1.
+# Probe #5: boundary value: region_size=1.
 # 1×1 structuring element → opening = identity → top-hat = 0 everywhere
 # → th_norm = 0 → th_clipped = floor → bw_region = floor · bw_lum.
 def test_hostile_region_size_one_collapses_to_floor_times_bw_lum():
@@ -138,7 +135,7 @@ def test_hostile_region_size_one_collapses_to_floor_times_bw_lum():
     np.testing.assert_allclose(bw1, 0.10 * bw0, atol=1e-6)
 
 
-# Probe #5 — boundary: region_size=255 (max allowed).
+# Probe #5: boundary: region_size=255 (max allowed).
 def test_hostile_region_size_max_255_finite():
     rng = np.random.default_rng(5)
     lum = rng.uniform(0.0, 2.0, (96, 96)).astype(np.float32)
@@ -148,7 +145,7 @@ def test_hostile_region_size_max_255_finite():
     assert bw.min() >= 0.0 and bw.max() <= 1.0
 
 
-# Probe #5 — boundary: norm_pct=50.0 (median anchor) + bright-dominant image.
+# Probe #5: boundary: norm_pct=50.0 (median anchor) + bright-dominant image.
 def test_hostile_norm_pct_50_bright_dominant():
     """Median anchor on bright-dominant scene: half of top-hat values are
     ≥ anchor, so many pixels saturate at 1.0 → bw_region tracks bw_lum."""
@@ -161,10 +158,10 @@ def test_hostile_norm_pct_50_bright_dominant():
     assert bw.max() <= 1.0
 
 
-# Probe #5 — boundary: norm_pct=100.0 (max anchor).
+# Probe #5: boundary: norm_pct=100.0 (max anchor).
 def test_hostile_norm_pct_100_max_anchor():
     """Max anchor reduces single-outlier sensitivity at the cost of mid-bright
-    bloom range — output must remain finite and bounded."""
+    bloom range; output must remain finite and bounded."""
     rng = np.random.default_rng(7)
     lum = rng.uniform(0.0, 2.0, (96, 96)).astype(np.float32)
     lum[48, 48] = 10.0  # outlier
@@ -173,7 +170,7 @@ def test_hostile_norm_pct_100_max_anchor():
     assert 0.0 <= bw.min() and bw.max() <= 1.0
 
 
-# Probe #6 — degenerate shapes: 0×0, 1×1 (covered T9), 2×2, 7×7.
+# Probe #6: degenerate shapes: 0×0, 1×1, 2×2, 7×7.
 @pytest.mark.parametrize("shape", [(0, 0), (2, 2), (7, 7), (1, 16), (16, 1)])
 def test_hostile_degenerate_shapes_no_crash(shape):
     lum = np.full(shape, 1.5, dtype=np.float32)
@@ -184,7 +181,7 @@ def test_hostile_degenerate_shapes_no_crash(shape):
     assert bw.shape == shape
 
 
-# Probe #7 — sparse saturation: single bright pixel on dim plate.
+# Probe #7: sparse saturation: single bright pixel on dim plate.
 def test_hostile_sparse_single_bright_pixel():
     """One bright pixel out of 4096: detector fires there, anchor is the bright
     pixel itself, neighborhood is zero → bw at LED ≈ 1.0; corners ≈ 0."""
@@ -196,7 +193,7 @@ def test_hostile_sparse_single_bright_pixel():
     assert bw[0, 0] < 1e-3, f"corner must be ~0, got {bw[0, 0]:.4f}"
 
 
-# Probe #8 — bimodal image: half lum=0, half lum=10. Top-hat should fire only
+# Probe #8: bimodal image: half lum=0, half lum=10. Top-hat should fire only
 # on the bright side, and only near the boundary (interior is uniform-bright).
 def test_hostile_bimodal_image_boundary_only():
     lum = np.zeros((64, 128), dtype=np.float32)
@@ -210,7 +207,7 @@ def test_hostile_bimodal_image_boundary_only():
     assert bw[32, 64] > 0.05  # fires somewhere near boundary
 
 
-# Probe #9 — all-finite-but-extreme: float32 max/2 throughout.
+# Probe #9: all-finite-but-extreme: float32 max/2 throughout.
 def test_hostile_extreme_finite_values_no_overflow():
     """Constant lum at fp32 max/2: opening = identity → top-hat = 0 → output
     = floor·bw_lum (bw_lum = 1.0 since lum >> T+K)."""
@@ -220,7 +217,7 @@ def test_hostile_extreme_finite_values_no_overflow():
     np.testing.assert_allclose(bw, 0.10, atol=1e-5)
 
 
-# Probe #10 — NaN at exact percentile-99 location: nanpercentile must rescue.
+# Probe #10: NaN at exact percentile-99 location: nanpercentile must rescue.
 def test_hostile_nan_at_p99_location_does_not_poison_anchor():
     """Single NaN injected at the would-be percentile-99 location: the global
     anchor is computed via nanpercentile and survives; output remains finite
@@ -237,9 +234,9 @@ def test_hostile_nan_at_p99_location_does_not_poison_anchor():
     assert np.isfinite(bw[50, 50])
 
 
-# Probe #11 — validator typing: bool / np.int64 / np.float32 / 31.0
+# Probe #11: validator typing: bool / np.int64 / np.float32 / 31.0
 def test_hostile_validator_rejects_bool_true():
-    """Coder defensive note: bool is subclass of int; explicit reject."""
+    """bool is subclass of int; explicit reject."""
     img = np.zeros((16, 16, 3), dtype=np.float32)
     dm = np.zeros((16, 16), dtype=np.float32)
     with pytest.raises(ValueError, match="bright_pass_region_size"):
@@ -255,7 +252,7 @@ def test_hostile_validator_rejects_bool_false():
 
 
 def test_hostile_validator_accepts_np_int64():
-    """np.int64 is np.integer subclass — accepted (probe-confirmed)."""
+    """np.int64 is np.integer subclass, accepted (probe-confirmed)."""
     img = np.zeros((16, 16, 3), dtype=np.float32)
     dm = np.zeros((16, 16), dtype=np.float32)
     # Should not raise.
@@ -269,14 +266,14 @@ def test_hostile_validator_accepts_np_float32_floor():
 
 
 def test_hostile_validator_rejects_integer_valued_float():
-    """31.0 is rejected (must be true int per spec § 8)."""
+    """31.0 is rejected (must be true int)."""
     img = np.zeros((16, 16, 3), dtype=np.float32)
     dm = np.zeros((16, 16), dtype=np.float32)
     with pytest.raises(ValueError, match="bright_pass_region_size"):
         render_with_defocus(img, _blur_tensor(k=9), dmap=dm, bright_pass_region_size=31.0)
 
 
-# Probe #12 — HDR vs LDR consistency: same shape (point light), different peak.
+# Probe #12: HDR vs LDR consistency: same shape (point light), different peak.
 def test_hostile_hdr_ldr_consistency_after_q99_norm():
     """Top-hat is amplitude-sensitive, but per-scene q99 normalization should
     rescue HDR vs LDR consistency for the SHAPE of the bloom (not the absolute
@@ -292,12 +289,12 @@ def test_hostile_hdr_ldr_consistency_after_q99_norm():
     # The HDR center saturates the smoothstep; LDR is on the knee. Both fire
     # on the detector (top-hat fully saturates within the bright dot vs zero bg).
     assert bw_hdr[64, 64] > 0.9
-    # LDR center should still bloom positively (not zero) — top-hat fires the
+    # LDR center should still bloom positively (not zero): top-hat fires the
     # same shape, only the smoothstep amplitude differs.
     assert bw_ldr[64, 64] > 0.4
 
 
-# Probe #13 — concurrent r_blend_strength sweep + region-aware (no crash).
+# Probe #13: concurrent r_blend_strength sweep + region-aware (no crash).
 @pytest.mark.parametrize("rb", [0.0, 0.20, 0.50])
 def test_hostile_r_blend_with_region_aware(rb):
     rng = np.random.default_rng(13)
@@ -310,7 +307,7 @@ def test_hostile_r_blend_with_region_aware(rb):
     assert np.all(np.isfinite(lin))
 
 
-# Probe #15 — concurrent monocular depth_m path (DA2-like): same render() entry,
+# Probe #15: concurrent monocular depth_m path (DA2-like): same render() entry,
 # no separate code path, but verifies depth_m + region-aware does not crash.
 def test_hostile_depth_m_monocular_with_region_aware():
     rng = np.random.default_rng(15)

@@ -1,4 +1,4 @@
-"""s37 A2: the committed v3 tensor manifest is repo-relative, consistent and matches the bytes."""
+"""The committed v3 tensor manifest is repo-relative, consistent and matches the bytes."""
 from __future__ import annotations
 
 import hashlib

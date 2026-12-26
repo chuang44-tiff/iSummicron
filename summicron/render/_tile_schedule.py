@@ -1,11 +1,11 @@
-"""S33 Tier B: tile schedule shared by the CPU tiled engine (and, later, Tier C).
+"""Tile schedule shared by the CPU tiled engine and the GPU engine.
 
 Holds everything that decides WHAT a tiled gather computes, with no FFT and no
 threads: the FFT-side table, the output-tile plan, per-tile weight crops, the
 global-skip statistics, the per-slab kernel bank (``slab_bank``) and the hole
 prediction. ``summicron.render._engine_tiled`` executes it.
 
-Rules (locked-spec-S33-tiled.md section 2):
+Rules:
 
 * K is the side of the built kernel; halo and window origin come ONLY from K
   (never from measured kernel support).
@@ -195,7 +195,7 @@ def _segments_one(ri_lo, wt, lo, hi, nr, na, nz=None, want_max=True):
 def tile_stats_row(radial_frac_map, wedge_idx, r_centers, tile, bright_padded, K):
     """Statistics of one tile: ``(bmax, bpos, wmax, wpos, has_bright)``.
 
-    WP5: identical outputs to the per-(ri, a) loop over ``wedge_weight``.
+    Identical outputs to the per-(ri, a) loop over ``wedge_weight``.
     ``w_ang = basis * (wedge == a)`` is ``basis`` inside wedge ``a`` and exactly
     0 elsewhere, and ``basis >= 0``, so ``max(w_ang)`` is the max of ``basis``
     over the wedge's pixels (0 for an absent wedge) and ``(w_ang > 0).any()`` is
@@ -307,12 +307,12 @@ def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
     ``(w > 0) & (sw != 0)`` set is non-empty anywhere in the frame. The wedge
     count is ``gmax_ria.shape[1]``.
 
-    s44: ``stamp=False`` leaves ``kernel_bright`` None (no tile has bright
+    ``stamp=False`` leaves ``kernel_bright`` None (no tile has bright
     content, nothing reads it); ``pool`` rotates on its threads.
 
-    s37 C1: ``box_parity`` (keyword-only; "legacy" default) and ``bank_node``.
+    ``box_parity`` (keyword-only; "legacy" default) and ``bank_node``.
     Under "odd" the builder gets ``box_parity="odd"`` and ``is_delta`` is the
-    R10.4 definition ``_cv._basis_is_delta`` on the node's identity:
+    ``_cv._basis_is_delta`` definition on the node's identity:
     ``bank_node`` when given, else ``d``. Front calls pass a one-node view of
     the front bank (d is always 0 there), so they must pass ``bank_node=j``;
     the node is never inferred from index 0 of a view. ``bank_node`` is read
@@ -363,7 +363,7 @@ def slab_bank(d, *, nr, kernels, defocus_ratios, kH, kW, pix_scale,
         a = u.a
         if na == _cv.N_ANG:
             theta_a = (a + 0.5) * (2 * np.pi / _cv.N_ANG) - np.pi
-        else:                                   # s44: the blended wedges
+        else:                                   # the blended wedges
             theta_a = (a + 0.5) * (2 * np.pi / na) - np.pi
         rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
         rotated = _cv.ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)

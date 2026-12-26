@@ -1,10 +1,8 @@
-"""P0.2 — radial/depth decoupling in ``summicron.render.convolve``.
+"""Radial/depth decoupling in ``summicron.render.convolve``.
 
 Each (defocus_bin, radial_slab) pair now consumes its own kernel and the
 renderer selects that kernel by the pixel's SPATIAL position (via a
 precomputed ``radial_frac_map``) rather than by the defocus bin index.
-
-LOCKED SPEC: ``doc/plan/phase0/section10/locked-spec-radial-decouple.md``.
 """
 from __future__ import annotations
 
@@ -58,7 +56,7 @@ def _load_v3_tensor_or_skip() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# T1 — radial_frac_map center and corners, square + odd-dim
+# radial_frac_map center and corners, square + odd-dim
 # ---------------------------------------------------------------------------
 
 class TestRadialFracMapCenterAndCorners:
@@ -81,7 +79,7 @@ class TestRadialFracMapCenterAndCorners:
 
 
 # ---------------------------------------------------------------------------
-# T2 — effective kernel at (512,512) is near-delta on v3 + zero defocus
+# effective kernel at (512,512) is near-delta on v3 + zero defocus
 # ---------------------------------------------------------------------------
 
 class TestEffectiveKernelCenterIsNearDelta:
@@ -101,12 +99,12 @@ class TestEffectiveKernelCenterIsNearDelta:
 
 
 # ---------------------------------------------------------------------------
-# T3 — effective kernel at corner differs from center
+# effective kernel at corner differs from center
 # ---------------------------------------------------------------------------
 
 class TestEffectiveKernelCornerDiffersFromCenter:
     def test_l1_distance_gt_0p05(self):
-        """Physical invariant (P0.2 decoupling): center pixel and corner pixel
+        """Physical invariant (radial decoupling): center pixel and corner pixel
         receive DIFFERENT effective kernels.
 
         History: pre-fftshift fix in ``summicron/psf_model/otf_norm.py``, this
@@ -121,11 +119,11 @@ class TestEffectiveKernelCornerDiffersFromCenter:
         reflects the GENUINE physical difference in kernel shape between
         the two radial slabs (~0.12 on the current v3 tensor). Threshold
         is 0.05 — decisively above the ~0.01 numerical-round-off floor
-        and robust to tensor regeneration within the same spec.
+        and robust to tensor regeneration with the same design.
         """
         tensor = _load_v3_tensor_or_skip()
         H = W = 1024
-        # P1.9.1: dmap must be >= D_KNEE (0.10) so α=0 and convolution runs.
+        # dmap must be >= D_KNEE (0.10) so α=0 and convolution runs.
         # At dmap=0 the α blend returns the sharp input bit-exactly, collapsing
         # both center and corner to identity responses.
         defocus_map = np.full((H, W), 0.5, dtype=np.float32)
@@ -146,7 +144,7 @@ class TestEffectiveKernelCornerDiffersFromCenter:
 
 
 # ---------------------------------------------------------------------------
-# T4 — selection uses spatial radial, not defocus
+# selection uses spatial radial, not defocus
 # ---------------------------------------------------------------------------
 
 def _make_distinguishable_tensor(ksize: int = 129) -> dict:
@@ -158,7 +156,7 @@ def _make_distinguishable_tensor(ksize: int = 129) -> dict:
     visibly different effective kernels (the test checks L1 distance of
     the extracted impulse response).
 
-    P1.3 note: the old version used offset-delta kernels which broke
+    Note: the old version used offset-delta kernels which broke
     the renderer's energy gate after the convolve-then-blend fix.
     Centered Gaussians are physically realistic and compatible with
     post-convolution weighting.
@@ -188,7 +186,7 @@ class TestSelectionUsesSpatialRadialNotDefocus:
     def test_center_and_corner_select_different_kernels(self):
         tensor = _make_distinguishable_tensor()
         H = W = 256
-        # P1.9.1: dmap must be >= D_KNEE (0.10) so α=0 and convolution runs.
+        # dmap must be >= D_KNEE (0.10) so α=0 and convolution runs.
         # At dmap=0 the α blend returns the sharp input, making center and
         # corner effective kernels both identity — defeats the test premise.
         dmap = np.full((H, W), 0.5, dtype=np.float32)
@@ -228,7 +226,7 @@ class TestSelectionUsesSpatialRadialNotDefocus:
 
 
 # ---------------------------------------------------------------------------
-# T5 — radial_frac_map bounds and dtype
+# radial_frac_map bounds and dtype
 # ---------------------------------------------------------------------------
 
 class TestRadialFracMapBoundsAndDtype:
@@ -242,7 +240,7 @@ class TestRadialFracMapBoundsAndDtype:
 
 
 # ---------------------------------------------------------------------------
-# T6 — tap-to-focus wrap preserves spatial radial
+# tap-to-focus wrap preserves spatial radial
 # ---------------------------------------------------------------------------
 
 class TestTapFocusWrapPreservesSpatialRadial:
@@ -279,10 +277,10 @@ class TestTapFocusWrapPreservesSpatialRadial:
 
 
 # ---------------------------------------------------------------------------
-# T7 — xfail witness for no kernel rotation
+# xfail witness for no kernel rotation
 # ---------------------------------------------------------------------------
 
-# CLI-1a fix round: the earlier version passed trivially (dmap=0 hits the
+# The earlier version passed trivially (dmap=0 hits the
 # layered identity snap -> output == input, and the window was off-centre).
 # With real defocus (dmap=1.0) and a window centred on the impulse, the
 # measured principal angle at top-centre is ~44deg (see reason).
@@ -419,10 +417,10 @@ def test_astigmatism_relative_rotation():
 
 
 # ---------------------------------------------------------------------------
-# T8 — off-center optical axis effective kernel on tiny frame
+# off-center optical axis effective kernel on tiny frame
 # ---------------------------------------------------------------------------
-# P1.10.4 C4b: `test_tiny_frame_center_vs_corner_differ` deleted —
-# slab-tuned diffuse-energy gate envelope was structurally obsolete after
-# slab body deletion (C3). G2 / RPS fixtures + basis-mode regression armor
+# ``test_tiny_frame_center_vs_corner_differ`` was deleted: its slab-tuned
+# diffuse-energy gate envelope was structurally obsolete after the slab body
+# was deleted. The other fixtures and basis-mode regression tests
 # preserve coverage of "per-pixel radial kernel selection produces
 # center≠corner outputs."

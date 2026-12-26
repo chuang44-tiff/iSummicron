@@ -1,20 +1,21 @@
-"""S33 Tier C WP2: stdout/stats (G-C4), field character (G-C5a) and uncovered
-configurations (G-C6), all through ``gpu_layered_gather`` directly.
+"""GPU engine: stdout/stats, field character and uncovered
+configurations, all through ``gpu_layered_gather`` directly.
 
-The engine is not wired into ``render()`` yet (WP3). Where a whole ``render()``
-is needed (G-C4) ``convolve._layered_gather_diffuse`` is monkeypatched to the MLX
+
+Where a whole ``render()`` is needed (stdout/stats)
+``convolve._layered_gather_diffuse`` is monkeypatched to the MLX
 gather, the same technique as ``test_s33_tiled_stdout_stats.py``.
 
-Every case is judged against the in-tree reference gather with the Tier C
+Every case is judged against the in-tree reference gather with the gpu
 ceilings (full frame and field-edge annulus) via the test-local copy of the
-frozen metric, plus the per-impulse local metric (R-C12: e_imp <= 1e-4 on the
+frozen metric, plus the per-impulse local metric (e_imp <= 1e-4 on the
 impulse's K x K box, L1 within 1e-5, centroid within 0.01 px, tail sign equal).
-No GPU output bytes or md5 are stored (G-C0).
+No GPU output bytes or md5 are stored.
 
 The gather's ``_MAX_ACTIVE_SLABS`` RuntimeWarning is a Python warning issued
 inside the gather: the pipeline does not copy it into
 ``RenderDiagnostics.warnings`` (only its own collected messages go there), so it
-is compared through ``warnings.catch_warnings`` exactly as Tier B did.
+is compared through ``warnings.catch_warnings``.
 """
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ C = tol.TIERS["C"]
 
 
 # --------------------------------------------------------------------------
-# G-C4: stdout, stats, progress, warnings (through render())
+# stdout, stats, progress, warnings (through render())
 # --------------------------------------------------------------------------
 
 def _scene(h=150, w=170, seed=3):
@@ -137,7 +138,7 @@ def test_progress_sequence_and_stdout_lines_identical():
 
 
 def test_bright_energy_ratio_digits_unchanged():
-    """A changed digit in bright_energy_ratio on a real scene is a STOP."""
+    """A changed digit in bright_energy_ratio on a real scene fails."""
     ref, got = _pair()
     pick = lambda r: [x for x in r["lines"] if "bright_energy_ratio=" in x]   # noqa: E731
     assert len(pick(ref)) == 1
@@ -184,11 +185,11 @@ def test_progress_sequence_with_empty_slabs():
 
 
 # --------------------------------------------------------------------------
-# G-C5a: charts at the Tier C ceilings
+# charts at the gpu ceilings
 # --------------------------------------------------------------------------
 
 def judge_c(ref5, got5, lights, K, what):
-    """Tier C on the total and the diffuse image, exact accumulators, the light
+    """The gpu ceilings on the total and the diffuse image, exact accumulators, the light
     local max e, and the per-impulse metric on every light."""
     _assert_tier_c(ref5, got5, what)
     local = tol.local_max_e(_total(ref5), _total(got5),
@@ -288,7 +289,7 @@ def test_chart_k183_n512(hw, amp_name):
 
 
 # --------------------------------------------------------------------------
-# G-C5a: the 12-radius x 16-azimuth impulse grid (R-C12 per-impulse metric)
+# the 12-radius x 16-azimuth impulse grid (per-impulse metric)
 # --------------------------------------------------------------------------
 
 RADII = np.array([0.08, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 0.94, 0.98, 1.0])
@@ -399,7 +400,7 @@ def test_impulse_grid_forced_tiles_wedge_boundary_set():
 def test_impulse_grid_production_n(hw, wb, name, amp, gain):
     """Production N (324): the full grid, portrait and landscape, L1 and peak
     stamps, 50x and 100x HDR impulses, the wedge-boundary set (L1 stamp only)."""
-    # hdr100 only: p99.9 was 1e-5, worst today 1.46e-5; user decision 2026-12-23, to be brought
+    # hdr100 only: p99.9 was 1e-5, worst today 1.46e-5; to be brought
     # back down in the round after 0.6.0
     p999_e = 2e-5 if name.startswith("hdr100") else None
     _grid_case(*hw, 67, amp, gain, wedge_boundary=wb, p999_e=p999_e)
@@ -411,11 +412,11 @@ def test_impulse_grid_lens50_production_n():
 
 
 # --------------------------------------------------------------------------
-# G-C6: uncovered configurations
+# uncovered configurations
 # --------------------------------------------------------------------------
 
 # K -> forced FAST N and a frame holding >= 3x3 tiles (light density kept at or
-# below about 1 per 3500 px, as in Tier B).
+# below about 1 per 3500 px).
 FAST_K = {17: (40, (200, 190)), 33: (64, (220, 200)), 67: (96, (240, 220)),
           131: (192, (190, 200))}
 
@@ -444,7 +445,7 @@ def test_downres_k_production_n(K, hw):
 
 def test_slab_batch_size_invariance_gpu_array_equal():
     """slab_batch_size 1 / 3 / D / default: the gpu output is byte-equal (same
-    configuration), and inside Tier C of the reference."""
+    configuration), and inside the gpu ceilings of the reference."""
     img, depth, _ = build_chart(240, 220, 16.0, n_lights=12, tensor=_tensor("35"))
     outs = {}
     for sbs in (1, 3, None, 11):
@@ -500,7 +501,7 @@ def test_lens50_small_frame_hdr16(hw):
 @pytest.mark.slow
 def test_lens50_k183_native_against_the_reference_engine():
     """Lens 50 at native-like K=183 (N=512), judged against the REFERENCE
-    gather (not tiled), as the spec requires."""
+    gather (not tiled)."""
     t = dict(_tensor("50"))
     t.pop("corpus_ref_long_edge", None)
     ref5, got5, lights, _ = _chart_case(900, 820, 183, "hdr16_l1g2", n_lights=20,
@@ -520,8 +521,8 @@ def test_custom_tensor_k_over_255_is_not_available():
 
 
 def test_pad_mismatch_and_single_radial_bin_are_not_available():
-    """The non-square-kernel refusal belongs to render() (WP3, locked-spec 3.2
-    step 4); the engine itself refuses a pad other than K // 2 and Nr < 2."""
+    """The non-square-kernel refusal belongs to render(); the engine itself
+    refuses a pad other than K // 2 and Nr < 2."""
     img = np.full((40, 40, 3), 0.3, np.float32)
     od = _tensor("35")["object_distances_m"]
     kw = _gather_kwargs(img, np.full((40, 40), od[4], np.float32), K=17)

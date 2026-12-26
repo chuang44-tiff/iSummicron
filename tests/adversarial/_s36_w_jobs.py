@@ -1,4 +1,4 @@
-"""Child-side job functions for the s36 Phase W adversarial tests (imported by the spawned worker).
+"""Child-side job functions for the adversarial worker tests (imported by the spawned worker).
 
 Stdlib only at module level: the spawned child imports this module through ``RenderPool(job_fn=...)``.
 """

@@ -1,6 +1,4 @@
-"""s40 (0.5.5, Part H, ``back_halo``): float64 truths, scenes and gate evaluators.
-
-locked-spec-r9.md sections 4 and 5 plus Amendment r9-A1.
+"""Float64 truths, scenes and gate evaluators for ``back_halo`` (0.5.5).
 
 Truths are float64 FFT quadrature from the tensor kernel bank. They go through
 ``tests.fixtures.s37_truth.truth_render_s37`` (the one-shot float64 FFT truth of
@@ -14,10 +12,10 @@ Contents
 * tensors, the on-disk truth cache (``S40_TRUTH_CACHE_DIR``, ``off`` disables;
   default ``runs/s40/truth_cache``), the thresholds (``G``);
 * ``lsf_slope_ref`` and ``taper_ref``: independent numpy transcriptions of the
-  spec's S and of ``h2-front/taper2.py`` (k = 1), with the named mutations;
-* the scene builders (syn2 set, lights, C1, C2, hair, D1, E, F, 3-layer strap);
+  blur-strength slope S and of the spill taper (k = 1), with the named mutations;
+* the scene builders (syn2 set, lights, C1, C2, hair and the other fixtures, 3-layer strap);
 * the product adapters ``render_lin`` / ``call_taper`` (the only places that
-  know Coder A's names), and the gate evaluators used by the tests and by
+  know the product's names), and the gate evaluators used by the tests and by
   ``scripts/s40/gates.py``.
 """
 from __future__ import annotations
@@ -43,15 +41,15 @@ from summicron.render._artifacts import default_tensor_path
 from tests.fixtures import s37_truth as s37
 
 ROOT = Path(__file__).resolve().parents[2]
-LENSES = ("35", "petzval35", "50")
+LENSES = ("35", "50")
 
 F = 0.7
 W = 2048
 EDGE = 1000
 LW = np.array([0.2126, 0.7152, 0.0722], np.float64)
 
-# spec section 1 "S from the tensor", check [m]
-S_2048_MEASURED = {"35": 6.7206, "petzval35": 6.6380, "50": 9.4682}
+# S from the tensor
+S_2048_MEASURED = {"35": 6.7206, "50": 9.4682}
 
 
 def Lm(x):
@@ -75,27 +73,27 @@ def tensor(lens):
 
 
 # ---------------------------------------------------------------------------
-# thresholds (spec section 5; the measured value is in the comment)
+# thresholds (the measured value is in the comment)
 # ---------------------------------------------------------------------------
 G = SimpleNamespace(
-    # G-HR rim
+    # rim
     HR_B12=0.022, HR_B12_RATIO=0.50, HR_WORSE=0.41, HR_MAXEX=0.044, HR_E=0.0045,
-    # G-HK ramp
+    # ramp
     HK_B12_ADD=0.0063, HK_B16_RATIO=0.80, HK_WORSE=1.58, HK_MAXEX=0.038, HK_E_ADD=0.006,
-    # G-HS strip
+    # strip
     HS_B16_RATIO=0.79, HS_WORSE=0.084, HS_MAXEX=0.013, HS_E_ADD=-0.001,
-    # G-HE lights (100x); 8x values in HE8_*
-    HE_PEAK=1.05, HE_EA=0.0027, HE_EB={"35": 0.0204, "petzval35": 0.0316, "50": 0.0703},
+    # lights (100x); 8x values in HE8_*
+    HE_PEAK=1.05, HE_EA=0.0027, HE_EB={"35": 0.0204, "50": 0.0703},
     HE_AGG=0.64, HE8_EA=0.0027, HE8_EB=0.0017, HE8_AGG=0.19,
     H0D_ERR=1e-4, H0D_SIGMA=1e-3, HJ_JUMP=0.0171,
     HH_MEAN=0.54, HH_MAX=0.102,
-    # G-H3L-H (A1)
+    # 3-layer strap
     H3L_A_MEAN=1e-4, H3L_B_MEAN=0.64, H3L_B_MAX=0.036, H3L_C_MEAN=1e-4, H3L_C_PX=0.0054,
-    # G-HFR, G-HSM
+    # front-mask and smooth-ramp checks
     HFR_CHANGED=2.75, HFR_FAR=1e-5,
     HSM_TANGENT_AGG=1.62, HSM_WIDTH_AGG=0.76, HSM_WIDTH_SITE=0.65,
-    HSM_TANGENT_SITE={"35": 2.34, "petzval35": 2.21},
-    # G-HP
+    HSM_TANGENT_SITE={"35": 2.34},
+    # performance
     P2_BACK=0.60, P3_WHOLE=0.12,
 )
 
@@ -185,9 +183,9 @@ def lsf_slope_ref(T):
 
 def taper_ref(out, depth, fm, od0, S_px, *, fixed_sigma=None, binary_j=False, wj_lo=0.4,
               exclude_fm=True, raw_sd=False, reach=4, far_keeps_fm=False):
-    """h2-front/taper2.py, written out (k = 1). Keywords build the spec's mutants:
+    """The spill taper written out independently (k = 1). Keywords build the mutants:
     ``fixed_sigma`` (sigma = const px), ``binary_j`` (wJ = J > 0.5), ``wj_lo`` (0.1),
-    ``exclude_fm=False`` / ``raw_sd=True`` / ``far_keeps_fm=True`` (G-HF mutants)."""
+    ``exclude_fm=False`` / ``raw_sd=True`` / ``far_keeps_fm=True`` (front-mask mutants)."""
     sd = 1.0 / np.asarray(depth, np.float64) - 1.0 / float(od0)
     sdc = sd if raw_sd else np.minimum(sd, 0.0)
     ds = ndi.median_filter(sdc, 5)
@@ -208,23 +206,23 @@ def taper_ref(out, depth, fm, od0, S_px, *, fixed_sigma=None, binary_j=False, wj
 
 
 def mask_weights_ref(dsrc, D_d, lo=0.4, width=0.2):
-    """M_d = smoothstep((dsrc / D_d - lo) / width) (spec H-a), float32."""
+    """M_d = smoothstep((dsrc / D_d - lo) / width) (the source mask), float32."""
     return ss((np.asarray(dsrc, np.float64) / float(D_d) - lo) / width).astype(np.float32)
 
 
 # ---------------------------------------------------------------------------
-# product adapters: the ONLY place that knows Coder A's names
+# product adapters: the ONLY place that knows the product's names
 # ---------------------------------------------------------------------------
 
 def render_lin(im, depth, lens, *, halo, bt=1.0, stamp=2.0, engine="reference",
                front_mask=None, **extra):
     """Linear output of the product render, ``halo`` in {"off", "on"}.
 
-    ``cv.render(..., back_halo=)``; render() keeps H off by default."""
+    ``cv.render(..., back_halo=)``; render() keeps the halo fix off by default."""
     kw = dict(depth_m=np.asarray(depth, np.float32), bright_thresh=bt,
               bright_stamp_gain=stamp, back_blend="tent", box_parity="odd",
               hdr_source="macos", engine=engine, back_halo=halo)
-    # A2.2: back_halo="on" requires the signed mapping; an empty mask keeps back-only scenes back-only
+    # back_halo="on" requires the signed mapping; an empty mask keeps back-only scenes back-only
     fm = np.zeros(np.shape(depth), bool) if front_mask is None else np.asarray(front_mask, bool)
     kw.update(front_focus=True, front_mask=fm)
     kw.update(extra)
@@ -308,19 +306,16 @@ def syn2(case, lens, H=768):
 
 
 def profile(a, sc, lo=-6, hi=4):
-    """The syn2.log "prof-6..+3" line: mean over the off-light rows of the luma."""
+    """The "prof-6..+3" edge profile: mean over the off-light rows of the luma."""
     p = Lm(a)[np.abs(np.arange(sc.H) - sc.LY) > 60].mean(0)
     return [float(p[x]) for x in range(EDGE + lo, EDGE + hi)]
 
 
-# syn2.log TRUTH prof-6..+3 (3-decimal), keyed (lens, case); rim == ramp (same truth)
+# TRUTH prof-6..+3 (3-decimal), keyed (lens, case); rim == ramp (same truth)
 SYN2_TRUTH_LOG = {
     ("35", "rim"): [0.163, 0.163, 0.164, 0.166, 0.184, 0.246, 0.41, 0.473, 0.493, 0.496],
     ("35", "ramp"): [0.163, 0.163, 0.164, 0.166, 0.184, 0.246, 0.41, 0.473, 0.493, 0.496],
     ("35", "strip"): [0.22, 0.221, 0.221, 0.223, 0.225, 0.237, 0.269, 0.281, 0.285, 0.286],
-    ("petzval35", "rim"): [0.163, 0.163, 0.163, 0.165, 0.182, 0.254, 0.408, 0.481, 0.498, 0.499],
-    ("petzval35", "ramp"): [0.163, 0.163, 0.163, 0.165, 0.182, 0.254, 0.408, 0.481, 0.498, 0.499],
-    ("petzval35", "strip"): [0.218, 0.219, 0.22, 0.22, 0.224, 0.238, 0.268, 0.283, 0.286, 0.287],
 }
 
 
@@ -368,7 +363,7 @@ def gate_hs(lens, engine="reference"):
     return ok, dict(today=t, on=o)
 
 
-# ---- lights (G-HE) -----------------------------------------------------------
+# ---- lights -----------------------------------------------------------
 
 LH, LLY = 512, 256
 
@@ -431,7 +426,7 @@ def gate_he(lens, val, engine="reference", cases=None, halo_fn=None):
     return ok, dict(P=pk, EA=ea, EB=eb, agg=agg)
 
 
-# ---- C1, C2, hair, D1, E, F -------------------------------------------------------
+# ---- the edge, hair and texture scenes -------------------------------------------
 
 def _sb(H):
     yy, xx = np.mgrid[:H, :W]
@@ -560,7 +555,7 @@ def smooth_scene():
 
 
 def gate_hm(lens, engine="reference"):
-    """G-HM: the taper is the identity on smooth back ramps (byte-identical)."""
+    """The taper is the identity on smooth back ramps (byte-identical)."""
     sc = smooth_scene()
     on = render_lin(sc.im, sc.depth, lens, halo="on", bt=1e9, engine=engine)
     fm0 = np.zeros(sc.depth.shape, bool)
@@ -583,7 +578,7 @@ def mutant_taper(**mut):
 
 def coverage_combine_ref(out_m, out_bm, cov, support, fallback, *, bright_norm):
     """``_halo.coverage_combine`` written out, with the bright switch (``bright_norm=True``
-    is the spec's 'bright renormalised' must-fail mutant)."""
+    is the 'bright renormalised' must-fail mutant)."""
     r = np.clip((cov - 0.01) / 0.02, 0.0, 1.0)
     sc = (1.0 / np.maximum(cov, 1e-3)).astype(np.float32)
     o = out_m * sc[..., None]
@@ -614,7 +609,7 @@ def hf_scene():
 
 
 def gate_hf_struct(lens):
-    """G-HF as sets (A2.5), observed through the output: (1) near and far never include front
+    """The front-mask rules as sets, observed through the output: (1) near and far never include front
     pixels, so the output on front_mask is untouched (a == 0 there; kills a far-side leak);
     (2) nothing is sourced from a front pixel, so replacing the front pixels' content leaves
     every other pixel unchanged (kills a near-side leak). (3) The scene is not vacuous: the
@@ -639,12 +634,12 @@ def tiny_cliff(h=48, w=64):
     return img, (1.0 / (1.0 / F + sd)).astype(np.float32)
 
 
-# ---- 3-layer strap (A1.1) ------------------------------------------------------------
+# ---- 3-layer strap ------------------------------------------------------------
 
 H3, EDGE3 = 384, 1024
-# G-HSEAM on this fixture (spec r9-A2.1, normative): with H on, |B_m - back_out| across S_b near the
+# Seam gate on this fixture: with the halo fix on, |B_m - back_out| across S_b near the
 # arm edge <= 1e-5 (measured 3e-8). The literal "<= today" form stays on the kitchen scene
-# (scripts/s40/gates.py), because here today's seam (0.31) exceeds the V2b-unmasked mutant's (0.14).
+# (scripts/s40/gates.py), because here today's seam (0.31) exceeds the unmasked behind-gather mutant's (0.14).
 SEAM_ON_MAX = 1e-5
 
 
@@ -704,7 +699,7 @@ def gate_h3l(lens, edge_kind, engine="reference", halo_fn=None):
 
 
 def seam_values(lens, edge_kind="hard", halo="on", engine="reference", half_width=60):
-    """G-HSEAM: max |B_m - back_out| across the S_b boundary near the arm edge
+    """Seam: max |B_m - back_out| across the S_b boundary near the arm edge
     (|x - EDGE| <= half_width), spied from the composite."""
     from scipy.ndimage import binary_erosion
     from summicron.render import _front
@@ -728,8 +723,7 @@ def seam_values(lens, edge_kind="hard", halo="on", engine="reference", half_widt
 
 
 # ---------------------------------------------------------------------------
-# T2: float64 truth of the MASKED back gather and the s33 stress ratio (moved from adv-t2)
-# ---------------------------------------------------------------------------
+# float64 truth of the MASKED back gather and the tiled stress ratio
 # Same unit bank / weights / skips as ``s37.truth_gather_s37``, plus per slab d >= 1: M_d from the
 # padded float64 dsrc, masked image convs, the coverage conv of M_d with the same unit kernels
 # (delta units read M too), unmasked convs, and the ``coverage_combine`` formula in float64
@@ -838,7 +832,7 @@ def _halo_source_hash():
 
 
 def masked_truth_total(kw, od, *, masked=True):
-    """Cached float64 truth (diffuse + bright) of the back gather, H-a masked or unmasked ("off")."""
+    """Cached float64 truth (diffuse + bright) of the back gather, source-masked or unmasked ("off")."""
     key = [kw["img_padded"], kw["slab_w"], kw["kernels"], kw["radial_frac_map"], kw["r_centers"],
            kw["wedge_idx"], int(kw["scaled_ksize"]), float(kw["pix_scale"]),
            repr(kw["bright_stamp_gain"]), kw["img_bright_padded"], np.asarray(od, np.float64),
@@ -854,7 +848,7 @@ def masked_truth_total(kw, od, *, masked=True):
 
 
 def stress_ratio_gather(lens, im, depth, *, engines=("tiled",)):
-    """The s33 stress ratio at gather level: for halo on (masked truth) and off (unmasked truth),
+    """The stress ratio at gather level: for halo on (masked truth) and off (unmasked truth),
     ``{halo: {engine: {region: (ref_err, eng_err, ratio)}}}`` with err = (max e, p99.9 e) vs the
     float64 truth, full frame and the radial_frac > 0.8 annulus."""
     from tests.fixtures import tolerance as tol

@@ -1,4 +1,4 @@
-"""s36 Phase X: the ``isummicron gui`` subcommand, the ``gui`` extra and the page in the wheel."""
+"""The ``isummicron gui`` subcommand, the ``gui`` extra and the page in the wheel."""
 from __future__ import annotations
 
 import subprocess

@@ -1,6 +1,6 @@
 """Bubble-chart fixture generators.
 
-Two scenes per LOCKED SPEC §2.1 + §2.2:
+Two scenes:
 
 - ``generate_bubble_grid()`` — 12 deterministic discs (11 PSF-QC + 1
   0.40m wrap probe at index 11).
@@ -30,7 +30,7 @@ from summicron.eval.fixtures.common import (
 SOURCE_DIAMETER_PX: int = 16
 DEPTH_SQUARE_PX: int = 40
 BUBBLE_GRID_TABLE: tuple[tuple[int, int, int, float, float, bool], ...] = (
-    # (idx, x, y, r_frac, depth_m, wrap_applied)  — LOCKED SPEC §2.1
+    # (idx, x, y, r_frac, depth_m, wrap_applied)
     (0,  512, 512, 0.00,  0.70, False),
     (1,  512, 332, 0.25,  1.91, False),
     (2,  512, 692, 0.25,  5.23, False),
@@ -64,7 +64,7 @@ def _build_scene(
     """Shared rasterization for grid + random bubble scenes.
 
     Depth stamping uses disc list order, so a disc listed later
-    overwrites an overlapping square (not expected with spec margins).
+    overwrites an overlapping square (not expected with the margins used here).
     """
     rgb = np.zeros((FRAME_H, FRAME_W, 3), dtype=np.float32)
     depth_m = np.full((FRAME_H, FRAME_W), FOCUS_DISTANCE_M, dtype=np.float32)
@@ -78,7 +78,7 @@ def _build_scene(
 def generate_bubble_grid() -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     """Generate the deterministic 12-disc bubble_grid fixture.
 
-    Returns ``(rgb, depth_m, annotation)``. See LOCKED SPEC §2.1.
+    Returns ``(rgb, depth_m, annotation)``.
     """
     discs: list[dict[str, Any]] = []
     for idx, x, y, r_frac, depth, wrap in BUBBLE_GRID_TABLE:
@@ -109,13 +109,13 @@ def generate_bubble_grid() -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
 def generate_bubble_random(
     seed: int = 42, n: int = 12
 ) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
-    """Generate one seeded rejection-sampled bubble scene per LOCKED SPEC §2.2.
+    """Generate one seeded rejection-sampled bubble scene.
 
     - ``n`` discs, ``np.random.default_rng(seed)``.
     - (x, y) uniform in [64, 960]; depth sampled from ``TENSOR_DEPTHS_M``.
     - Reject if any pair of centers is within 96 px (>= 6x source_diameter).
     - Retry cap: 500 rejections per disc → raise.
-    - No wrap probe (deterministic-only per LOCKED SPEC).
+    - No wrap probe (deterministic grid only).
     """
     if not isinstance(seed, (int, np.integer)) or isinstance(seed, bool):
         raise TypeError(f"seed must be a non-negative int, got {type(seed).__name__}")

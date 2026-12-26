@@ -1,13 +1,14 @@
-"""s37 B2 (locked-spec-s37-blend.md §2.2, §3.2): ``box_parity="odd"``.
+"""``box_parity="odd"``.
 
-The Q-C1 ``trans`` rule for even zoomed sides (one affine cubic resample into
+
+The ``trans`` rule for even zoomed sides (one affine cubic resample into
 K = Z + 1, then clip, then L1 renorm) and the true-delta-only ``is_delta``
 (node 0 of either bank, read raw), behind the API-only switch
 ``RenderOptions.box_parity`` / ``render(box_parity=)`` (default "legacy").
-The tiled and gpu engines refuse "odd" until tier C.
+The tiled and gpu engines refused "odd" until they gained it.
 
 Everything here is synthetic (no ``runs/``) except one real-tensor native test
-that skips when the accepted v3clean files are absent.
+that skips when the accepted rebuilt tensor files are absent.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ BOXES = (183, 243, 251)
 # ---------------------------------------------------------------------------
 
 def _gauss(box: int) -> np.ndarray:
-    """The harness ``_gauss`` recipe: a perfectly centred Gaussian."""
+    """A perfectly centred Gaussian."""
     r = np.arange(box) - (box - 1) / 2.0
     g = np.exp(-(r[:, None] ** 2 + r[None, :] ** 2) / (2 * (box / 12.0) ** 2)).astype(np.float32)
     return g / g.sum()
@@ -305,13 +306,13 @@ def test_bad_box_parity_is_rejected(bad):
 
 
 def test_defaults_and_signatures():
-    assert RenderOptions(image_path=Path("x.png")).box_parity == "odd"   # s37 REPIN flip (R15.1); render() keeps legacy
+    assert RenderOptions(image_path=Path("x.png")).box_parity == "odd"   # the default; render() keeps legacy
     assert inspect.signature(cv.render).parameters["box_parity"].default == "legacy"
     sig = inspect.signature(cv._build_basis_kernel).parameters
     assert sig["box_parity"].kind is inspect.Parameter.KEYWORD_ONLY and sig["box_parity"].default == "legacy"
     f = {f.name for f in dataclasses.fields(RenderOptions)}
     assert "box_parity" in f and "wedge_blend" in f
-    assert RenderOptions(image_path=Path("x.png")).wedge_blend == "linear"               # s44
+    assert RenderOptions(image_path=Path("x.png")).wedge_blend == "linear"
     assert inspect.signature(cv.render).parameters["wedge_blend"].default == "legacy"
     for fn in (cv._scatter_one_slab_fixed_d_basis, cv._layered_gather_diffuse, cv._v2b_behind):
         assert inspect.signature(fn).parameters["box_parity"].default == "legacy"
@@ -435,7 +436,7 @@ def test_render_odd_differs_at_even_z_and_keeps_energy_and_field_dependence(monk
 @pytest.mark.slow
 def test_render_odd_equals_legacy_at_native_ps():
     """ps >= 0.95 (ref = frame width): no zoom, and no synthetic kernel trips
-    the content test, so odd == legacy byte for byte (F10)."""
+    the content test, so odd == legacy byte for byte."""
     img, depth = _scene()
     t = _tensor(W_)
     a = _render(t, img, depth)
@@ -479,11 +480,11 @@ def test_run_render_pipeline_passes_box_parity_only_when_not_legacy(tmp_path, mo
 
 
 # ---------------------------------------------------------------------------
-# engines: refused until tier C; ON hands off to the reference first
+# engines: ON hands off to the reference first
 # ---------------------------------------------------------------------------
 
-# s37 C1 (DEP-C3): test_odd_is_refused_on_tiled_and_gpu and
-# test_engine_stubs_raise_on_non_legacy moved verbatim, split per engine, to
+# test_odd_is_refused_on_tiled_and_gpu and
+# test_engine_stubs_raise_on_non_legacy live, split per engine, in
 # tests/unit/test_s37_odd_engine_tiled.py and tests/unit/test_s37_odd_engine_gpu.py.
 
 
@@ -511,8 +512,9 @@ def test_occlusion_on_with_tiled_runs_on_reference_honouring_odd(monkeypatch):
 
 @pytest.mark.slow
 def test_occlusion_on_odd_threads_parity_through_every_builder_path(monkeypatch):
-    """occlusion ON + box_parity='odd' at an even zoomed side: every non-S2
-    ``_build_basis_kernel`` call (OVER scatter and ON gather, attributed by
+    """occlusion ON + box_parity='odd' at an even zoomed side: every
+    non-focus-delta ``_build_basis_kernel``
+    call (OVER scatter and ON gather, attributed by
     caller) carries box_parity='odd'; a planted point-like traced node takes
     the wedge rotation in ``_over_scatter_slab`` under odd, and the delta
     branch under legacy (negative control)."""

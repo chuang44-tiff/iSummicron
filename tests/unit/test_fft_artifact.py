@@ -1,4 +1,4 @@
-"""P1.3 regression tests: FFT convolve-then-blend fix.
+"""Regression tests: FFT convolve-then-blend fix.
 
 Validates that applying weight masks AFTER convolution eliminates the
 double-oval ghost artifact on extended objects while preserving point-source
@@ -77,7 +77,7 @@ def _make_delta_tensor(ksize: int = 65) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# T1: Double-oval elimination
+# Double-oval elimination
 # ---------------------------------------------------------------------------
 
 class TestDoubleOvalElimination:
@@ -108,7 +108,7 @@ class TestDoubleOvalElimination:
 
 
 # ---------------------------------------------------------------------------
-# T2: Point-source equivalence
+# Point-source equivalence
 # ---------------------------------------------------------------------------
 
 class TestPointSourceEquivalence:
@@ -140,7 +140,7 @@ class TestPointSourceEquivalence:
 
 
 # ---------------------------------------------------------------------------
-# T3: Energy conservation
+# Energy conservation
 # ---------------------------------------------------------------------------
 
 class TestEnergyConservation:
@@ -168,7 +168,7 @@ class TestEnergyConservation:
 
 
 # ---------------------------------------------------------------------------
-# T4: Disc peak ratio vs single-kernel ground truth
+# Disc peak ratio vs single-kernel ground truth
 # ---------------------------------------------------------------------------
 
 class TestDiscPeakRatio:

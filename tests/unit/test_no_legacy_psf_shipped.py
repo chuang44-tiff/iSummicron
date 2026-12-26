@@ -23,7 +23,7 @@ TOKENS = (
     "ag_" + "dblgauss",
     "35" + "f2",
 )
-NAMES = ("Mand" + "ler", "Le" + "itz")  # §15: patent-only wording outside the NOTICE
+NAMES = ("Mand" + "ler", "Le" + "itz")  # patent-only wording outside the NOTICE
 
 SCAN_ROOTS = (
     "summicron", "tests", "pyproject.toml", "scripts/build_psf",

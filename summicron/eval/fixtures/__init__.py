@@ -1,6 +1,6 @@
 """Synthetic controlled-ground-truth fixtures for the iSummicron eval harness.
 
-Public API — three generators per LOCKED SPEC Section 9 / P0.3 §8:
+Public API, three generators:
 ``generate_bubble_grid``, ``generate_bubble_random``, ``generate_usaf_depth``.
 """
 from __future__ import annotations

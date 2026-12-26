@@ -27,10 +27,10 @@ import numpy as np
 
 # EXIF Orientation (tag 0x0112) -> numpy op mapping stored -> display.
 # Each entry is a callable taking a (H, W, 3) array and returning the
-# display-oriented array. k=3 for EXIF=6 verified empirically (I8); other
+# display-oriented array. k=3 for EXIF=6 verified empirically; other
 # entries follow the canonical EXIF Orientation table.
 # iPhone emits only {1, 3, 6, 8}, but the table covers all 8 for correctness
-# on non-iPhone HEIC and for the R0 adversarial probes.
+# on non-iPhone HEIC and for the orientation tests.
 _EXIF_TO_OP = {
     1: lambda a: a,                                 # identity
     2: lambda a: np.fliplr(a),                      # mirror horizontal
@@ -120,7 +120,7 @@ def load_hdr_heic(path: str | Path) -> np.ndarray:
         )
 
     # Lazy imports: keep this module importable on Linux CI.
-    # P1.audit Item 1: actionable error if the `[hdr-macos]` extra is missing
+    # actionable error if the `[hdr-macos]` extra is missing
     # (e.g. user installed plain wheel and passed --hdr-source macos).
     try:
         import Quartz
@@ -179,10 +179,10 @@ def load_hdr_heic(path: str | Path) -> np.ndarray:
 
     rgba = np.frombuffer(buf, dtype=np.float32).reshape(height, width, 4)
     # Drop alpha; np.maximum below allocates a fresh array (no explicit copy).
-    # P1.8 bug 4: clip extended-linear out-of-gamut negatives (Core Image
-    # returns ~-0.004 on IMG_6651). Below optical noise floor; keeps downstream
+    # clip extended-linear out-of-gamut negatives (Core Image
+    # returns ~-0.004 on a test photo). Below optical noise floor; keeps downstream
     # Reinhard well-defined.
     arr = np.maximum(rgba[:, :, :3], 0.0)
-    # R0 (P1.11): Core Image ignores EXIF Orientation; align to PIL canonical
+    # Core Image ignores EXIF Orientation; align to PIL canonical
     # display shape so renderer sees the same grid regardless of load path.
     return _canonicalize_orientation(arr, path)

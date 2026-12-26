@@ -1,4 +1,4 @@
-"""Run 6 default flip: ``auto`` resolver, defaults, validation, pipeline fakes."""
+"""Default flip: ``auto`` resolver, defaults, validation, pipeline fakes."""
 from __future__ import annotations
 
 import re
@@ -183,7 +183,7 @@ _TAG_RE = r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}"
 
 
 def _untag(s):
-    """s39: every tensor_path render carries one identity tag; strip it."""
+    """Every tensor_path render carries one identity tag; strip it."""
     assert re.search(_TAG_RE, s), s
     return re.sub(_TAG_RE, "", s)
 
@@ -258,7 +258,7 @@ def test_pipeline_lidar_default_is_guided_diopter(tmp_path):
         "lidar", "on", "diopter", "ci")
     assert ("Resolved: hdr_source=none depth_source=lidar depth_guided=on "
             "depth_mapping=diopter tonemap=ci") in cap["out"]
-    assert cap["out"].count("note:") == 2  # hdr_source auto -> none (PNG) + U2 note
+    assert cap["out"].count("note:") == 2  # hdr_source auto -> none (PNG) + the second note
     assert U2_NOTE in cap["out"]
     assert cap["saved"]["name_suffix"].startswith("_gd_dio")
 
@@ -320,7 +320,7 @@ def test_pipeline_focus_target_far_guard_only_under_diopter(tmp_path):
     _drive(tmp_path, focus_target_m=25.0, depth_mapping="linear")
 
 
-# ---- R2.7 error mapping ------------------------------------------------------
+# ---- error mapping ------------------------------------------------------
 
 @pytest.mark.parametrize("exc", [ImportError("no torch"), OSError("offline")])
 def test_monocular_failure_is_one_line_exit2(tmp_path, capsys, exc):

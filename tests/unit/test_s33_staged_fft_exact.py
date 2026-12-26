@@ -1,4 +1,4 @@
-"""S33 WP2: staged FFTs are byte-equal to rfft2/irfft2 on the guarded build.
+"""Staged FFTs are byte-equal to rfft2/irfft2 on the guarded build.
 
 Oracle: ``scipy.fft.rfft2`` / ``irfft2`` in-tree. Needs no runs/ goldens.
 """

@@ -44,8 +44,8 @@ def _renderer_derivation(lens_id, h, w):
     d = int(t["kernels"].shape[1])
     est = _estimate_peak_bytes(h, w, d, front_slabs=int(f["kernels"].shape[1]) + 1,
                                back_halo=not too_strong, **geom)
-    # s42: edge layers act for every lens; their guard runs when the photo has a depth step
-    # s44: the default blended PSF angles add the guard's layer term
+    # edge layers act for every lens; their guard runs when the photo has a depth step
+    # the default blended PSF angles add the guard's layer term
     return max(est, _estimate_peak_bytes(h, w, d, edge_layers=True, **geom) + _EDGE_LAYERS_BLEND)
 
 

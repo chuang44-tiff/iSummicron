@@ -1,4 +1,4 @@
-"""Unit tests for bubble fixture generators (LOCKED SPEC §2.1, §2.2, §5)."""
+"""Unit tests for bubble fixture generators."""
 from __future__ import annotations
 
 import json
@@ -156,7 +156,7 @@ def test_bubble_random_sha256_matches_pinned(tmp_path):
     assert sha256_file(out) == EXPECTED_SHA256["bubble_random_seed42"]
 
 
-# ---------- wrong-polarity fixture (Day-1 post-mortem standing order) ------
+# ---------- wrong-polarity fixture (mandatory) ------
 
 
 def test_wrong_polarity_fixture_refused_by_save_fixture(tmp_path):
@@ -165,8 +165,7 @@ def test_wrong_polarity_fixture_refused_by_save_fixture(tmp_path):
     still intact but a separate polarity check — enforced via the
     renderer contract — would mis-measure astigmatism.
 
-    Standing order (Day-1 post-mortem, DevTeam.iSummicron.md:666-676):
-    at least one wrong-polarity fixture per round. Here we verify the
+    At least one wrong-polarity fixture is mandatory. Here we verify the
     generator never emits the inverted polarity, and a hand-crafted
     inverted rgb passes save_fixture's monochrome assertion (since R=G=B
     still holds) but is measurably the *wrong* polarity: rgb.sum() far

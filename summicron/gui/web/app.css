@@ -112,6 +112,19 @@ body.norail #rail { display: none; }
 #fset:hover { border-color: var(--worn); }
 #fset[aria-pressed="true"] { border-color: var(--active); color: var(--active); }
 #fset[aria-pressed="true"] .k { color: var(--active); }
+/* a click on the photo before Set focus: a still ring around the button until it is pressed */
+body.missed #fset { outline: 2px solid var(--paint); outline-offset: 3px; }
+/* the next step is the one bright control: filled while there is a photo and no focus yet; filled blue while armed; quiet again after */
+body.nofocus:not(.armed) #fset { background: var(--paint); border-color: var(--paint); color: var(--black); }
+body.nofocus:not(.armed) #fset .k { color: var(--seam); }
+body.nofocus:not(.armed) #fset:hover { background: var(--engrave); border-color: var(--engrave); }
+body.nofocus:not(.armed) #fset:focus-visible { outline-width: 2px; }
+#fset[aria-pressed="true"] { background: var(--active); color: var(--black); }
+#fset[aria-pressed="true"] .k { color: var(--black); }
+body.nofocus #msg:not(.problem), body.armed #msg:not(.problem), body.armed:not(.nofocus) #fsub { color: var(--engrave); }
+/* no focus yet: one readable sentence stands in the readout's place (58 px, so the button does not move) */
+body.nofocus #fdist { display: none; }
+body.nofocus #fsub { display: flex; align-items: flex-end; height: 58px; margin-top: 0; font-size: 13px; line-height: 18px; color: var(--paint); text-wrap: balance; }
 
 .spacer { flex: 1 1 0; min-height: 8px; }
 #export { flex: none; border-top: 1px solid var(--seam); padding: 0 16px 14px; }

@@ -1,35 +1,33 @@
-"""s37 Tier C, package C4 (locked-spec-s37-engines.md section 2.4, section 3 C4):
-the STRESS family of the tiled engine on the v3 grid under
+"""The STRESS family of the tiled engine on the v3 grid under
 ``back_blend="tent"`` and ``box_parity="odd"``, gated by the 0.5.2 ratio rule
-
     (tiled error vs float64 truth) / (reference error vs the same truth) <= 1.5
 
 on p99.9 of e, full frame AND the field-edge annulus. The per-pixel max is
 printed, never gated. The truth is ``tests/fixtures/s37_truth.py`` (parity- and
-tent-aware, both blocks, R10.4 through ``cv._basis_is_delta``, the product's
-Q-C1 ``trans`` builder, the diopter-knee alphas written in the fixture).
+tent-aware, both blocks, the true-delta rule through ``cv._basis_is_delta``, the
+product's ``trans`` builder, the diopter-knee alphas written in the fixture).
 
-Rows (every one under tent + odd on a synthetic v3-grid tensor: R1 back node
-literals, field-varying non-symmetric back kernels in the shipped 183 box, the
-SHIPPED front block of the lens; back Z 66 / front Z 90 (lens 35) at the 2048
-scale, so both blocks of lens 35 are EVEN):
+Rows (every one under tent + odd on a synthetic v3-grid tensor: the v3 back
+node literals, field-varying non-symmetric back kernels in the shipped 183 box,
+the SHIPPED front block of the lens; back Z 66 / front Z 90 (lens 35) at the
+2048 scale, so both blocks of lens 35 are EVEN):
 
-* the s33 gather-level family at unreduced amplitudes (forced tiles and
+* the gather-level family at unreduced amplitudes (forced tiles and
   production N), the dense HDR 16x field, the 1e3 extreme light, lens 50 LDR
   peak dense on a small frame;
-* the s35 ``STRESS_FRONT`` family (G-C9 verbatim: CONTROL rows reported, FRONT
-  rows at max(1.5, same-scene CONTROL ratio, gather-level ratio), OB-16 peak
-  rows assert the refusal on the reference and the engine) plus the ps 1.0 and
+* the front ``STRESS_FRONT`` family (CONTROL rows reported, FRONT rows at
+  max(1.5, same-scene CONTROL ratio, gather-level ratio), peak-stamp rows
+  assert the refusal on the reference and the engine) plus the ps 1.0 and
   mixed-N rows per lens;
 * the four tent rows: a light on a back node, at a back tent midpoint, on a
   front node and at a front tent midpoint, at the l1g8_hdr16 amplitude;
-* one row per lens on the real v3clean files (skip when absent).
+* one row per lens on the real rebuilt tensor files (skip when absent).
 
-Validity (section 2.4(c), hard): truth agreement on a non-stress case per lens
-(reference vs truth p99.9 <= 1e-6, full frame and annulus), planted
-``truth + k*(ref - truth)`` fails at k = 2 and passes at k = 1, the planted
-parity and weight controls (more than 10x), preconditions per row. A
-reference render-gate trip is reported by name (OC-8 style), never dropped.
+Validity (hard): truth agreement on a non-stress case per lens (reference vs
+truth p99.9 <= 1e-6, full frame and annulus), planted ``truth + k*(ref -
+truth)`` fails at k = 2 and passes at k = 1, the planted parity and weight
+controls (more than 10x), preconditions per row. A reference render-gate trip
+is reported by name, never dropped.
 
 Fast tests need no render; every render row is slow.
 """
@@ -72,7 +70,7 @@ def test_fixture_knee_default_is_the_product_constant():
 def test_fixture_signature_and_legacy_delta_is_content_keyed():
     """``truth_gather_s37`` hands ``box_parity`` to the builder only under
     odd, and uses ``cv._basis_is_delta``: a planted point-like node is a
-    delta under legacy (content test) and a wedge node under odd (R10.4)."""
+    delta under legacy (content test) and a wedge node under odd."""
     t = T.tiny_v3_tensor()
     kb = t["kernels"]
     assert cv._basis_is_delta(kb, 3, 4, kb[3, 4], "legacy") is True
@@ -210,7 +208,7 @@ def test_planted_gather_k1_passes_k2_fails_tiled_k8_fails_gpu():
 
 def test_sensitivity_truth_self_consistency_tiny_gather():
     """The truth is round-off-close to the reference on a tiny frame at an
-    even-Z scale under tent + odd (section 2.4(c)(a))."""
+    even-Z scale under tent + odd."""
     _t, _d, kw, ref5 = _tiny_gather()
     res = T.stress_ratio_s37(kw, ref5, ref5, box_parity="odd")
     for reg in ("full", "edge"):
@@ -254,7 +252,7 @@ def test_planted_weight_control_gather():
 
 
 def test_precond_bank_node_names_the_front_node():
-    """E3: a one-row sliced front bank is judged on ``bank_node``, not on
+    """A one-row sliced front bank is judged on ``bank_node``, not on
     index 0 of the view: a planted point-like kernel in view slot 0 is a
     wedge kernel under odd unless bank_node names the true delta row 0."""
     t = T.tiny_v3_tensor()
@@ -303,9 +301,9 @@ def test_planted_render_parity_and_weight_controls_front():
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_sensitivity_truth_agreement(lens):
-    """Section 2.4(c)(a): on one NON-stress fg-type case per lens under
+    """On one NON-stress fg-type case per lens under
     tent + odd at an even-Z scale, reference-vs-truth p99.9 e <= 1e-6, full
-    frame AND annulus. Above that the truth is not round-off-close: STOP."""
+    frame AND annulus. Above that the truth is not round-off-close."""
     from tests.fixtures import tolerance as tol
     from tests.unit import test_s35_front_stress as s35
     sc = T.agreement_scene(lens)
@@ -321,18 +319,18 @@ def test_sensitivity_truth_agreement(lens):
 
 
 # ---------------------------------------------------------------------------
-# SLOW: the s33 gather-level family under tent + odd
+# SLOW: the gather-level family under tent + odd
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow
 @pytest.mark.parametrize("geom", [(260, 220), (700, 640)])
 @pytest.mark.parametrize("lens", LENSES)
 def test_sensitivity_gather_truth_agreement_twin(lens, geom):
-    """Section 2.4(c)(a) for the gather-level geometries: a stress row is above
+    """Truth bound for the gather-level geometries: a stress row is above
     1e-6 by definition (float32 round-off at L1 gain >= 8 / HDR lights), so the
     bound is held on the non-stress twin (same chart, amplitude 1, L1 gain 2).
-    DEVIATION reported: the spec text 'per row' cannot hold for the stress
-    amplitudes themselves."""
+    The bound cannot hold per row for the stress amplitudes
+    themselves."""
     T.twin_agreement(T.twin_kw(*geom, lens), f"lens {lens} {geom}")
 
 
@@ -402,7 +400,7 @@ def test_gather_lens50_ldr_peak_dense_small_frame(hw):
 
 
 # ---------------------------------------------------------------------------
-# SLOW: the s35 STRESS_FRONT family (G-C9) under tent + odd
+# SLOW: the STRESS_FRONT family under tent + odd
 # ---------------------------------------------------------------------------
 
 def _front_rows():

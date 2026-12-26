@@ -1,6 +1,6 @@
 """Unit tests for summicron.depth.estimate.extract_lidar_depth.
 
-Real iPhone fixture: IMG_6651.HEIC. Gates G1–G4 from the locked spec.
+Real iPhone fixture: a tracked test HEIC.
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def test_g2_foreground_near_background_far(z_native):
 
 
 def test_g3_shape_dtype_meters_range(z_native):
-    """Spec G2: 0.40 <= min <= 0.45 and 2.50 <= max <= 2.70 on IMG_6651."""
+    """0.40 <= min <= 0.45 and 2.50 <= max <= 2.70 on the test photo."""
     assert z_native.shape == TARGET_HW
     assert z_native.dtype == np.float32
     assert 0.40 <= float(z_native.min()) <= 0.45, (

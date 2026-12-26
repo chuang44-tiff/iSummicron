@@ -1,4 +1,4 @@
-"""R19.2: tent + odd twin of
+"""tent + odd twin of
 ``test_s35_front_pass.py::test_front_point_light_equals_direct_front_convolution``.
 
 A rendered front point light equals the direct front convolution under the
@@ -18,7 +18,7 @@ rtol 1e-6 outside S):
   The zoom is the odd-box zoom (independent float64 affine resample for an
   even zoomed side, the legacy zoom for an odd one). At this 96 px frame the
   zoomed sides are 3 (203 -> 3.4, 183 -> 3.1), so the zoom is the odd-side
-  case; an even-side frame (56 px) is NOT covered here (see the REPIN report).
+  case; an even-side frame (56 px) is NOT covered here.
 """
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ def _drive_shipped(tmp_path, monkeypatch, tensor_path, *, front_focus, depth, li
         depth_mapping="diopter", depth_gain=1.0, hdr_source="none", tonemap="ci",
         front_focus=front_focus, save=False, return_linear=True,
         out_dir=tmp_path / "out",
-        # s44: the oracle turns kernels in 8 hard wedges (the blended default
+        # the oracle turns kernels in 8 hard wedges (the blended default
         # is checked against the turned kernel in test_s44_wedge_blend.py)
         wedge_blend="legacy",
     )

@@ -1,4 +1,4 @@
-"""Row strips on threads (s43): numpy and scipy release the GIL.
+"""Row strips on threads: numpy and scipy release the GIL.
 
 Only for work that gives the same bytes strip by strip: per-pixel arithmetic,
 independent rows or columns, and filters given their full halo. stdlib only.

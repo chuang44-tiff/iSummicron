@@ -1,16 +1,15 @@
-"""S33 Tier C WP2, gate G-C5b: the STRESS family through the MLX gather.
+"""The STRESS family through the MLX gather.
 
-User amendment 2026-11-14 (user ruling): for ``--engine gpu`` the hard stress
-rule is
+For ``--engine gpu`` the hard stress rule is
 
-    (gpu error vs float64 truth) / (reference error vs the same truth) <= 5
+    (gpu error vs float64 truth) / (reference error vs the same truth) <= S33_STRESS_CEILING (8.5, set below)
 
-on p99.9 of e, full frame AND the field-edge annulus (Tier B stays 1.5). The
+on p99.9 of e, full frame AND the field-edge annulus (tiled stays 1.5). The
 per-pixel max (absolute e and its ratio) is PRINTED, never gated. The real-scene
-and standard-chart ceilings stay the hard Tier C ones
+and standard-chart ceilings stay the hard gpu ones
 (``test_s33_gpu_coverage.py``). The 1e5x single light is out of scope.
 
-The family is the Tier B one (``test_s33_tiled_stress_ratio.py``): L1 gain >= 8,
+The family is the tiled one (``test_s33_tiled_stress_ratio.py``): L1 gain >= 8,
 dense HDR 16x fields, 50x / 100x / 1000x lights, the peak stamp on HDR, LDR peak
 with large patches, lens 50 peak on dense small frames. Amplitudes are the stress
 amplitudes; none is reduced to pass. No GPU output bytes are stored anywhere.
@@ -33,16 +32,16 @@ from tests.unit.test_s33_tiled_stress_ratio import STRESS  # noqa: E402
 
 pytestmark = pytest.mark.gpu
 
-GPU_RATIO_CEILING = 7.0       # user ruling 2026-11-14 (float32 spectra, supersedes the earlier 5.0); Tier B is 1.5
-# this file's gate only (``GPU_RATIO_CEILING`` is also s37's): was 7.0, worst today 7.97; user decision
-# 2026-12-23, to be brought back down in the round after 0.6.0
+GPU_RATIO_CEILING = 7.0       # float32 spectra (supersedes the earlier 5.0); tiled is 1.5
+# this file's gate only (``GPU_RATIO_CEILING`` is also used elsewhere): was 7.0, worst today 7.97;
+# to be brought back down in the round after 0.6.0
 S33_STRESS_CEILING = 8.5
 
 
 def assert_gpu_stress(kw, ref5, got5, what):
     """The hard gpu stress gate: p99.9 ratio <= S33_STRESS_CEILING, full frame and annulus.
     weight_sum / delta_weight_sum / acc_alpha must be bit-equal. Prints the raw
-    Tier C numbers, the ratio table and the per-pixel max (not gated)."""
+    gpu numbers, the ratio table and the per-pixel max (not gated)."""
     for i, name in ((2, "weight_sum"), (3, "delta_weight_sum"), (4, "acc_alpha")):
         assert np.array_equal(ref5[i], got5[i]), f"{what}: {name} differs"
     assert np.isfinite(got5[0]).all() and np.isfinite(got5[1]).all(), what
@@ -93,7 +92,7 @@ def test_stress_ratio_production_n(name, hw, lens):
 
 
 # --------------------------------------------------------------------------
-# the other Tier B stress rows: dense HDR 16x, 1000x light, lens 50 peak dense
+# the other tiled stress rows: dense HDR 16x, 1000x light, lens 50 peak dense
 # --------------------------------------------------------------------------
 
 def _noise(h, w, seed, lo=0.0, hi=0.8):

@@ -1,14 +1,13 @@
-"""s35 Tier A adversarial, signed lens: the signed lookup and schema v2.
+"""Adversarial tests, signed lens: the signed lookup and schema v2.
 
-Wrong-polarity probes for the front-of-focus lookup (locked-spec-s35.md §1
-E1-E5, §2, §3 A4/A5; RULINGS 2026-11-17 Q2c, Q3, Q5). Every discriminating
+Wrong-polarity probes for the front-of-focus lookup. Every discriminating
 check is a helper that is run on the real code AND on a planted mutant
 (flipped sign, folded |ddp|, reversed front node order, front kernels
 replaced by back kernels); the mutant must make the helper raise, which
 proves the check can fail.
 
 Self-contained: every tensor is a small synthetic v2 file built in
-``tmp_path`` (R = 2 radial bins, back box 31, front box 183, F = 12 FH2
+``tmp_path`` (R = 2 radial bins, back box 31, front box 183, F = 12 front
 nodes); the only shipped files used are the wheel v1 artifacts reached via
 ``RenderOptions.lens``. Nothing under ``runs/`` is read.
 
@@ -146,7 +145,7 @@ def _check_diopter_polarity(gain: float = 1.0) -> None:
     assert z_t[0, 0] < np.float32(FOCUS)          # front side: nearer object
     assert z_t[0, 1] > np.float32(FOCUS)          # back side: farther object
     assert z_t[0, 2] == np.float32(FOCUS)         # at the anchor: the focus
-    # the signed offset is carried exactly (front is positive, E1)
+    # the signed offset is carried exactly (front is positive)
     dp_near = 1.0 / near - 1.0 / ANCHOR
     got = 1.0 / float(z_t[0, 0]) - 1.0 / FOCUS
     assert np.isclose(got, gain * dp_near, rtol=1e-5, atol=0.0), (got, dp_near)
@@ -243,9 +242,9 @@ def test_guided_ramp_across_focus_stays_monotone():
 
 
 def test_nonfinite_zero_and_negative_depth():
-    """NaN / +-inf are not front and keep today's value (E2). Zero and
+    """NaN / +-inf are not front and keep the folded value. Zero and
     negative depth hit the 1e-3 m floor: they are FRONT, flagged beyond the
-    nearest node (Q3), and the leaf does NOT clamp their z_t."""
+    nearest node, and the leaf does NOT clamp their z_t."""
     depth = np.array([[np.nan, np.inf, -np.inf, 0.0, -1.0, 1.0]], dtype=np.float64)
     z_t, front, beyond, st = _signed(depth)
     assert front.tolist() == [[False, False, False, True, True, True]]
@@ -273,7 +272,7 @@ def test_beyond_flag_follows_gain_times_offset():
 
 
 # ---------------------------------------------------------------------------
-# 2. signed_tap_focus_shift (linear, Q5): side, wrap magnitude, beyond
+# 2. signed_tap_focus_shift (linear): side, wrap magnitude, beyond
 # ---------------------------------------------------------------------------
 
 def _linear_scene():
@@ -368,7 +367,7 @@ def test_front_weights_equal_compute_slab_weights_on_c_grid():
     assert np.allclose(w, oracle, rtol=1e-6, atol=1e-7)
     # a pixel exactly at focus is pure row 0 (the shared focus delta)
     assert w[0, 0, 0] == 1.0 and not w[1:, 0, 0].any()
-    # rows beyond the last node carry no weight and are flagged (Q3)
+    # rows beyond the last node carry no weight and are flagged
     zb = np.array([[np.float32(odw[-1]) * np.float32(0.9)]], dtype=np.float32)
     wb, bb = front_slab_weights(zb, np.ones_like(zb, dtype=bool), odw)
     assert bb.all() and not wb.any()
@@ -433,7 +432,7 @@ def test_nonmonotonic_signed_diopters_rejected(tmp_path):
 
 def test_negative_front_diopters_rejected(tmp_path):
     """Front nodes labelled on the BACK side (negative dD, farther than the
-    focus) with self-consistent distances are rejected (E1)."""
+    focus) with self-consistent distances are rejected."""
     d = _v2()
     fd = -np.asarray(FH2, dtype=np.float64)[::-1].copy()
     d["front_signed_diopters"] = fd
@@ -499,7 +498,7 @@ def _pad_to_front(k: np.ndarray) -> np.ndarray:
 
 @pytest.mark.parametrize("orient", ["identity", "flipud", "fliplr", "rot180"])
 def test_back_copy_in_e10_orientation_rejected(tmp_path, orient):
-    """Control for the gap tests below: the four E10 orientations of a back
+    """Control for the gap tests below: the four non-copy orientations of a back
     kernel, padded into the front box, are rejected."""
     f = {"identity": lambda a: a, "flipud": lambda a: a[::-1, :],
          "fliplr": lambda a: a[:, ::-1], "rot180": lambda a: a[::-1, ::-1]}[orient]
@@ -517,7 +516,7 @@ def test_back_copy_outside_e10_orientations_rejected(tmp_path, orient):
     kb = np.asarray(d["kernels"])
     src = {"transpose": kb[1, 3].T, "rot90": np.rot90(kb[1, 3]),
            "cross_r": kb[0, 3]}[orient]
-    # sanity: the planted kernel is none of the four E10 orientations of
+    # sanity: the planted kernel is none of the four non-copy orientations of
     # any back kernel at r = 1 (otherwise the control test above covers it)
     for dd in range(1, kb.shape[1]):
         for g in (lambda a: a, lambda a: a[::-1], lambda a: a[:, ::-1],
@@ -597,7 +596,7 @@ def _drive(tmp_path, monkeypatch, tensor_path=None, *, front_focus, depth,
         hdr_source="none",
         tonemap="ci",
         front_focus=front_focus,
-        back_blend="legacy",      # s37 REPIN: the oracle below models the 0.5.3 (legacy) slab weights
+        back_blend="legacy",      # the oracle below models the 0.5.3 (legacy) slab weights
         box_parity="legacy",
         save=False,
         return_linear=True,
@@ -624,11 +623,11 @@ def _ring_fractions(lin: np.ndarray) -> tuple[np.ndarray, float]:
 
 def _expected_rows(z_t: float) -> np.ndarray:
     """Front-row weights for a uniform front region at signed z_t, with the
-    ruled Q3 clamp; oracle = today's compute_slab_weights on c = -z."""
+    clamp to the nearest node; oracle = today's compute_slab_weights on c = -z."""
     odw = _od_front_with_focus().astype(np.float32)
     z = np.float32(min(np.float32(z_t), np.float32(FOCUS)))
     if z < odw[-1]:
-        z = odw[-1]           # Q3: clamp to the nearest front node
+        z = odw[-1]           # clamp to the nearest front node
     w = convolve.compute_slab_weights(np.array([[-z]], dtype=np.float32), -odw)
     return w[:, 0, 0].astype(np.float64)
 
@@ -761,7 +760,7 @@ def test_gain_auto_is_physical_one_on_the_front_side(tmp_path, monkeypatch, v2_p
 
 
 def test_linear_mapping_front_region_uses_front_rings(tmp_path, monkeypatch, v2_path):
-    """Q5 signed linear: a pixel delta metres nearer than the anchor takes the
+    """Signed linear: a pixel delta metres nearer than the anchor takes the
     FRONT node at the wrapped magnitude 1/f - 1/(f + delta)."""
     target = FH2[4] * 1.03
     delta = 1.0 / (1.0 / FOCUS - target) - FOCUS
@@ -778,7 +777,7 @@ def test_linear_mapping_front_region_uses_front_rings(tmp_path, monkeypatch, v2_
 def _assert_same(a, b, sa, sb, wa, wb):
     assert a.output_linear.tobytes() == b.output_linear.tobytes()
     assert a.output_u8.tobytes() == b.output_u8.tobytes()
-    assert sa.count(U2_NOTE) == 1  # s39 U2: ON (sa) prints exactly one extra note line
+    assert sa.count(U2_NOTE) == 1  # ON (sa) prints exactly one extra note line
     assert sa.replace(U2_NOTE + "\n", "", 1) == sb
     assert wa == wb
 
@@ -809,8 +808,8 @@ _V2_ONLY_KEYS = ("kernels_front", "front_signed_diopters", "front_object_distanc
 
 
 def _shipped_as_v1(tmp_path: Path, lens: str) -> Path:
-    """The shipped artifact's back block as a schema 1.0 file (REPIN: the shipped
-    files are schema 2.0 now, so the v1 fold is exercised on a stripped copy)."""
+    """The shipped artifact's back block as a schema 1.0 file (the shipped
+    files are schema 2.0, so the v1 fold is exercised on a stripped copy)."""
     from summicron.render._artifacts import default_tensor_path
 
     with np.load(default_tensor_path(lens), allow_pickle=False) as z:
@@ -836,7 +835,7 @@ def test_shipped_v1_lens_switch_on_equals_off(tmp_path, monkeypatch, lens):
 
 
 def test_v2_switch_on_nan_pixels_not_front(tmp_path, monkeypatch, v2_path):
-    """NaN depth is never front (E2): a v2 front-free scene with NaN holes and
+    """NaN depth is never front: a v2 front-free scene with NaN holes and
     the switch ON equals the v1 render of the same back bytes, switch OFF."""
     p1 = _write(tmp_path, _v1_base(), "v1.npz")
     depth = np.full((NPIX, NPIX), np.float32(3.0), dtype=np.float32)

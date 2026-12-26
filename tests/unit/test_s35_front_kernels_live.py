@@ -1,11 +1,10 @@
-"""s35 A5/B3 (fast + slow): LIVE traced front kernels on the real v2
-tensors, both lenses (locked-spec-s35.md §3 A5 "Live traced kernels", Skeptic 8/10;
-re-derived for B3 per locked-spec-s35-composite.md §2.3/§4).
+"""(fast + slow) LIVE traced front kernels on the real v2
+tensors, both lenses.
 
 Point lights at field r ~0.5 and r ~0.9 sit exactly ON (i) front node k=1,
-(ii) the nearest front node F, and (iii) one back node. Under B3 the front
-branch is no longer an output-side gather: the expectation is the FULL
-scattered disc — the whole scaled-front-K window around the light, every
+(ii) the nearest front node F, and (iii) one back node. The front
+branch is not an output-side gather: the expectation is the FULL
+scattered disc (the whole scaled-front-K window around the light, every
 pixel of it, compared (e-metric, rtol 1e-6) against the INDEPENDENT float64
 scatter + composite (tests/fixtures/front_truth.py) built from ``np.load(p)``
 in FILE ORDER with the reproduced zoom/rot_deg/renorm/branch rules. The
@@ -13,7 +12,7 @@ asymmetry of the real kernels is pinned twice more: the spill centroid must
 point the same way as the truth's (tail direction), and replacing the front
 block by the BACK block (the "reused back kernels" mutant) must FAIL. The
 isolated single-pixel light is the thin fixture: its coverage/denominator
-stats are REPORTED here, never value-gated and never floored (G-B7 at B3).
+stats are REPORTED here, never value-gated and never floored.
 Tensors are reached only via ``tensor_path`` (the manifest file names);
 missing inputs SKIP with a printed reason.
 """
@@ -40,7 +39,7 @@ N = 256
 ANCHOR = 2.0
 FOCUS = 0.7
 
-# reported-only thin-fixture stats (never floors; G-B7 at B3)
+# reported-only thin-fixture stats (never floors)
 FRONT_REPORTS: list[dict] = []
 
 
@@ -85,8 +84,8 @@ def _make_light_image(tmp_path, n=N, light_u8=110):
     """The single-light scene (deterministic rng seed 21) written to in.png.
     Shared by _drive and the render expectation so the prediction and the
     render see the SAME input image. light_u8 defaults to the historical 110
-    (linear 0.1559 under srgb_to_linear); the G-B8 mutant test raises it to
-    MUTANT_LIGHT_U8 (200, linear 0.578) per the audit r3 STOP-2 ruling; see
+    (linear 0.1559 under srgb_to_linear); the back-kernel mutant test raises it to
+    MUTANT_LIGHT_U8 (200, linear 0.578); see
     test_live_front_mutant_back_kernels_fail (u8 245 was tried and broke the
     positive control, see there)."""
     rng = np.random.default_rng(21)
@@ -113,8 +112,9 @@ def _drive(tmp_path, monkeypatch, tensor_p, *, depth, front_focus, n=N,
         depth_source="lidar", depth_guided="off", depth_mapping="diopter",
         depth_gain=1.0, hdr_source="none", tonemap="ci",
         front_focus=front_focus,
-        back_blend="legacy",      # s37 REPIN: the oracle models the 0.5.3 (legacy) blend and box
+        back_blend="legacy",      # the oracle models the 0.5.3 (legacy) blend and box
         box_parity="legacy",
+        wedge_blend="legacy",     # and turns kernels in 8 hard wedges, not blended angles
         save=False, return_linear=True,
         out_dir=tmp_path / "o",
     )
@@ -130,7 +130,7 @@ _LIGHT = [0, 0]  # set per test before _drive
 
 
 def _front_truth_arrays(raw, img_lin, ly, lx, rows, alpha):
-    """§2.2 source-side omega + §2.3 float64 scatter -> (C_F, A_F) for the
+    """Source-side omega + float64 scatter -> (C_F, A_F) for the
     single front light (front_truth is the INDEPENDENT implementation)."""
     from tests.fixtures import front_expect as fx
     from tests.fixtures import front_truth as ft
@@ -159,7 +159,7 @@ def _front_truth_arrays(raw, img_lin, ly, lx, rows, alpha):
 
 
 def _front_inpaint_arrays(raw, img_lin, ly, lx, rows, alpha):
-    """B4 V2c: the independent OB-1 (ii) front-kernel inpaint (B_i, cov_i)
+    """V2c: the independent front-kernel inpaint (B_i, cov_i)
     of the single front light's behind neighbours (front_truth.inpaint)."""
     from tests.fixtures import front_expect as fx
     from tests.fixtures import front_truth as ft
@@ -189,23 +189,23 @@ def _front_inpaint_arrays(raw, img_lin, ly, lx, rows, alpha):
         pix_scale=ps, radial_frac_map=radial, r_centers=rc, wedge_idx=wedge)
 
 
-# Q13 i / STOP-5 (RULINGS 2026-11-20): the tensor back cap in diopters.
+# The tensor back cap in diopters.
 BACK_CAP_DP = 1.379
 
 
 def _inject_back_into_front_block(d: dict) -> None:
-    """FIX-3 (audit r1): the G-B8 real-tensor mutant, FORCED. Replace every
-    front node row with the TRACED BACK kernel at the SAME |dD| — the
-    folded back node (argmin of the back-node |dD| lattice), capped at the
-    tensor back cap 1.379 D for the +1.6 / +2.0 D nodes (Q13 i) — centred
-    inside the front box (off = (Hf - 183) // 2 keeps the disc centred).
+    """The real-tensor mutant, FORCED. Replace every front node row with the
+    TRACED BACK kernel at the SAME |dD| (the folded back node: argmin of the
+    back-node |dD| lattice, capped at the tensor back cap 1.379 D for the
+    +1.6 / +2.0 D nodes), centred inside the front box
+    (off = (Hf - 183) // 2 keeps the disc centred).
 
     This is the "back kernels run through the front rows" mutant itself:
     the front rows hold real back discs, not a self-selected candidate.
     Applied to the dict load_tensor RETURNS (the real loader has already
-    run validate_v2, the E10 byte-level non-copy check and the sha256
-    comparison on the untouched file), so no loader rule is tripped and no
-    mutant npz is ever baked."""
+    run validate_v2, the byte-level check that the front block is not a copy
+    and the sha256 comparison on the untouched file), so no loader rule is
+    tripped and no mutant npz is ever baked."""
     kb = np.asarray(d["kernels"], dtype=np.float32)          # (R, D, nb, nb)
     kf = np.asarray(d["front"]["kernels"], dtype=np.float32)  # (R, F, Hf, Hf)
     fd = np.asarray(d["front"]["signed_diopters"], dtype=np.float64)
@@ -230,7 +230,7 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
     """Render a point light exactly dp diopters (signed; + front, - back)
     from the anchor at field radius ~r_target on an n x n frame; compare
     against the independent expectation built from the RAW npz arrays
-    (front: full-disc B3 composite truth; back: unchanged Tier A identity
+    (front: full-disc composite truth; back: the unchanged identity
     path)."""
     global _LIGHT
     from tests.fixtures import front_expect as fx
@@ -248,25 +248,15 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
 
     drive_npz = p
     if mutant_back_kernels:
-        # MUTANT (G-B8, real tensors) — REWRITTEN per FIX-3 (audit r1).
-        # The OLD design baked SIX candidate embeddings of the back block
-        # into a mutant npz, predicted each one's window error against the
-        # independent fixture truth and RENDERED WITH THE STRONGEST PREDICTED
-        # — and its winner ("one-tap-back-d0") was the back S2 DELTA run
-        # through every front row at K = 11 (N = 256): a self-chosen mutant
-        # that was not the "back kernels through the front rows" G-B8
-        # demands. The mutant is now FORCED (no candidate selection, no
-        # npz baking): _inject_back_into_front_block replaces the loaded
-        # dict's front rows with the traced back kernel at the same |dD|
-        # (folded back node, 1.379 D cap) centred in the front box, applied
-        # by monkeypatching the module attribute convolve.load_tensor AFTER
-        # the real loader ran (single call site, convolve.py:3316 — so
-        # validate_v2 / E10 / sha256 see the untouched file and are never
-        # tripped). The mutant is exercised at n = 768, where the scaled
-        # front K is 35 (lens 35) / 33 (lens 50) >= 31: the back disc is
-        # genuinely resolved there, unlike the K = 11 collapse that
-        # motivated the candidate search. The `err > 1e-3` catch-guard below
-        # is UNCHANGED.
+        # MUTANT (real tensors). No candidate selection and no npz baking:
+        # _inject_back_into_front_block replaces the loaded dict's front rows
+        # with the traced back kernel at the same |dD| (folded back node,
+        # 1.379 D cap) centred in the front box, applied by monkeypatching the
+        # module attribute convolve.load_tensor AFTER the real loader ran
+        # (single call site, so validate_v2, the non-copy check and sha256 see
+        # the untouched file and are never tripped). The mutant is exercised at
+        # n = 768, where the scaled front K is 35 (lens 35) / 33 (lens 50)
+        # >= 31: the back disc is genuinely resolved there, unlike at K = 11.
         from summicron.render import convolve as _cv
         if not getattr(_cv.load_tensor, "_gb8_mutant", False):
             # wrap the REAL loader exactly once, never a previous wrapper
@@ -320,10 +310,10 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
         odw = od_f_wf.astype(np.float32)
         gridf = -odw  # ascending float32 (mirror of front_slab_weights)
         zt32 = np.minimum(np.float32(zt_v), np.float32(float(od[0])))
-        if -zt32 > gridf[-1]:  # Q3: beyond -> clamp to the nearest node
+        if -zt32 > gridf[-1]:  # beyond -> clamp to the nearest node
             zt32 = odw[-1]
         rows = fx.pou_weights(float(-zt32), gridf)
-        # Q2c-b dmap: back curve at the pixel |ΔD| (piecewise linear in
+        # front dmap: back curve at the pixel |ΔD| (piecewise linear in
         # |ΔD|, linear extrapolation past the farthest back node).
         xb = np.abs(1.0 / od - 1.0 / float(od[0]))
         dpv = max(0.0, float(1.0 / np.float64(zt32) - 1.0 / float(od[0])))
@@ -347,12 +337,11 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
         win[max(0, ly - h):ly + h + 1, max(0, lx - h):lx + h + 1] = True
         err = float(ft.e_metric(res.output_linear, truth)[win].max())
         if mutant_back_kernels:
-            # audit r3 STOP-2 (user ruling 2026-11-20): the GUARD stays at
-            # err > 1e-3 on this same max-e; the test's POWER was raised
-            # with a brighter light (light_u8 MUTANT_LIGHT_U8 = 200), not a new gate. The
-            # windowed RELATIVE energy (no max(.,1) floor in the
-            # denominator) is computed and printed for the RECORD only —
-            # it is never the guard.
+            # The guard is err > 1e-3 on this same max-e; the test's power
+            # comes from a bright light (light_u8 MUTANT_LIGHT_U8 = 200), not
+            # from a looser gate. The windowed RELATIVE energy (no max(.,1)
+            # floor in the denominator) is computed and printed for the
+            # RECORD only: it is never the guard.
             _t = np.asarray(truth, dtype=np.float64)[win]
             _o = np.asarray(res.output_linear, dtype=np.float64)[win]
             err_win = float(np.abs(_o - _t).sum() / max(_t.sum(), 1e-12))
@@ -367,9 +356,9 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
         assert err <= 1e-6, (f"lens={lens} r={r_target} dp={dp}: e={err}")
         # The light pixel itself is gated ONLY through the disc comparison
         # above (vs the independent truth, which predicts any eps-regime
-        # darkening; §0 fact 8 / G-B7 forbid asserting the input-restoration
-        # value for the thin fixture at B3 — §318: report, never gate).
-        # Tail direction (§317): the RADIAL centroid of the spill — the
+        # darkening; do not assert the input-restoration value for the thin
+        # fixture here: report, never gate).
+        # Tail direction: the RADIAL centroid of the spill, the
         # signed projection of the spill centroid onto the OUTWARD radial
         # unit vector at the light; the product's sign must equal the
         # truth's WHEN THE TRUTH SPILL IS REAL (r 0.5 / 0.9 give a
@@ -424,7 +413,7 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
                 "centroid carries no direction, but the product's own "
                 f"spill energy sp={sp:.3e} exceeds the same 1e-6 relative "
                 "scale — a real product spill against a noise-only truth")
-        # G-B7 at B3: the isolated pixel's coverage/denominator are REPORTED
+        # The isolated pixel's coverage/denominator are REPORTED
         # (never floored, never value-gated here). The printed
         # front-composite line carries the product's own coverage_min and
         # energy ratio; the truth-side A_F/den complement it.
@@ -445,10 +434,9 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
             "front_energy_ratio": printed_energy,
         })
         assert np.isfinite(printed_cov) and np.isfinite(printed_energy)
-        # (Skeptic-8 note: the coverage-vs-A_F agreement at the light is a
-        # REPORT here, never a gate — the thin fixture is report-only at B3
-        # per §318; probe-B0 item 2 measured A_F at the light of 3e-4 to
-        # 6.7e-4 in the epsilon regime.)
+        # (The coverage-vs-A_F agreement at the light is a REPORT here, never
+        # a gate: the thin fixture is report-only; A_F at the light was
+        # measured at 3e-4 to 6.7e-4 in the epsilon regime.)
     else:
         box = int(np.asarray(raw["kernels"]).shape[-1])
         K = max(3, int(round(box * pix_scale)) | 1)
@@ -472,7 +460,7 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
             f"want {exp}"
         )
     # outside the front support the sharp identity holds (whole back scene
-    # at anchor; B3 copies the back output outside S byte-exactly)
+    # at anchor; the back output is copied outside S byte-exactly)
     m = np.ones((n, n), dtype=bool)
     if front:
         from scipy.ndimage import binary_dilation
@@ -493,7 +481,7 @@ def _expect_at(tmp_path, monkeypatch, lens, r_target, dp, *, front: bool,
 
 @pytest.mark.slow
 def test_fast_front_kernels_file_order_and_disc():
-    """The B3 kernel-liveness rules on the hand-built tensor (no assets):
+    """The kernel-liveness rules on the hand-built tensor (no assets):
     the front rows reach the disc in FILE ORDER with the asymmetric traced
     kernels, and the full scattered disc matches the independent float64
     scatter + composite to rtol 1e-6. The file-order mutant (front block
@@ -506,7 +494,7 @@ def test_fast_front_kernels_file_order_and_disc():
     err, _eS, _lin, _img, _S = disc_error(good, u8, depth, mask, good)
     assert err <= 1e-6, err
     # The mutant scene sits EXACTLY on the nearest front node (dp = 1.0),
-    # where the Q3 partition peaks on a SINGLE row: reversing the block then
+    # where the partition peaks on a SINGLE row: reversing the block then
     # substitutes a different kernel. (At dp=0.6 the depth is a SHARED node,
     # so rows 2 and 3 both carry omega = 0.5 * (1 - alpha) — equal weights —
     # and a column reversal merely swaps the equal-weight additive rows:
@@ -555,39 +543,32 @@ def test_live_back_node(tmp_path, monkeypatch, lens, r_target):
 @pytest.mark.parametrize("r_target", [0.5, 0.9])
 def test_live_front_mutant_back_kernels_fail(tmp_path, monkeypatch, lens,
                                              r_target):
-    """G-B8 on the REAL v2 tensors (FIX-3, audit r1): the TRACED BACK kernel
+    """The back-kernel mutant on the REAL v2 tensors: the TRACED BACK kernel
     at the same |dD| (folded back node, 1.379 D cap for +1.6 / +2.0 D) is
-    FORCED into the front block centred, after load_tensor — no candidate
-    self-selection. Front nodes at or beyond +1.0 D, where the folded back
-    kernel is a resolved disc (never the back S2 delta), rendered on a
+    FORCED into the front block centred, after load_tensor (no candidate
+    self-selection). Front nodes at or beyond +1.0 D, where the folded back
+    kernel is a resolved disc (never the back delta), rendered on a
     768 x 768 frame: scaled front K = 35 (lens 35) / 33 (lens 50) >= 31,
     so the mutant's disc is genuinely resolved against the front truth.
     Running the back block's node slices through the front rows must FAIL
-    the disc comparison (never pass it) — the mutant may not be tolerated
-    by loosening; it must be caught (guard err > 1e-3, unchanged).
+    the disc comparison (never pass it): the mutant may not be tolerated
+    by loosening; it must be caught (guard err > 1e-3).
 
-    USER RULING 2026-11-20 (RULINGS.md, Tier B audit r3 STOP-2): the
-    original light (u8 110, linear 0.1559 — the auditor's
-    'light=1.559e-01') left the lens-50 r 0.5 +1.0 D cell NOT
-    distinguishable: verbatim 'the reused-back-kernels mutant is NOT
-    distinguishable (e=0.0008451226227907164)'. The e metric floors its
-    denominator at 1, so it measures ABSOLUTE error and a dim light buries
-    the disc-shape difference under it. The user ruled: the GUARD STAYS at
-    err > 1e-3 and a coder raises the test's POWER. Raised here with a
-    brighter light, MUTANT_LIGHT_U8 = 200 (linear 0.578). MEASURED (audit
-    r4, runs/s35_front/probe-composite-r4/mutant*.log, recorded in
-    open-items-tierA.md "Composite audit r4 measured results"): u8 245
-    (linear 0.913) FAILED the positive control (unpatched render vs truth
-    e 5.2e-3 lens 35 r 0.5, 2.3e-3 lens 50 r 0.5, 1.9e-2 / 1.4e-2 at
-    r 0.9, against 1e-6), so the render is no longer linear in the light
-    there and 245 is not used. u8 150 (linear 0.305) passes the control
-    but leaves lens 50 r 0.5 dp 1.4 at max e 8.231e-04 (not
-    distinguishable). At u8 200 lens 50 r 0.5 passes for every dp, the
+    The light is bright on purpose. The e metric floors its denominator at 1,
+    so it measures ABSOLUTE error and a dim light buries the disc-shape
+    difference under it: with u8 110 (linear 0.1559) lens 50 at r 0.5,
+    +1.0 D gave only e=8.45e-4, so the mutant was not distinguishable.
+    MUTANT_LIGHT_U8 = 200 (linear 0.578) raises the test's power without
+    changing the guard. Measured: u8 245 (linear 0.913) failed the positive
+    control (unpatched render vs truth e 5.2e-3 lens 35 r 0.5, 2.3e-3 lens 50
+    r 0.5, 1.9e-2 / 1.4e-2 at r 0.9, against 1e-6), so the render is no longer
+    linear in the light there and 245 is not used. u8 150 (linear 0.305)
+    passes the control but leaves lens 50 r 0.5 dp 1.4 at max e 8.231e-04
+    (not distinguishable). At u8 200 lens 50 r 0.5 passes for every dp, the
     minimum being max e 1.560e-03 at dp 1.4 (3.139e-03 at dp 1.0). The
     windowed relative energy (report only) is 7.9e-02 to 2.5e-01. The
-    positive control runs at the SAME brightness as the mutant. The guard
-    stays err > 1e-3, unchanged; a miss is a STOP with the front/back
-    kernel similarity at that node measured
+    positive control runs at the SAME brightness as the mutant. If the guard
+    misses, measure the front/back kernel similarity at that node
     (scripts/s35/measure_mutant_similarity.py). Reproduce:
     pytest tests/unit/test_s35_front_kernels_live.py -m slow -k mutant -s -p no:xdist"""
     raw = _raw(lens)[1]

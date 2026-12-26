@@ -1,4 +1,4 @@
-"""``-O`` (optimized) mode safety (P1.audit Item 5).
+"""``-O`` (optimized) mode safety.
 
 Asserts swept to explicit raises; under ``python -O`` the ``assert``
 statement is stripped, so any leftover ``assert`` would silently allow

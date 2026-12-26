@@ -1,7 +1,7 @@
-"""s37 Tier B adversarial lens L1 "tent" (locked-spec-s37-blend.md §2.1, §5).
+"""Adversarial tests of the tent blend between depth nodes.
 
 Attacks ``back_blend="tent"`` (diopter tents on both sides of the focus plus the
-R10.2 diopter-knee identity snap) at two levels:
+diopter-knee identity snap) at two levels:
 
 * weights: the combined SIGNED partition (back tents for pixels behind the
   focus, ``TentFrontPartition`` for front pixels, sharing the focus delta) must
@@ -13,13 +13,13 @@ R10.2 diopter-knee identity snap) at two levels:
   uniform depth plane (zero-lag projection onto the in-focus render). Under
   tent on the v3 grid the sharp copy must be gone at |dD| >= the first node on
   BOTH sides (delta weight AND snap), 0.75 at +-0.05 D, and the same on both
-  sides; v2 under tent follows O-4b (never silently legacy); a custom first
-  node moves the knee (DEP-2).
+  sides; v2 under tent uses the fixed knee (never silently legacy); a custom
+  first node moves the knee.
 
-The 0.5 D bump is report-only (R10.1, R11.1, spec §1): nothing here asserts its
-absence. Self-contained: synthetic tensors built in-test, nothing under runs/.
-Grids: R1 literals (v3, the same node list for lens 35 and lens 50) and the
-0.5.3 geometric grid (v2); front nodes are the FH2 list.
+The 0.5 D bump is report-only: nothing here asserts its absence.
+Self-contained: synthetic tensors built in-test, nothing under runs/.
+Grids: v3 literals (the same node list for lens 35 and lens 50) and the 0.5.3
+geometric grid (v2).
 """
 from __future__ import annotations
 
@@ -34,12 +34,12 @@ from summicron.render import convolve as cv
 from summicron.render.api import RenderOptions
 
 FOCUS = 0.7
-# R1 (both lenses): 10 traced back nodes behind the 0.7 m focus; last = the 20 m cap.
+# Both lenses: 10 traced back nodes behind the 0.7 m focus; last = the 20 m cap.
 BACK_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.0 / FOCUS - 1.0 / 20.0])
 V3_OD = np.concatenate(([FOCUS], 1.0 / (1.0 / FOCUS - BACK_DD)))
 # 0.5.3 geometric metre grid (v1/v2 files).
 V2_OD = np.array([0.70, 0.98, 1.37, 1.91, 2.68, 3.74, 5.23, 7.32, 10.23, 14.30, 20.00])
-# FH2 front list (both lenses).
+# Front node list (both lenses).
 FRONT_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0])
 FRONT_OD = 1.0 / (1.0 / FOCUS + FRONT_DD)
 OD_F_WF = np.concatenate(([FOCUS], FRONT_OD))
@@ -56,7 +56,7 @@ def _signed_partition(dd, od_back=V3_OD, od_f_wf=OD_F_WF):
     list ``[-front ..., 0, +back ...]`` expressed here as 'behind-positive'.
 
     Back pixels: compute_slab_weights_tent on their depth. Front pixels: the
-    back pass sees od[0] (F4) and TentFrontPartition carries the weights;
+    back pass sees od[0] and TentFrontPartition carries the weights;
     its row 0 is the shared delta. Returns (nodes, W) with W (Nn, N)."""
     dd = np.asarray(dd, dtype=np.float64).ravel()
     z = _z(dd).astype(np.float32)
@@ -174,7 +174,7 @@ def test_v2_under_tent_is_o4b_never_silently_legacy():
 
 @pytest.mark.parametrize("first", [0.05, 0.2])
 def test_custom_first_back_node_moves_the_knee(first):
-    """DEP-2 (R10.2 literal): a v3 dict whose first traced node is not 0.1 D
+    """A v3 dict whose first traced node is not 0.1 D
     gets that node as its back knee; the front knee follows the front list."""
     bd = np.array([first] + [x for x in BACK_DD if x > first + 1e-9])[:10]
     if bd.size < 10:
@@ -196,7 +196,7 @@ def test_nonfinite_and_out_of_range_depth():
     for od in (V3_OD, V2_OD):
         w = cv.compute_slab_weights_tent(z, od)[:, 0, :]
         assert np.isfinite(w).all()
-        assert (w[:, 0] == 0).all()                           # NaN: every row 0 (F11)
+        assert (w[:, 0] == 0).all()                           # NaN: every row 0
         np.testing.assert_array_equal(w[:, 0], cv.compute_slab_weights(z, od)[:, 0, 0])
         for i in (1, 2, 3, 4):                                # 0, <0, -inf, < od[0]
             assert w[0, i] == 1.0 and w[1:, i].sum() == 0.0
@@ -241,7 +241,7 @@ def test_tent_front_partition_rows_cache_and_lazy_stack():
 
 def test_tent_front_partition_memory_not_above_legacy_on_a_full_spread():
     """Resident bytes and the one-row transient with pixels spread over EVERY
-    front node (the B1 test's inputs aside)."""
+    front node (the memory test's inputs aside)."""
     H, W = 384, 512
     rng = np.random.default_rng(9)
     dd = rng.uniform(0.0, 2.0, (H, W))
@@ -414,7 +414,7 @@ def test_render_v2_under_tent_follows_o4b(sharp_ref, floor):
 
 
 def test_render_custom_first_node_moves_the_knee(sharp_ref, floor):
-    """DEP-2: back list starting at 0.05 D: no sharp copy from 0.05 D."""
+    """Back list starting at 0.05 D: no sharp copy from 0.05 D."""
     bd = np.concatenate(([0.05], BACK_DD[:-1][:8], [BACK_DD[-1]]))
     assert bd.size == 10 and np.all(np.diff(bd) > 0)
     od = np.concatenate(([FOCUS], 1.0 / (1.0 / FOCUS - bd)))
@@ -424,8 +424,8 @@ def test_render_custom_first_node_moves_the_knee(sharp_ref, floor):
 
 
 def test_render_front_q3_clamp_under_tent(sharp_ref):
-    """Past +2.0 D the front clamps to the last node (Q3): same render as at
-    +2.0 D (the clamp note itself is the s35 Q3 tests' concern)."""
+    """Past +2.0 D the front clamps to the last node: same render as at
+    +2.0 D (the clamp note itself is tested elsewhere)."""
     t = _tensor()
     a, _ = _render_plane(-2.0, t, back_blend="tent")
     b, _ = _render_plane(-2.6, t, back_blend="tent")
@@ -485,8 +485,8 @@ def test_render_options_defaults_are_legacy():
     import dataclasses
 
     f = {x.name: x.default for x in dataclasses.fields(RenderOptions)}
-    assert f["back_blend"] == "tent" and f["box_parity"] == "odd"   # s37 REPIN flip (R15.1); render() keeps legacy
-    assert f["wedge_blend"] == "linear"                             # s44; render() keeps legacy
+    assert f["back_blend"] == "tent" and f["box_parity"] == "odd"   # the default; render() keeps legacy
+    assert f["wedge_blend"] == "linear"                             # render() keeps legacy
 
 
 @pytest.mark.slow

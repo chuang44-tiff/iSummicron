@@ -1,4 +1,4 @@
-"""Q-a fix round: diagnostics hashability + Q1 failure isolation. FAST."""
+"""Diagnostics hashability + metrics failure isolation. FAST."""
 from __future__ import annotations
 
 from pathlib import Path

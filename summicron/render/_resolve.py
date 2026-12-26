@@ -1,4 +1,4 @@
-"""Resolution of the ``auto`` render modes (Run 6 default flip, spec 1.2).
+"""Resolution of the ``auto`` render modes.
 
 Pure and stdlib-only: ``resolve_auto`` maps (options, facts about the input)
 to concrete modes plus the one-line notes the pipeline emits. Explicit
@@ -68,7 +68,7 @@ PEAK_FRONT_REFUSAL = (
 
 
 def refuse_peak_front(front_runs, bright_stamp_gain, bright_thresh) -> None:
-    """OB-16 ruling A (user 2026-12-02), pure: refuse the peak bright stamp
+    """Pure: refuse the peak bright stamp
     (``bright_stamp_gain is None``) when the front pass runs and the bright
     pass is on (``bright_thresh < 1e9``; 1e9 is the bright-pass-off sentinel).
 
@@ -82,14 +82,14 @@ def refuse_peak_front(front_runs, bright_stamp_gain, bright_thresh) -> None:
 
 
 def resolve_front(front_focus: bool, schema_version) -> str:
-    """s35 A5 (locked-spec-s35.md §3): the fixed front switch, resolved. Pure.
+    """The fixed front switch, resolved. Pure.
 
     Returns ``"signed"`` iff ``front_focus`` is truthy AND the tensor declares
     schema ``"2.0"`` (the only schema that carries traced front nodes);
     every other combination — including a missing/foreign schema — returns
     ``"folded"`` (today's |Δdp| path, byte-identical). ``resolved_line()`` is
     untouched; the caller additionally requires a non-None, non-empty front
-    mask before any front code runs (spec §2 "render() without a mask", E4).
+    mask before any front code runs (``render()`` without a mask has none).
     """
     if bool(front_focus) and str(schema_version) == "2.0":
         return "signed"
@@ -105,7 +105,7 @@ MONOCULAR_NOTE = (
 def resolve_hdr_source(
     requested: str, *, loader_available: bool, has_hdr_data: bool
 ) -> tuple[str, str | None]:
-    """Resolve ``--hdr-source`` (Rev 3). Returns ``(value, note_or_None)``.
+    """Resolve ``--hdr-source``. Returns ``(value, note_or_None)``.
 
     Explicit ``macos`` / ``none`` are returned unchanged (``macos`` stays
     strict: the loader errors as before if unavailable). ``auto`` picks
@@ -225,7 +225,7 @@ def resolve_auto(
     )
 
 
-# S33 engine switch. The note is printed only when a non-reference engine is
+# Engine switch. The note is printed only when a non-reference engine is
 # requested together with --occlusion-compositing on.
 ENGINE_NAMES = ("reference", "tiled", "gpu")
 ENGINE_ON_NOTE = (
@@ -252,7 +252,7 @@ def resolve_engine(engine: str, occlusion_compositing: str):
     return engine, None
 
 
-# s40 (0.5.5) ``back_halo``: H-a per-slab source mask + H-c spill taper.
+# ``back_halo`` (0.5.5): per-slab source mask + spill taper.
 BACK_HALO_VALUES = ("off", "on", "auto")
 BACK_HALO_NOTE_ON = "note: back_halo on (per-slab source mask + depth-scaled spill taper)"
 BACK_HALO_NOTE_GUARD = (
@@ -263,7 +263,7 @@ BACK_HALO_NOTE_STRONG = (
     "note: back_halo auto -> off (this lens blurs too strongly for the halo fix)"
 )
 
-# s42 (0.6.0) ``edge_layers``: depth-ordered edge layers, replacing the halo fix and the front pass.
+# ``edge_layers`` (0.6.0): depth-ordered edge layers, replacing the halo fix and the front pass.
 EDGE_LAYERS_VALUES = ("off", "on", "auto")
 EDGE_LAYERS_LINE_ON = "render: edge_layers on, depth layers cut at {cuts} D"
 EDGE_LAYERS_NOTE_SKIP = "note: edge_layers auto -> off (layers need {})"
@@ -273,17 +273,16 @@ def resolve_back_halo(back_halo: str, occlusion_compositing: str,
                       back_blend: str, engine: str,
                       front_focus: bool = True) -> str:
     """Pure. ``engine`` is the EFFECTIVE engine (after ``resolve_engine``); it is currently UNUSED by
-    the resolution (every engine resolves alike since the T2 ports) and is kept for the callers.
+    the resolution (every engine resolves alike) and is kept for the callers.
 
     Returns ``"off"``, ``"on"`` or ``"auto"`` (an ``auto`` candidate that
     still has to pass the memory guard of the effective engine). ``auto`` is off, silently,
-    under occlusion compositing on or ``back_blend="legacy"`` (amendment
-    r9-A1.3). An
+    under occlusion compositing on or ``back_blend="legacy"``. An
     explicit ``"on"`` raises ``ValueError`` with occlusion compositing on or
     ``back_blend="legacy"``.
     The blur-strength rule (``_halo.AUTO_MAX_SLOPE``) needs the tensor, so ``render``
     applies it to an ``"auto"`` result; it never changes an explicit ``"on"``.
-    Fold mode (A2.2): ``front_focus`` here is the mapping that actually runs
+    Fold mode: ``front_focus`` here is the mapping that actually runs
     (signed), not the user's flag; when it is False (folded mapping: flag off,
     a schema-1.0 tensor, or no front mask) ``auto`` is off and ``"on"`` raises
     ``ValueError``, because folded near pixels would be masked as background.
@@ -300,7 +299,7 @@ def resolve_back_halo(back_halo: str, occlusion_compositing: str,
         if back_blend == "legacy":
             raise ValueError("back_halo='on' requires back_blend='tent'")
         if not front_focus:
-            # A2.2: folded near pixels would be masked as if background.
+            # folded near pixels would be masked as if background.
             raise ValueError("back_halo='on' requires front_focus=True")
         return "on"
     if (occlusion_compositing == "on" or back_blend == "legacy"

@@ -1,4 +1,4 @@
-"""Shared hand-built tensor, scenes and render/truth helpers for the s35 front-composite
+"""Shared hand-built tensor, scenes and render/truth helpers for the front-composite
 test files (split from test_s35_front_composite.py so xdist --dist loadfile can spread it)."""
 from __future__ import annotations
 
@@ -34,28 +34,27 @@ R = 12
 D = 11
 BOX_B = 15
 BOX_F = 31
-PF, PB = BOX_F // 2, BOX_B // 2          # pf >= pb (G-B5 pad relation)
+PF, PB = BOX_F // 2, BOX_B // 2          # pf >= pb (pad relation)
 FRONT_DP = (0.1, 0.3, 0.6, 1.0)          # hand-built front nodes
-# B4: under V2c a front pixel's own light is no longer amplified by 1/A_F
-# (the V2 form divided C_F by A_F < 1 inside m); the hand-built kernels
+# With the front inpaint, a front pixel's own light is no longer amplified by 1/A_F
+# (the earlier form divided C_F by A_F < 1 inside m); the hand-built kernels
 # spread a small light over a footprint whose coverage sums to ~0.5 of |m|,
 # so on the default dark frame (u8 ~ 2..5) the light carries most of the
-# frame energy and the §2.6 total-energy gate [0.85, 100] cannot hold.
+# frame energy and the total-energy gate [0.85, 100] cannot hold.
 # Scenes with small lights therefore get a brighter dark-ish background
 # (u8 ~ 40..43). The gate and its range are untouched.
 BASE_V2C = 40
 N = 96
-RTOL_E = 1e-6                              # task: footprint vs truth, rtol 1e-6
-# FIX-1 (RULINGS 2026-11-20, STOP-2): the G-B4 e-ceilings are RULED numbers,
-# asserted directly — never the loose rtol 1e-6 of the §317 disc-identity
-# proofs. Thin/wire/slit/two-plane/depth-ramp family: max e 1.8157e-08 and
-# p99.9 e 8.903e-09 (probe-B0 measurements). Dense planes (dense_block,
-# two_rows_plane and alike): max e 2e-7. A miss is a STOP, never a looser
-# tolerance.
+RTOL_E = 1e-6                              # footprint vs truth, rtol 1e-6
+# The e-ceilings are fixed measured numbers, asserted directly, never the loose
+# rtol 1e-6 of the disc-identity proofs. Thin/wire/slit/two-plane/depth-ramp
+# family: max e 1.8157e-08 and p99.9 e 8.903e-09. Dense planes (dense_block,
+# two_rows_plane and alike): max e 2e-7. A miss is a failure, never a reason
+# to loosen the tolerance.
 GB4_THIN_MAX_E = 1.8157472057421872e-08
 GB4_THIN_P999_E = 8.902582205705645e-09
 GB4_DENSE_MAX_E = 2e-7
-FLAT_CEIL = 2e-6                           # G-B1, tightened by probe-B0 item 8
+FLAT_CEIL = 2e-6                           # flat-field ceiling
 OD = np.linspace(FOCUS, 20.0, D)           # increasing back object distances
 
 
@@ -131,7 +130,7 @@ def z_for_dp(dp: float) -> np.float32:
 
 
 def scene(n=N, *, seed=11, base=2):
-    """Deterministic dark image (values strictly positive -> G-B14 safe)."""
+    """Deterministic dark image (values strictly positive, safe for the non-negativity check)."""
     rng = np.random.default_rng(seed)
     u8 = np.full((n, n, 3), base, dtype=np.uint8)
     u8 += rng.integers(0, 4, size=(n, n, 3), dtype=np.uint8)
@@ -145,8 +144,8 @@ def put_light(u8, yx, size, value_u8):
 
 
 def front_partition_and_alpha(depth, front_mask, tensor):
-    """Independent w_f (smoothstep front partition, Q3 clamp) and the Q2c-b
-    front snap alpha, rebuilt from the published formulas (never imported)."""
+    """Independent w_f (smoothstep front partition, clamp at the last node) and the
+    back-curve front snap alpha, rebuilt from the published formulas (never imported)."""
     H, W = depth.shape
     F = len(FRONT_DP)
     od_front = tensor["front"]["object_distances_m"]
@@ -221,7 +220,7 @@ def render_plain_cached(tensor, image_u8, depth, mask):
 
 
 def kf_with_delta(tensor):
-    """The front block plus the shared row-0 delta at Hf (D-B10) — the block
+    """The front block plus the shared row-0 delta at Hf: the block
     the truth scatters through, mirroring the engine's kf_all."""
     kf = np.asarray(tensor["front"]["kernels"], dtype=np.float32)
     R_, F_, Hf, Wf = kf.shape
@@ -249,8 +248,8 @@ def truth_layers(tensor, image_u8, depth, mask):
 
 
 def truth_v2c(tensor, image_u8, depth, mask, S=None, *, truth_tensor=None):
-    """Independent float64 V2c composite truth on the hand tensor (B4: the
-    shipped form, OB-1 ii inpaint + OB-10 ramp). Back pass is the delta
+    """Independent float64 composite truth on the hand tensor (the
+    shipped form, front inpaint + continuous ramp). Back pass is the delta
     chain at FOCUS, so B' = img_lin. ``tensor`` builds the layers and the
     inpaint (pass the GOOD tensor for mutant comparisons). Returns
     (truth, C_F, A_F, img_lin, B_i, cov_i)."""
@@ -275,7 +274,7 @@ def truth_v2c(tensor, image_u8, depth, mask, S=None, *, truth_tensor=None):
 def block_scene(dp, yx=(48, 48), light=21, *, seed=11, bright=False,
                 base=2):
     """Dense front BLOCK (A_F >> epsilon -> safe for the e-gated truth
-    comparisons; thin fixtures are G-B7 report-only at B3)."""
+    comparisons; thin fixtures are report-only)."""
     tensor = make_tensor_dict()
     u8 = scene(seed=seed, base=base)
     put_light(u8, yx, light, 200 if bright else 158)
@@ -290,10 +289,10 @@ def block_scene(dp, yx=(48, 48), light=21, *, seed=11, bright=False,
 def disc_error(tensor, u8, depth, mask, truth_tensor, *, mutant=False):
     """(max e, e-array over S, lin, img_lin, S) of the product (front-pass
     render with `tensor`) against the independent truth built from
-    `truth_tensor`; the e array is returned so FIX-1 tests can assert both
-    G-B4 ceilings (max AND p99.9), never just the max. B4: with
-    ``mutant=True`` a §2.6 ``Gate FAIL`` raised by the mutant render counts
-    as CAUGHT (error ``inf``): V2c no longer amplifies C_F/A_F inside the
+    `truth_tensor`; the e array is returned so tests can assert both
+    ceilings (max AND p99.9), never just the max. With
+    ``mutant=True`` an energy ``Gate FAIL`` raised by the mutant render counts
+    as CAUGHT (error ``inf``): the inpaint no longer amplifies C_F/A_F inside the
     front mask, so a wrong kernel can push the total energy below the
     [0.85, 100] gate; the GOOD render never uses this path."""
     st = {}
@@ -312,7 +311,7 @@ def disc_error(tensor, u8, depth, mask, truth_tensor, *, mutant=False):
 
 
 def _v2b_scene():
-    """Front block over a DEFOCUSED back patch: the V2b masked behind must
+    """Front block over a DEFOCUSED back patch: the masked behind must
     differ from B on S_b (front colour removed from the back blur)."""
     tensor = make_tensor_dict()
     u8 = scene(seed=13)

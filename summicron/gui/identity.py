@@ -1,11 +1,11 @@
-"""App identity: names, directories, temp prefix and export file name (placeholders until U10)."""
+"""App identity: names, directories, temp prefix and export file name (some are placeholders)."""
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
 APP_NAME = "Bokeh Lab"
-# Placeholder until the repository owner and the bundle id are ruled (U10).
+# Placeholder until the repository owner and the bundle id are decided.
 BUNDLE_ID = "io.github.repo-owner.bokehlab"
 TEMP_PREFIX = "bokehlab-"
 EXPORT_SUFFIX = ".jpg"

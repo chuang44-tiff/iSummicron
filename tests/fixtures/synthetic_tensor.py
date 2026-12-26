@@ -1,7 +1,7 @@
-"""Synthetic PSF tensor factory for shape-parameterization tests (P1.9.3 L9).
+"""Synthetic PSF tensor factory for shape-parameterization tests.
 
 Produces a minimal valid render-ready tensor with arbitrary ``(R, D)``
-shape: ``d=0`` slices are pure single-pixel deltas (mirroring the P1.9
+shape: ``d=0`` slices are pure single-pixel deltas (mirroring the
 build-time delta guard), ``d >= 1`` slices are small normalized
 Gaussians. Used by tests that need to drive ``load_tensor`` +
 ``render`` through non-default tensor shapes without depending on a
@@ -56,7 +56,7 @@ def make_synthetic_tensor(
     kernels = np.zeros((R, D, H, W), dtype=np.float32)
     cy, cx = H // 2, W // 2
 
-    # d=0: single-pixel delta per radial bin (P1.9 delta-guard shape).
+    # d=0: single-pixel delta per radial bin (delta-guard shape).
     for r in range(R):
         kernels[r, 0, cy, cx] = 1.0
 

@@ -1,13 +1,11 @@
-"""s35 A5: INDEPENDENT expectation primitives for the Tier A front pass.
+"""INDEPENDENT expectation primitives for the front pass.
 
 The live/synthetic front tests must not call the renderer's own helpers to
-build their expectation (locked-spec-s35.md §3 A5 "Live traced kernels":
-"an expectation built by INDEPENDENT test code that reads ``np.load(p)`` in
-file order and zooms, rotates (rot_deg) and renormalises ... with the
-renderer's radial and wedge weights at that pixel"). This fixture rewrites
-those formulas from the published shapes — never importing
-``summicron.render.convolve`` — so a bug in the renderer cannot copy itself
-into the expectation.
+build their expectation. Independent test code reads ``np.load(p)`` in file
+order and zooms, rotates (rot_deg) and renormalises with the renderer's radial
+and wedge weights at that pixel. This fixture rewrites those formulas from the
+published shapes and never imports ``summicron.render.convolve``, so a bug in
+the renderer cannot copy itself into the expectation.
 
 Every function here is plain numpy/scipy over raw arrays (or a path to the
 npz; callers pass arrays read with ``np.load(path)`` in file order).
@@ -33,7 +31,7 @@ def srgb_to_linear(srgb: np.ndarray) -> np.ndarray:
 
 
 def radial_and_wedge(H: int, W: int):
-    """(radial_frac_map, wedge_idx, max_radial) — the P0.2/P1.0 formulas.
+    """(radial_frac_map, wedge_idx, max_radial).
 
     radial_frac = hypot(y - cy, x - cx) / max_radial with the opt centre
     ((H-1)/2, (W-1)/2); wedge = int((theta + pi) / 2pi * 8) % 8.
@@ -52,13 +50,13 @@ def radial_and_wedge(H: int, W: int):
 
 
 def r_centers(radial_edges) -> np.ndarray:
-    """Bin centres of the (R+1,) radial_edges — the edge-midpoint quirk kept."""
+    """Bin centres of the (R+1,) radial_edges: the edge-midpoint quirk kept."""
     e = np.asarray(radial_edges, dtype=np.float64)
     return 0.5 * (e[:-1] + e[1:])
 
 
 def radial_bracket(rf_val: float, r_centers_arr):
-    """[(ri, weight), ...] — the two-tap linear bracket at one field radius."""
+    """[(ri, weight), ...]: the two-tap linear bracket at one field radius."""
     rc = np.asarray(r_centers_arr, dtype=np.float32)
     Nr = int(rc.shape[0])
     v = np.float32(rf_val)
@@ -83,7 +81,7 @@ def pou_weights(c_val: float, grid_ascending) -> list[tuple[int, float]]:
     ``t^2(3-2t)`` on [foot, peak], flat 1 between peaks, fall ``(1-t)^2(3 -
     2(1-t))``), finally normalised.  Endpoint clamps exist so far-off
     coordinates land fully on the end rows (the back partition needs them;
-    the front caller clamps beyond pixels itself, per Q3, and never relies
+    the front caller clamps beyond pixels itself and never relies
     on them).  Returns only (row, weight) pairs with weight > 0.
     """
     g = np.asarray(grid_ascending, dtype=np.float32)
@@ -205,7 +203,7 @@ def expected_point_light(
     alpha_snap: float,
 ) -> np.ndarray:
     """Expected LINEAR output at the single affected pixel ``yx`` of a
-    point-light scene, per the Tier A gather semantics (weights at the
+    point-light scene, per the gather semantics (weights at the
     output): ``out(yx) = alpha*img + (1-alpha) * sum_j w_j * conv(img,
     rot_{a(yx)}(K_j))`` with the per-row two-tap radial bracket.
 
@@ -229,7 +227,7 @@ def expected_point_light(
             continue
         row_val = np.zeros(3, dtype=np.float64)
         if row_idx is None:
-            # Focus delta: _apply_kernel takes the is_delta branch — no
+            # Focus delta: _apply_kernel takes the is_delta branch: no
             # rotation, no wedge split; the delta conv is the (hoisted FFT
             # round-off-free ideal of the) image value at the pixel.
             row_val = np.asarray(img_lin[y, x], dtype=np.float64)

@@ -1,20 +1,20 @@
-"""s37 Tier D adversarial (FIELD lens): field dependence survives the flip.
+"""Adversarial field tests: field dependence survives the default flip.
 
-locked-spec-s37-flip.md §5 lens "field": synthetic tensors only, with the v3
-grid shape (11 back nodes on the R1 diopter list, 12 front nodes on the FH2
-list, 12 radial bins), WRITTEN to ``tmp_path`` and loaded through
+Synthetic tensors only, with the v3
+grid shape (11 back nodes on the v3 diopter list, 12 front nodes,
+12 radial bins), WRITTEN to ``tmp_path`` and loaded through
 ``RenderOptions.tensor_path`` (so ``load_tensor`` / ``validate_v2`` and the
 whole ``render_image`` pipeline run: tap anchor, diopter mapping, signed front
 lookup, tents or legacy weights, identity snap, odd or legacy box). Real v3
-coverage arrives after REPIN through the shipped files (flip lens).
+coverage is through the shipped files (tested elsewhere).
 
 Every render runs twice, and every assertion must hold for both:
 
-* ``default``  - no switch passed: on the branch the RenderOptions defaults are
-  legacy, after REPIN they are tent + odd (R15.1). The test reads the
+* ``default``  - no switch passed: the RenderOptions defaults were legacy before
+  the flip and are tent + odd after it. The test reads the
   EFFECTIVE ``opts.back_blend`` / ``opts.box_parity`` to build its expectation
-  and never asserts the default's value (the flip lens owns that).
-* ``tent_odd`` - the explicit flipped values, identical before and after REPIN.
+  and never asserts the default's value (the flip test file owns that).
+* ``tent_odd`` - the explicit flipped values, identical before and after.
 
 What is attacked (each with a planted mutant that must trip the check):
 
@@ -28,10 +28,10 @@ What is attacked (each with a planted mutant that must trip the check):
 2. **Own slice.** Every kernel the render builds for (block, node, bin) equals
    the independent expectation from ITS OWN source slice (legacy zoom via
    ``front_expect.scaled_kernel`` at an odd zoomed side or under the legacy
-   box; the Q-C1 ``trans`` affine resample written here for an even side
+   box; the ``trans`` affine resample written here for an even side
    under ``odd``) and is NOT the neighbour's, a flipud / fliplr / rot180
-   mirror, or the neighbour midpoint (render-level only: R13.1 keeps the
-   data-level interpolation threshold out of this round).
+   mirror, or the neighbour midpoint (render-level only: the
+   data-level interpolation threshold is not checked here).
 3. **Corner tails.** Unit lights at radial_frac 0.88 on the four diagonals of
    a non-square frame, whole frame on a far back node, the cap and a far front
    node: the rendered spot keeps the traced outer-ring energy (tail fraction
@@ -58,8 +58,8 @@ FOCUS = 0.7
 R, D = 12, 11
 N_ANG = 8
 OUT = rk.OUTWARD_ROW_SIGN
-BOX_B, BOX_F = 183, 199                       # front > back: E10 mass rule applies
-# R1: 10 back nodes in diopters behind the 0.7 m focus; the last is the 20 m cap.
+BOX_B, BOX_F = 183, 199                       # front > back: the no-copy mass rule applies
+# 10 back nodes in diopters behind the 0.7 m focus; the last is the 20 m cap.
 BACK_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2,
                     1.0 / FOCUS - 1.0 / 20.0])
 V3_OD = np.concatenate(([FOCUS], 1.0 / (1.0 / FOCUS - BACK_DD)))
@@ -197,8 +197,8 @@ def _K(box, ps):
 
 
 def _trans(k2d, ps):
-    """Q-C1 ``trans`` (R7): even zoomed side Z -> K = Z + 1 in ONE affine
-    resample whose centre stays on the pixel centre (locked-spec-s37-blend)."""
+    """``trans`` (even zoomed side Z -> K = Z + 1 in ONE affine
+    resample whose centre stays on the pixel centre)."""
     n = k2d.shape[0]
     Z = int(round(n * ps))
     Ks = Z + 1
@@ -314,7 +314,7 @@ def _capture(monkeypatch, tmp_path, img, depth, npz, sw, *, plant=None, **kw):
     monkeypatch.setattr(
         est, "extract_lidar_depth",
         lambda p, target_hw=None, **k: depth.copy())
-    # s42: the spies below see the path without edge layers (the default's path
+    # the spies below see the path without edge layers (the default's path
     # when no depth step is found); the layers build their kernels elsewhere.
     from summicron.render import _layers
     monkeypatch.setattr(_layers, "find_cuts", lambda D, *a, **k: [])

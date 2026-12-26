@@ -1,85 +1,75 @@
-"""s35 Tier C (C5, package C5F): the stress family with front layers (Tier C
-tests, no product code; locked-spec-s35-engines.md §3 C5, §4 G-C9 as amended
-by RULINGS.md "2026-11-25: Tier C C5 stress rulings (user)").
+"""The stress family with front layers (tests only, no product code).
 
-The STRESS family (s33 amplitudes — L1 gain 8 and 16 on HDR 16x, 50x / 100x /
-1000x lights at gain 2, the peak stamp on HDR 8x / 50x, the LDR peak patch 41,
-lens 50 LDR peak on a dense small frame; the 1e5x light is out of scope, s33
-ruling) with the lights moved into the FRONT plane (+1.0 D and +2.0 D), into
-the field-edge annulus (rf > 0.8) and at the frame corner (H-4, 4) (Q12d);
-every case also has a front light over the sharp subject and a front plane.
-Every case has a BACK CONTROL row: the same light layout at back depth (same
-|dD|, the tensor's back cap applied and labelled ``capped``), no front pixel.
-The three OC-8 rows hdr50/100/1000_l1g2 and the lens-50 ps1 l1g8_hdr16 row use
-the energy-conserving halo form of RULINGS 2026-11-25 rule (2) in BOTH twins
-(see _stress_scene). Both lenses, tiled and gpu. Frames are small with a v2
-tensor dict whose ``corpus_ref_long_edge`` gives pix_scale 0.35854 (front K
-91 / 87, back K 67), plus one row per lens at pix_scale 1.0 (front K 251 /
-243, N = 512) and one row per lens at a mixed-N scale (front N 512, back N
-324).
+The STRESS family (the amplitudes of the 0.5.2 engine stress tests: L1 gain 8
+and 16 on HDR 16x, 50x / 100x / 1000x lights at gain 2, the peak stamp on HDR
+8x / 50x, the LDR peak patch 41, lens 50 LDR peak on a dense small frame; the
+1e5x light is out of scope) with the lights moved into the FRONT plane (+1.0 D
+and +2.0 D), into the field-edge annulus (rf > 0.8) and at the frame corner
+(H-4, 4); every case also has a front light over the sharp subject and a front
+plane. Every case has a BACK CONTROL row: the same light layout at back depth
+(same |dD|, the tensor's back cap applied and labelled ``capped``), no front
+pixel. The rows hdr50/100/1000_l1g2 and the lens-50 ps1 l1g8_hdr16 row use the
+energy-conserving halo layout in BOTH twins (see _stress_scene). Both lenses,
+tiled and gpu. Frames are small with a v2 tensor dict whose
+``corpus_ref_long_edge`` gives pix_scale 0.35854 (front K 91 / 87, back K 67),
+plus one row per lens at pix_scale 1.0 (front K 251 / 243, N = 512) and one row
+per lens at a mixed-N scale (front N 512, back N 324).
 
-GATE G-C9 — the rule of RULINGS 2026-11-25 (C5 stress), inherited 0.5.2 bound
-(quote: "G-C9 stress ratio: inherit the 0.5.2 bound."):
+THE STRESS GATE (the ratio bound is inherited from 0.5.2):
 
-(1) CONTROL rows — quote: "The CONTROL-row misses, and the C1 step-0b Q12d
-    STOP, are ruled 0.5.2 behaviour, with their ratios recorded"; "The control
-    rows are byte-equal between switch OFF and ON and to the 846e1e4 code."
+(1) CONTROL rows. Their misses against the fixed ratio are 0.5.2 behaviour:
+    the control rows are byte-equal with the front-focus switch OFF and ON.
     A CONTROL row is REPORTED with its p99.9 ratio (full frame and field-edge
     annulus, ``front_stress_ratio``) and asserted only to equal its own
-    switch-OFF render byte-for-byte (the reference engine, the proven 0.5.2
-    identity; the engine under test against its own switch-OFF render within
-    the 1e-6 frozen-metric tolerance — the standing rule allows bit-identity
-    only for the reference engine against its own switch-OFF render, so the
-    engine leg uses a tolerance, never a ratio gate).
+    switch-OFF render: byte for byte for the reference engine, and within the
+    1e-6 frozen-metric tolerance for the engine under test (bit-identity is
+    only promised for the reference engine against its own switch-OFF render,
+    so the engine leg uses a tolerance, never a ratio gate).
 
-(2) FRONT rows — quote: "A FRONT row passes if its p99.9 ratio is at most
-    max(1.5, the same scene's CONTROL ratio, the 0.5.2 gather-level ratio for
-    that lens and region as measured on the same code). So the front pass
-    adds no error beyond 0.5.2. All numbers are printed." gpu keeps its 7x
-    rule on the same basis (the 7.0 floor of the max()). The per-pixel max
-    (absolute value and the ratio) stays REPORTED, not gated (s33 final rule
-    2026-11-13 r3). Ceilings are CEILINGS: nothing else is loosened; a miss is
-    a STOP with numbers.
+(2) FRONT rows pass if the p99.9 ratio is at most max(1.5, the same scene's
+    CONTROL ratio, the 0.5.2 gather-level ratio for that lens and region as
+    measured on the same code), so the front pass adds no error beyond 0.5.2.
+    All numbers are printed. gpu keeps its 7x rule on the same basis (the 7.0
+    floor of the max()). The per-pixel max (absolute value and the ratio) stays
+    REPORTED, not gated. Ceilings are never loosened; a miss stops the work and
+    is reported with numbers.
 
-(3) OB-16 — quote: "New OB-16: peak bright stamp in the front scatter. With
-    the switch ON, the non-default ``peak`` stamp (k/max(k)) in the scatter
-    raises front-light energy 119x to 377x, and the float64 truth reproduces
-    it. The default L1 stamp is fine." Recorded history: the measured
-    front-energy ratios were 119x to 947x. Per user ruling OB-16 A
-    (2026-12-02) the peak stamp now REFUSES whenever the front pass has front
-    pixels: ``ValueError(PEAK_FRONT_REFUSAL)`` from
-    ``summicron/render/_resolve.py``. The FRONT rows of peak_hdr8 /
-    peak_hdr50 (both lenses) and lens 50 ldr_peak_patch41 /
-    lens50_ldr_peak_dense therefore assert that ValueError with the exact
-    ``PEAK_FRONT_REFUSAL`` text, on the reference render and on the engine
-    under test, and NEVER disable or loosen the gate.
+(3) Peak bright stamp in the front scatter. With front focus ON, the
+    non-default ``peak`` stamp (k/max(k)) in the scatter raises front-light
+    energy 119x to 377x, and the float64 truth reproduces it (measured
+    front-energy ratios were 119x to 947x). The default L1 stamp is fine. So
+    the peak stamp REFUSES whenever the front pass has front pixels:
+    ``ValueError(PEAK_FRONT_REFUSAL)`` from ``summicron/render/_resolve.py``.
+    The FRONT rows of peak_hdr8 / peak_hdr50 (both lenses) and lens 50
+    ldr_peak_patch41 / lens50_ldr_peak_dense therefore assert that ValueError
+    with the exact ``PEAK_FRONT_REFUSAL`` text, on the reference render and on
+    the engine under test, and NEVER disable or loosen the gate.
 
-OC-8 layered-energy trips of the OLD layouts are pre-existing 0.5.2 (quote:
-"OC-8 layered energy trips (hdr50/100/1000 controls, l1g8 lens 50 ps1
-control): pre-existing 0.5.2. They are identical with the switch OFF and on
-846e1e4. Their cause is that the back gather does not spread isolated
-defocused-light energy onto sharp neighbours. Tier C swaps these rows for
-energy-conserving stress layouts, keeping the same amplitudes up to 1000x.
-A separate item for 0.5.4 covers this gather energy loss. The gate stays as it
-is."); the old trip numbers are recorded in _OC8_OLD_LAYERED_TRIPS below.
+The layered-energy trips of the OLD layouts (hdr50/100/1000 controls, l1g8 lens
+50 ps1 control) come from 0.5.2: they are identical with front focus OFF. The
+cause is that the back gather does not spread isolated defocused-light energy
+onto sharp neighbours. These rows therefore use energy-conserving stress
+layouts with the same amplitudes up to 1000x, and the energy gate is unchanged.
+The old trip numbers are in _OC8_OLD_LAYERED_TRIPS below.
 
 Sensitivity obligations (without them the ratio can pass vacuously):
 (a) truth agreement: on one NON-stress front case per lens (fg-type, L1 gain
-    2, LDR), reference-vs-truth p99.9 e <= 1e-6 — above that the truth is not
-    round-off-close: STOP;
+    2, LDR), reference-vs-truth p99.9 e <= 1e-6; above that the truth is not
+    round-off-close: stop;
 (b) planted error: ``truth + k*(ref - truth)`` FAILS the assert function at
     k = 2 (tiled rule) and k = 8 (gpu rule); k = 1 PASSES (fast, synthetic);
-(c) control rows vs s33: one control layout per lens prints the render-level
-    control ratio beside the s33 GATHER-level ratio (``tests/fixtures/
-    truth.stress_ratio``) and beside the C1 step-0b numbers (parsed from
-    ``runs/s35_front/gate-logs/tierC/c1-q12d.log``; reported, not gated);
+(c) control rows vs the gather level: one control layout per lens prints the
+    render-level control ratio beside the GATHER-level ratio
+    (``tests/fixtures/truth.stress_ratio``) and beside earlier recorded numbers
+    (parsed from ``runs/s35_front/gate-logs/tierC/c1-q12d.log``; reported, not
+    gated);
 (d) preconditions asserted: the back view of every stress scene is hole-free
-    (``acc_alpha >= 0.02`` everywhere — ``truth_gather`` covers hole-free
-    scenes only), the scene has front pixels, the front rows run (for an
-    OB-16 row the gate raise itself proves the front pass ran).
+    (``acc_alpha >= 0.02`` everywhere; ``truth_gather`` covers hole-free
+    scenes only), the scene has front pixels, the front rows run (for a
+    peak-stamp refusal row the raise itself proves the front pass ran).
 
 A reference render-gate raise (energy, W1, NaN, Inf) on a stress case that is
-not an expected OB-16 trip is reported as OC-8 with numbers — never dropped
+not an expected peak-stamp refusal is reported with numbers, never dropped
 silently, never run with a gate disabled.
 
 Fast (unmarked) tests carry "sensitivity" / "planted" / "precond" in their
@@ -110,17 +100,16 @@ from tests.unit.test_s33_tiled_field_character import build_chart
 ROOT = Path(__file__).resolve().parents[2]
 TREE = str(ROOT)
 
-# G-C9 ceilings (s33 rulings, verbatim; never loosened; RULINGS 2026-11-25
-# (C5 stress) inherits the 0.5.2 bound through the max() FRONT rule of
-# assert_front_stress — the base ceiling below is its floor).
-TILED_RATIO_CEILING = 1.5   # ruling R-B2 r3: p99.9 ratio only
-GPU_RATIO_CEILING = 7.0     # user ruling 2026-11-14
+# Stress-ratio ceilings (inherited from 0.5.2; never loosened). They are the
+# floor of the max() FRONT rule of assert_front_stress.
+TILED_RATIO_CEILING = 1.5   # p99.9 ratio only
+GPU_RATIO_CEILING = 7.0
 _FLOOR = 1e-9               # truth.py reference-error floor (divide guard)
 
-PS_2048 = 2048.0 / 5712.0   # 0.35854 — the ruled 2048-geometry scale
-BRIGHT_THRESH = 0.5         # the s33 stress chart bright-pass threshold
+PS_2048 = 2048.0 / 5712.0   # 0.35854, the 2048 px long-edge render scale
+BRIGHT_THRESH = 0.5         # the stress chart bright-pass threshold
 
-# The stress family, s33 amplitudes (none reduced to pass):
+# The stress family (no amplitude reduced to pass):
 # name -> (amplitude, bright_stamp_gain, patch side or None)
 STRESS_FRONT = {
     "l1g8_hdr16": (16.0, 8.0, None),
@@ -135,8 +124,8 @@ STRESS_FRONT = {
 }
 LENS_ONLY = {"lens50_ldr_peak_dense": ("50",)}
 
-# (scale name) -> ((h, w), pix_scale target). corpus_ref_long_edge is set so
-# the C5 method (small frame at the ruled scale) holds; asserted per row.
+# (scale name) -> ((h, w), pix_scale target). corpus_ref_long_edge is set so a
+# small frame renders at the target scale; asserted per row.
 SCALES = {
     "small": ((384, 512), PS_2048),          # front K 91/87, back K 67, N 324
     "ps1": ((300, 336), 1.0),                # front K 251/243, N 512
@@ -144,27 +133,19 @@ SCALES = {
 }
 
 # ---------------------------------------------------------------------------
-# RULINGS 2026-11-25 (C5 stress) rule (2): the OC-8 layered-energy trips.
-# Quote: "OC-8 layered energy trips (hdr50/100/1000 controls, l1g8 lens 50
-# ps1 control): pre-existing 0.5.2. They are identical with the switch OFF and
-# on 846e1e4. Their cause is that the back gather does not spread isolated
-# defocused-light energy onto sharp neighbours. Tier C swaps these rows for
-# energy-conserving stress layouts, keeping the same amplitudes up to 1000x.
-# A separate item for 0.5.4 covers this gather energy loss. The gate stays as
-# it is."
-# The rows swapped for the energy-conserving depth layout in BOTH twins (same
+# The layered-energy trips. The hdr50/100/1000 controls and the lens-50 ps1
+# l1g8 control trip the reference layered-energy gate, identically with front
+# focus OFF: the back gather does not spread isolated defocused-light energy
+# onto sharp neighbours. The gate stays as it is.
+# These rows use the energy-conserving depth layout in BOTH twins (same
 # amplitudes 50 / 100 / 1000 / 16, same stamp gains, same light positions; a
 # same-depth halo block per defocused light, see _stress_scene):
 _SWAPPED_ROWS = {"hdr50_l1g2", "hdr100_l1g2", "hdr1000_l1g2"}
-# ps1 swap: ONLY the lens-50 ps1 l1g8_hdr16 row (the ruling names exactly
-# this layout; the lens-35 ps1 CONTROL and both mixed-N CONTROLs did not
-# trip, so those layouts stay byte-identical to the C5 family as measured).
+# ps1 swap: ONLY the lens-50 ps1 l1g8_hdr16 row (the lens-35 ps1 CONTROL and
+# both mixed-N CONTROLs did not trip, so those layouts stay byte-identical).
 _PS1_SWAP = ("50", "l1g8_hdr16")
-# The OLD layouts' measured trip numbers (pre-existing 0.5.2 OC-8), the
-# reference-engine "Gate FAIL (layered): total energy ratio" values from
-# runs/s35_front/gate-logs/c5f1_s35.log (the same values in
-# c5f1_gputests.log and runs/s35_front/c5_diag/, identical with the switch OFF
-# and on the 846e1e4 code per RULINGS 2026-11-25):
+# The OLD layouts' measured trip numbers, the reference-engine "Gate FAIL
+# (layered): total energy ratio" values (identical with front focus OFF):
 #   hdr50_l1g2   lens 35 CONTROL 0.5807 | lens 50 CONTROL 0.5419
 #   hdr100_l1g2  lens 35 CONTROL 0.4693 | lens 50 CONTROL 0.4204
 #   hdr1000_l1g2 lens 35 CONTROL 0.3035 | lens 50 CONTROL 0.2397
@@ -180,17 +161,14 @@ _OC8_OLD_LAYERED_TRIPS = {
 _OC8_OLD_PS1_TRIPS = {("50", "l1g8_hdr16"): 0.7980}
 
 # ---------------------------------------------------------------------------
-# RULINGS 2026-11-25 (C5 stress) rule (3): OB-16, peak bright stamp in the
-# front scatter. Quote: "With the switch ON, the non-default ``peak`` stamp
-# (k/max(k)) in the scatter raises front-light energy 119x to 377x, and the
-# float64 truth reproduces it. The default L1 stamp is fine. The gate stays,
-# and these rows are recorded as expected Gate FAILs, with numbers."
-# OB-16 ruling A (user 2026-12-02, RULINGS STOP-EYE item 7): the peak stamp is
-# now REFUSED up front when the front pass runs (render() raises the one-line
-# ValueError summicron.render._resolve.PEAK_FRONT_REFUSAL before any gather),
-# so these FRONT rows assert that refusal on the reference and the engine
-# instead of the energy Gate FAIL. The gate itself is unchanged. Recorded
-# ratios of the old Gate FAIL (runs/s35_front/gate-logs/c5f1_s35.log):
+# Peak bright stamp in the front scatter. With front focus ON, the non-default
+# ``peak`` stamp (k/max(k)) in the scatter raises front-light energy 119x to
+# 377x, and the float64 truth reproduces it. The default L1 stamp is fine.
+# The peak stamp is REFUSED up front when the front pass runs (render() raises
+# the one-line ValueError summicron.render._resolve.PEAK_FRONT_REFUSAL before
+# any gather), so these FRONT rows assert that refusal on the reference and the
+# engine instead of an energy-gate failure. The gate itself is unchanged.
+# Ratios of the energy-gate failure that the refusal replaces:
 #   peak_hdr8 lens 35 119.4675 | peak_hdr50 lens 35 376.9508
 #   peak_hdr8 lens 50 298.3957 | peak_hdr50 lens 50 946.0723
 #   ldr_peak_patch41 lens 50 197.7531 | lens50_ldr_peak_dense lens 50 156.2842
@@ -208,18 +186,16 @@ _OB16_FRONT_ROWS = {
     ("50", "lens50_ldr_peak_dense"),
 }
 
-# Engine switch-OFF-vs-ON control identity tolerance (the standing rule:
-# "Bit-identity only for the reference engine against its own switch-OFF
-# render" — the engine leg is the frozen metric with this absolute ceiling,
-# inside the 0.5.2 tiled ceiling "tiled max e <= 1e-5"; the diff count is
-# printed).
+# Engine switch-OFF-vs-ON control identity tolerance. Bit-identity is only
+# promised for the reference engine against its own switch-OFF render, so the
+# engine leg uses the frozen metric with this absolute ceiling, inside the
+# tiled ceiling (max e <= 1e-5); the diff count is printed.
 _CONTROL_ENGINE_MAX_E = 1e-6
 
-# C1 step-0b (Q12d) numbers, verbatim from
-# runs/s35_front/gate-logs/tierC/c1-q12d.log (max p99.9 ratio over the three
-# gains, per lens and region). The test PARSES the log when present; these
-# are the recorded fallback, never re-measured here (the C1 run measured the
-# 0.5.2 gather-level code).
+# Earlier recorded gather-level numbers (max p99.9 ratio over the three gains,
+# per lens and region), from
+# runs/s35_front/gate-logs/tierC/c1-q12d.log. The test PARSES the log when
+# present; these are the recorded fallback, never re-measured here.
 _C1_0B_LOG = ROOT / "runs/s35_front/gate-logs/tierC/c1-q12d.log"
 _C1_0B_RECORDED = {
     "35": {"full": 1.03, "edge": 1.39},
@@ -233,8 +209,8 @@ _C1_0B_RECORDED = {
 # ---------------------------------------------------------------------------
 
 def _assert_tree():
-    """Every script/test in the round asserts the tree before touching the
-    product or a v2 tensor."""
+    """Every script or test asserts the tree before touching the product or a
+    v2 tensor."""
     assert summicron.__file__ is not None
     assert summicron.__file__.startswith(TREE + "/"), (
         f"wrong tree: summicron loaded from {summicron.__file__}")
@@ -244,9 +220,9 @@ _V2_CACHE: dict = {}
 
 
 def _v2(lens):
-    """The real v2 tensor of one lens via the committed manifest (the C2/C3
-    loader pattern); skip with a printed reason where absent. Callers get a
-    read-only shared dict — copy it (``dict(t)``) before per-scene edits."""
+    """The real v2 tensor of one lens via the committed manifest; skip with a
+    printed reason where absent. Callers get a read-only shared dict: copy it
+    (``dict(t)``) before per-scene edits."""
     if lens in _V2_CACHE:
         return _V2_CACHE[lens]
     _assert_tree()
@@ -282,17 +258,16 @@ def _scaled_k(kbox, ps):
 
 def _z_at(focus, dp, *, behind, cap):
     """Front z at +dp D, or the BACK control z at the same |dp| (the tensor's
-    back cap applied — the caller labels the row ``capped``)."""
+    back cap applied; the caller labels the row ``capped``)."""
     d = min(dp, cap) if behind else dp
     denom = (1.0 / focus - d) if behind else (1.0 / focus + d)
     return np.float32(1.0 / denom)
 
 
 def _is_swapped(lens, name, scale):
-    """RULINGS 2026-11-25 (C5 stress) rule (2): the rows swapped for the
-    energy-conserving depth layout (BOTH twins, so FRONT and CONTROL keep the
-    ruled "same layout at back depth" pairing and the rule-(2) max() compares
-    a FRONT row against its own scene's CONTROL ratio)."""
+    """The rows swapped for the energy-conserving depth layout (BOTH twins, so
+    FRONT and CONTROL keep the same layout at back depth and the max() rule
+    compares a FRONT row against its own scene's CONTROL ratio)."""
     return (name in _SWAPPED_ROWS
             or (scale == "ps1" and (lens, name) == _PS1_SWAP))
 
@@ -303,19 +278,17 @@ def _stress_scene(lens, name, scale, *, control):
     row, extended-linear for the HDR rows), depth, front mask, the render
     options and the light metadata used by the precondition tests.
 
-    Rule-(2) swap (RULINGS 2026-11-25): the CONTROL rows of these layouts
-    tripped the reference layered-energy gate — pre-existing 0.5.2 OC-8, the
-    back gather does not spread isolated defocused-light energy onto sharp
-    neighbours (old trip numbers: _OC8_OLD_LAYERED_TRIPS and
-    _OC8_OLD_PS1_TRIPS, measured in
-    runs/s35_front/gate-logs/c5f1_s35.log). The row (both twins) is swapped
-    for an energy-conserving depth layout at the SAME amplitudes (<= 1000x)
-    and the same stamp gain: every defocused light (the chart lights, the 5x5
-    light over the subject, the single-pixel corner light) gets a depth-only
-    same-depth halo block larger than the back kernel footprint at that
-    depth, so the light sits inside a region of equal depth instead of next
-    to sharp pixels. Amplitudes, positions and |dD| are untouched; the gate
-    is untouched (the reference must pass it on its own)."""
+    The CONTROL rows of some layouts tripped the reference layered-energy
+    gate, because the back gather does not spread isolated defocused-light
+    energy onto sharp neighbours (old trip numbers: _OC8_OLD_LAYERED_TRIPS and
+    _OC8_OLD_PS1_TRIPS). Such a row (both twins) is swapped for an
+    energy-conserving depth layout at the SAME amplitudes (<= 1000x) and the
+    same stamp gain: every defocused light (the chart lights, the 5x5 light
+    over the subject, the single-pixel corner light) gets a depth-only
+    same-depth halo block larger than the back kernel footprint at that depth,
+    so the light sits inside a region of equal depth instead of next to sharp
+    pixels. Amplitudes, positions and |dD| are untouched; the gate is
+    untouched (the reference must pass it on its own)."""
     (h, w), ps_target = SCALES[scale]
     t = _v2(lens)
     t = dict(t)
@@ -325,7 +298,7 @@ def _stress_scene(lens, name, scale, *, control):
     hdr = amp > 1.5
     focus = float(t["object_distances_m"][0])
     od_b = np.asarray(t["object_distances_m"], dtype=np.float64)
-    cap = max(0.0, 1.0 / focus - 1.0 / float(od_b[-1]))   # ~1.379 D (Q13 i)
+    cap = max(0.0, 1.0 / focus - 1.0 / float(od_b[-1]))   # ~1.379 D
     n_lights = 24 if name == "lens50_ldr_peak_dense" else 16
 
     swapped = _is_swapped(lens, name, scale)
@@ -360,7 +333,7 @@ def _stress_scene(lens, name, scale, *, control):
         depth[y0:y0 + s, x0:x0 + s] = z
 
     # chart lights alternating +1.0 / +2.0 D (41x41 patches for the LDR
-    # peak-patch row, exactly the s33 patch-41 idiom)
+    # peak-patch row)
     for i, lt in enumerate(lights):
         dp = 1.0 if i % 2 == 0 else 2.0
         z_c = _z_at(focus, dp, behind=control, cap=cap)
@@ -372,13 +345,13 @@ def _stress_scene(lens, name, scale, *, control):
         _z_at(focus, 1.0, behind=control, cap=cap)
     meta.append(dict(zone="plane", y=py + h // 12, x=px + w // 10, dp=1.0))
     # a bright SHARP SUBJECT patch at the focus anchor, with a 5x5 front
-    # light at +2.0 D OVER it (ruling: one front light over the subject)
+    # light at +2.0 D OVER it (one front light over the subject)
     sy, sx = h // 2, w // 2
     img[sy - 20:sy + 20, sx - 26:sx + 26] = min(amp, 0.9)
     z_s = _z_at(focus, 2.0, behind=control, cap=cap)
     stamp(sy, sx, 5, z_s, "subject", 2.0)
     halo(sy, sx, z_s)
-    # the Q12d corner light: exactly the pixel (H-4, 4) at +2.0 D
+    # the corner light: exactly the pixel (H-4, 4) at +2.0 D
     img[h - 4, 4] = amp
     z_k = _z_at(focus, 2.0, behind=control, cap=cap)
     depth[h - 4, 4] = z_k
@@ -413,8 +386,7 @@ def _scene(lens, name, scale, control):
 
 def _render_kwargs(sc, *, front_on):
     """The convolve.render kwargs of one row. The switch-OFF render is the
-    same call with front_focus=False, front_mask=None (the proven 0.5.2
-    identity, RULINGS 2026-11-25)."""
+    same call with front_focus=False, front_mask=None (identical to 0.5.2)."""
     kw = dict(
         hdr_source="macos" if sc["hdr"] else "none",
         bright_thresh=BRIGHT_THRESH,
@@ -429,10 +401,10 @@ def _render_kwargs(sc, *, front_on):
 
 def _render(engine, sc):
     """One convolve.render of the scene (engine and reference come from the
-    product directly, so the composite and the §2.6 gates run). A reference
-    gate raise is OC-8 (reported with numbers, never dropped); an engine
-    raise where the reference passed is a STOP with numbers. OB-16 rows never
-    reach this function (their raise is expected — see _assert_ob16_row)."""
+    product directly, so the composite and the energy gates run). A reference
+    gate raise is reported with numbers, never dropped; an engine raise where
+    the reference passed stops the test with numbers. Peak-stamp refusal rows
+    never reach this function (see _assert_ob16_row)."""
     lines = []
     stats = {}
     tag = (f"{sc['name']} lens {sc['lens']} {sc['scale']}"
@@ -506,8 +478,8 @@ def _truth(sc):
 
 
 # ---------------------------------------------------------------------------
-# G-C9 metric: the p99.9 ratio vs the SAME float64 truth; per-pixel max
-# reported (same e-arithmetic and _FLOOR as tests/fixtures/truth.py:93-114)
+# Stress metric: the p99.9 ratio vs the SAME float64 truth; per-pixel max
+# reported (same e-arithmetic and _FLOOR as tests/fixtures/truth.py)
 # ---------------------------------------------------------------------------
 
 def _err(x, truth_arr, mask):
@@ -541,14 +513,13 @@ def format_ratio(res):
 
 
 def assert_front_stress(truth, ref, got, what, *, ceiling=None, limits=None):
-    """The HARD G-C9 gate: p99.9 ratio <= ceiling (or, per RULINGS 2026-11-25
-    rule (2), <= the per-region ``limits`` — max(base ceiling, the same
-    scene's CONTROL ratio, the 0.5.2 gather-level ratio)), full frame AND the
-    field-edge annulus. The per-pixel max (absolute e and its ratio) is
-    REPORTED (printed above), never gated (s33 final rule 2026-11-13 r3).
-    Obligation (b): a synthetic ``truth + k*(ref - truth)`` output fails
-    this function at k=2 (tiled) / k=8 (gpu) and passes at k=1. Default
-    behaviour (ceiling given, limits None) is unchanged."""
+    """The HARD stress gate: p99.9 ratio <= ceiling (or <= the per-region
+    ``limits``: max(base ceiling, the same scene's CONTROL ratio, the 0.5.2
+    gather-level ratio)), full frame AND the field-edge annulus. The per-pixel
+    max (absolute e and its ratio) is REPORTED (printed above), never gated.
+    Obligation (b): a synthetic ``truth + k*(ref - truth)`` output fails this
+    function at k=2 (tiled) / k=8 (gpu) and passes at k=1. Default behaviour
+    (ceiling given, limits None) is unchanged."""
     res = front_stress_ratio(truth, ref, got)
     if limits is None:
         if ceiling is None:
@@ -569,9 +540,7 @@ def _gather_level_ratios(lens):
     on this code with the existing helpers, exactly as
     test_sensitivity_control_vs_gather_level does it (``_gather_kwargs``,
     ``_run_ref``, ``_run_tiled``, ``tests.fixtures.truth.stress_ratio``) on
-    the l1g8_hdr16 small control layout (RULINGS 2026-11-25 rule (2): "the
-    0.5.2 gather-level ratio for that lens and region as measured on the same
-    code"). Cached per lens."""
+    the l1g8_hdr16 small control layout. Cached per lens."""
     if lens in _GATHER_RATIOS:
         return dict(_GATHER_RATIOS[lens])
     sc_c = _scene(lens, "l1g8_hdr16", "small", control=True)
@@ -598,14 +567,12 @@ def _assert_control_preconditions(sc, stats, lines):
 
 
 def _assert_control_row(engine, sc):
-    """G-C9 rule (1) (RULINGS 2026-11-25): a CONTROL row is REPORTED with its
-    p99.9 ratio and asserted only to equal its own switch-OFF render — the
-    reference byte-for-byte (np.array_equal, the proven 0.5.2 identity) and
-    the engine under test against its own switch-OFF render within the
-    frozen-metric tolerance _CONTROL_ENGINE_MAX_E (bit-identity is reserved
-    for the reference engine by the standing rules). The CONTROL p99.9 ratio
-    is never gated. Returns the ratio result for the FRONT limit of rule
-    (2)."""
+    """Rule (1): a CONTROL row is REPORTED with its p99.9 ratio and asserted
+    only to equal its own switch-OFF render: the reference byte for byte
+    (np.array_equal) and the engine under test within the frozen-metric
+    tolerance _CONTROL_ENGINE_MAX_E (bit-identity is promised only for the
+    reference engine). The CONTROL p99.9 ratio is never gated. Returns the
+    ratio result for the FRONT limit of rule (2)."""
     ref_on, lines_c, stats_c = _reference(sc)
     eng_on, _lc, _sc = _engine_render(engine, sc)
     _assert_control_preconditions(sc, stats_c, lines_c)
@@ -643,10 +610,10 @@ def _assert_control_row(engine, sc):
 
 
 def _assert_ob16_row(engine, sc):
-    """OB-16 ruling A (user 2026-12-02): with the switch ON, the peak stamp
-    FRONT row is refused with the exact one-line ValueError, on the reference
-    and on the engine under test, before any gather. Calls convolve.render
-    directly (not _render, which turns a raise into a pytest.fail)."""
+    """With front focus ON, the peak stamp FRONT row is refused with the exact
+    one-line ValueError, on the reference and on the engine under test, before
+    any gather. Calls convolve.render directly (not _render, which turns a
+    raise into a pytest.fail)."""
     from summicron.render._resolve import PEAK_FRONT_REFUSAL
     assert sc["mask"].any(), "an OB-16 row is a FRONT row: no front pixels"
     tag = (f"{sc['name']} lens {sc['lens']} {sc['scale']} FRONT")
@@ -678,7 +645,7 @@ def _assert_front_preconditions(sc, stats, lines):
 
 
 # ---------------------------------------------------------------------------
-# FAST — obligation (b): planted errors on synthetic arrays (the SAME assert
+# FAST, obligation (b): planted errors on synthetic arrays (the SAME assert
 # function the render rows use); no render, no tensor.
 # ---------------------------------------------------------------------------
 
@@ -692,7 +659,7 @@ def _planted_arrays(seed=7):
 
 
 def test_planted_k2_fails_tiled_rule():
-    """Obligation (b): truth + 2*(ref-truth) FAILS the tiled G-C9 rule
+    """Obligation (b): truth + 2*(ref-truth) FAILS the tiled stress rule
     (ratio 2 > 1.5); k = 1 PASSES (ratio 1)."""
     truth, ref = _planted_arrays()
     assert_front_stress(truth, ref, ref.copy(), "planted k=1",
@@ -704,7 +671,7 @@ def test_planted_k2_fails_tiled_rule():
 
 
 def test_planted_k8_fails_gpu_rule():
-    """Obligation (b): truth + 8*(ref-truth) FAILS the gpu G-C9 rule
+    """Obligation (b): truth + 8*(ref-truth) FAILS the gpu stress rule
     (ratio 8 > 7); k = 1 PASSES."""
     truth, ref = _planted_arrays(seed=8)
     assert_front_stress(truth, ref, ref.copy(), "planted k=1 gpu",
@@ -730,7 +697,7 @@ def test_planted_k1_passes_both_rules():
 
 
 # ---------------------------------------------------------------------------
-# FAST — assert-function behaviour (the ratio rule reports the per-pixel
+# FAST: assert-function behaviour (the ratio rule reports the per-pixel
 # max but only the p99.9 ratio is hard).
 # ---------------------------------------------------------------------------
 
@@ -752,7 +719,7 @@ def test_sensitivity_assert_function_reports_max_not_gated():
 
 def test_sensitivity_assert_function_floor_guards_division():
     """A perfect reference (zero error) cannot divide by zero: the _FLOOR
-    guard behaves like tests/fixtures/truth.py:113 (a pass with zero engine
+    guard behaves like tests/fixtures/truth.py (a pass with zero engine
     error; a raise with any engine error above the floor-scaled ceiling)."""
     rng = np.random.default_rng(11)
     truth = 1.0 + rng.uniform(0.0, 1.0, (48, 64, 3))
@@ -766,8 +733,8 @@ def test_sensitivity_assert_function_floor_guards_division():
 
 
 # ---------------------------------------------------------------------------
-# FAST — obligation (d) on the scene builders (no render): the stress-family
-# conditions the spec demands of every case.
+# FAST, obligation (d) on the scene builders (no render): the stress-family
+# conditions demanded of every case.
 # ---------------------------------------------------------------------------
 
 def _rows():
@@ -788,7 +755,7 @@ def test_precond_stress_scene_builders(lens, name):
     subject; a front plane; at least one light in the annulus rf > 0.8.
     Every control: the same layout with NO front pixel, all light depths
     behind the focus anchor (a rule-(2) swapped row adds its same-depth halos
-    in both twins — only at the light's own depth, so the FRONT mask pixels
+    in both twins; only at the light's own depth, so the FRONT mask pixels
     stay at +1.0/+2.0 D and the CONTROL keeps no front pixel)."""
     sc_f = _scene(lens, name, "small", control=False)
     sc_c = _scene(lens, name, "small", control=True)
@@ -809,7 +776,7 @@ def test_precond_stress_scene_builders(lens, name):
     ann = [m for m in sc_f["meta"]
            if np.hypot(m["y"] - cy, m["x"] - cx) / hd > 0.8]
     assert ann, "no stress light in the field-edge annulus (rf > 0.8)"
-    # the depth map is float32: compare against float32(focus) — the value
+    # the depth map is float32: compare against float32(focus): the value
     # the builder's mask threshold ``float32(focus - 1e-9)`` rounds to
     # (float32 cannot represent focus - 1e-9; comparing against the float64
     # 0.699999999 would trip the background pixels sitting AT focus).
@@ -819,8 +786,8 @@ def test_precond_stress_scene_builders(lens, name):
 
 
 def test_precond_control_row_cap_is_honoured():
-    """The control uses the same |dD|; where the tensor's back cap (~1.379 D,
-    Q13 i) applies the row is labelled ``capped`` and the +2.0 D features sit
+    """The control uses the same |dD|; where the tensor's back cap (~1.379 D)
+    applies the row is labelled ``capped`` and the +2.0 D features sit
     exactly at the cap, not nearer than the farthest back node."""
     sc_c = _scene("35", "l1g8_hdr16", "small", control=True)
     focus = sc_c["focus"]
@@ -830,18 +797,17 @@ def test_precond_control_row_cap_is_honoured():
     z_far = float(1.0 / (1.0 / focus - cap))
     dmax = float(np.max(sc_c["depth"]))
     assert dmax == pytest.approx(z_far, rel=1e-6)
-    # the ruled 1.379 D back cap (Q13 i) is a tensor fact: printed, the gate
+    # the 1.379 D back cap is a tensor fact: printed, the gate
     # is that the control sits AT the cap (above), not nearer than od[-1].
     print(f"[c5-precond] lens 35 tensor back cap |dD|max = {cap:.6g} D "
           f"(od[-1] = {float(od_b[-1]):.6g} m)")
 
 
 def test_precond_ob16_and_swap_row_sets():
-    """The rule-(2)/(3) row sets of RULINGS 2026-11-25 (no render): every
-    OB-16 FRONT row is a peak-stamp row (bright_stamp_gain None); the
-    swapped rows keep the s33 amplitudes (50 / 100 / 1000, and 16 for the
-    ps1 row — never reduced) and every swapped layout has a recorded
-    pre-existing 0.5.2 OC-8 trip number."""
+    """The row sets of rules (2) and (3) (no render): every peak-stamp refusal
+    FRONT row has bright_stamp_gain None; the swapped rows keep the stress
+    amplitudes (50 / 100 / 1000, and 16 for the ps1 row, never reduced) and
+    every swapped layout has a recorded 0.5.2 energy-gate trip number."""
     for lens, name in _OB16_FRONT_ROWS:
         assert STRESS_FRONT[name][1] is None, (
             f"OB-16 row {lens}/{name} must run under the peak stamp")
@@ -869,18 +835,18 @@ def test_precond_ob16_and_swap_row_sets():
 
 
 def test_precond_summicron_tree():
-    """Every render leg of this package runs on the s35 worktree only."""
+    """Every render leg here runs on this checkout only."""
     _assert_tree()
     assert summicron.__file__.startswith(TREE + "/")
 
 
 # ---------------------------------------------------------------------------
-# render-level rows (obligations (d) enforced per row; G-C9 gated per the
-# RULINGS 2026-11-25 max() rule) — tiled and gpu
+# render-level rows (obligation (d) enforced per row; stress ratio gated by the
+# max() rule), tiled and gpu
 # ---------------------------------------------------------------------------
 
 def _run_stress_row(engine, base_ceiling, name, lens, scale):
-    """One stress case, both rows, G-C9 per RULINGS 2026-11-25 (C5 stress):
+    """One stress case, both rows:
 
     (1) the CONTROL row is asserted only byte-equal to its own switch-OFF
         render (_assert_control_row); its p99.9 ratios are printed, not
@@ -888,8 +854,8 @@ def _run_stress_row(engine, base_ceiling, name, lens, scale):
     (2) the FRONT row passes at the per-region limit
         max(base_ceiling, the same scene's CONTROL ratio, the 0.5.2
         gather-level ratio for this lens/region measured in this test on this
-        code) — every number printed;
-    (3) the OB-16 peak-stamp FRONT rows assert the peak-front refusal
+        code), every number printed;
+    (3) the peak-stamp FRONT rows assert the peak-front refusal
         (ValueError) instead (_assert_ob16_row)."""
     sc_c = _scene(lens, name, scale, control=True)
     res_c = _assert_control_row(engine, sc_c)
@@ -917,12 +883,12 @@ def _run_stress_row(engine, base_ceiling, name, lens, scale):
 @pytest.mark.slow
 @pytest.mark.parametrize("lens,name", _rows())
 def test_stress_family_front_layers_tiled(lens, name):
-    """G-C9, tiled: the FRONT row within the per-region max() limit
-    (floor 1.5, RULINGS 2026-11-25 rule (2)) vs the float64 end-to-end truth,
-    full frame and the field-edge annulus; its CONTROL row asserted only
-    byte-equal to its own switch-OFF render with the ratio printed (rule
-    (1)); the OB-16 peak rows assert the peak-front refusal
-    (ValueError, exact PEAK_FRONT_REFUSAL text; rule (3)); per-pixel maxima printed; preconditions (d) asserted."""
+    """Tiled: the FRONT row within the per-region max() limit (floor 1.5) vs
+    the float64 end-to-end truth, full frame and the field-edge annulus; its
+    CONTROL row asserted only byte-equal to its own switch-OFF render with the
+    ratio printed; the peak-stamp rows assert the peak-front refusal
+    (ValueError, exact PEAK_FRONT_REFUSAL text); per-pixel maxima printed;
+    preconditions (d) asserted."""
     _run_stress_row("tiled", TILED_RATIO_CEILING, name, lens, "small")
 
 
@@ -930,16 +896,14 @@ def test_stress_family_front_layers_tiled(lens, name):
 @pytest.mark.gpu
 @pytest.mark.parametrize("lens,name", _rows())
 def test_stress_family_front_layers_gpu(lens, name):
-    """G-C9, gpu: the same rows with the gpu 7x rule kept as the floor of
-    the per-region max() (user ruling 2026-11-14, RULINGS 2026-11-25 "gpu
-    keeps its 7x rule on the same basis"); skipped with a printed reason
-    where mlx is absent."""
+    """GPU: the same rows with the gpu 7x rule kept as the floor of the
+    per-region max(); skipped with a printed reason where mlx is absent."""
     _need_gpu()
     _run_stress_row("gpu", GPU_RATIO_CEILING, name, lens, "small")
 
 
 # ---------------------------------------------------------------------------
-# the two ruled scale rows per lens: pix_scale 1.0 (K 251/243, N 512) and
+# the two scale rows per lens: pix_scale 1.0 (K 251/243, N 512) and
 # the mixed-N scale (front N 512, back N 324)
 # ---------------------------------------------------------------------------
 
@@ -973,10 +937,10 @@ def _assert_mixed_scale(lens, sc):
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_stress_scale_row_pix_scale_1_tiled(lens):
     """One row per lens at pix_scale 1.0 (front K 251 / 243, N = 512), the
-    condition asserted from the tensor boxes; stress case l1g8_hdr16 with
-    its control row at the G-C9 rule of RULINGS 2026-11-25 (the lens-50 ps1
-    row is the rule-(2) swapped energy-conserving layout; pre-existing 0.5.2
-    OC-8 trip 0.7980 recorded)."""
+    condition asserted from the tensor boxes; stress case l1g8_hdr16 with its
+    control row under the same stress gate (the lens-50 ps1 row is the swapped
+    energy-conserving layout; its old energy-gate trip value 0.7980 is
+    recorded)."""
     sc = _scene(lens, "l1g8_hdr16", "ps1", control=False)
     _assert_ps1_scale(lens, sc)
     _run_stress_row("tiled", TILED_RATIO_CEILING, "l1g8_hdr16", lens, "ps1")
@@ -1019,13 +983,13 @@ def test_stress_scale_row_mixed_n_gpu(lens):
 
 # ---------------------------------------------------------------------------
 # obligation (a): truth agreement on one NON-stress front case per lens
-# (fg-type, L1 gain 2, LDR): reference-vs-truth p99.9 e <= 1e-6, else STOP
+# (fg-type, L1 gain 2, LDR): reference-vs-truth p99.9 e <= 1e-6, else stop
 # ---------------------------------------------------------------------------
 
 def _agreement_scene(lens):
-    """A non-stress fg-type flat foreground (+1.0 D) with a bright block,
-    LDR (sRGB in [0, 1]), L1 stamp gain 2, at the 2048-geometry scale by the
-    C5 method (small frame, corpus_ref_long_edge)."""
+    """A non-stress fg-type flat foreground (+1.0 D) with a bright block, LDR
+    (sRGB in [0, 1]), L1 stamp gain 2, at the 2048 px render scale (small
+    frame, corpus_ref_long_edge)."""
     _assert_tree()
     t = _v2(lens)
     n = 256
@@ -1051,7 +1015,7 @@ def test_sensitivity_truth_agreement(lens):
     """Obligation (a): on one NON-stress front case per lens the reference
     must agree with the float64 truth at p99.9 e <= 1e-6 (full frame AND the
     field-edge annulus). Above that the truth is not round-off-close to the
-    model: STOP (the ceiling is never loosened)."""
+    model (the ceiling is never loosened)."""
     sc = _agreement_scene(lens)
     ref, lines, stats = _render("reference", sc)
     _assert_front_preconditions(sc, stats, lines)
@@ -1071,16 +1035,16 @@ def test_sensitivity_truth_agreement(lens):
 
 
 # ---------------------------------------------------------------------------
-# obligation (c): control rows vs the s33 gather level and the C1 0b numbers
+# obligation (c): control rows vs the gather level and earlier recorded numbers
 # (printed beside each other; a render ratio more than 0.25 above the gather
-# ratio is REPORTED to the user, not gated). The same gather-level numbers
-# feed the per-region max() FRONT limit of rule (2) via
+# ratio is REPORTED, not gated). The same gather-level numbers feed the
+# per-region max() FRONT limit of rule (2) via
 # _gather_level_ratios().
 # ---------------------------------------------------------------------------
 
 def _c1_0b_numbers(lens):
-    """The recorded C1 step-0b max p99.9 ratios per region: parse the log
-    when present, else the recorded fallback (both from the C1 run)."""
+    """The recorded max p99.9 ratios per region: parse the log when present,
+    else the recorded fallback."""
     if _C1_0B_LOG.exists():
         worst = {"full": 0.0, "edge": 0.0}
         pat = re.compile(r"\[q12d\] tiled lens " + re.escape(lens)
@@ -1099,12 +1063,12 @@ def _c1_0b_numbers(lens):
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_sensitivity_control_vs_gather_level(lens):
-    """Obligation (c): one control layout per lens — the render-level
-    control p99.9 ratio is printed beside the s33 GATHER-level ratio
-    (``tests/fixtures/truth.stress_ratio``, read-only) and beside the C1
-    step-0b number. A render ratio more than 0.25 above the gather ratio is
-    REPORTED to the user, not gated (the gated control rule is G-C9; the
-    render-level control number is the one the rule-(2) max() inherits)."""
+    """Obligation (c): one control layout per lens. The render-level control
+    p99.9 ratio is printed beside the GATHER-level ratio
+    (``tests/fixtures/truth.stress_ratio``, read-only) and beside the recorded
+    number. A render ratio more than 0.25 above the gather ratio is REPORTED,
+    not gated (the render-level control number is the one the max() rule
+    inherits)."""
     name = "l1g8_hdr16"
     sc_c = _scene(lens, name, "small", control=True)
     ref_c, _lc, _sc = _reference(sc_c)
@@ -1135,8 +1099,8 @@ def test_sensitivity_control_vs_gather_level(lens):
 
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_precond_small_scale_geometry(lens):
-    """The C5 method: the 384x512 frame with corpus_ref_long_edge set gives
-    pix_scale 0.35854 — front K 91 (lens 35) / 87 (lens 50), back K 67,
-    both N = 324 — asserted from the real tensor boxes (no render)."""
+    """The 384x512 frame with corpus_ref_long_edge set gives pix_scale
+    0.35854: front K 91 (lens 35) / 87 (lens 50), back K 67, both N = 324,
+    asserted from the real tensor boxes (no render)."""
     sc = _scene(lens, "l1g8_hdr16", "small", control=False)
     _assert_small_scale(lens, sc)

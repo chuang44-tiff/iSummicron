@@ -1,5 +1,4 @@
-"""s40 T2 adversarial: ``back_halo`` on the tiled / gpu engines (locked-spec-r9.md items 5, 9, 10;
-A1, A2.2). Probes and logs: ``runs/s40/adv-t2/``.
+"""Adversarial: ``back_halo`` on the tiled / gpu engines.
 
 FAST rows use ``s37.tiny_v3_tensor`` scenes; the gpu rows carry the ``gpu`` marker and run in
 ``isummicron-gpu`` (skip elsewhere unless ``ISUMMICRON_REQUIRE_GPU=1``).
@@ -117,12 +116,12 @@ def test_tiled_fast_path_never_skips_a_touched_tile(hole_dx):
 
 
 # ---------------------------------------------------------------------------
-# Semantics: occlusion compositing (A1), fold mode (A2.2), the memory guard
+# Semantics: occlusion compositing, fold mode, the memory guard
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("engine", ["tiled"])
 def test_occlusion_on_auto_is_silently_off_bytes_and_notes(engine):
-    """A1: occlusion on hands off to the reference engine; ``auto`` must be off, byte-identical to
+    """Occlusion on hands off to the reference engine; ``auto`` must be off, byte-identical to
     an explicit off render, with no back_halo note at all."""
     from summicron.render._resolve import BACK_HALO_NOTE_GUARD, BACK_HALO_NOTE_ON
     img, depth = ht.tiny_cliff()
@@ -138,7 +137,7 @@ def test_occlusion_on_auto_is_silently_off_bytes_and_notes(engine):
 @pytest.mark.parametrize("engine", ["tiled"])
 @pytest.mark.parametrize("fold", ["flag_off", "no_mask"])
 def test_fold_mode_auto_off_and_on_refused(engine, fold):
-    """A2.2 on tiled: folded mapping -> auto == off bytes, explicit on raises ValueError."""
+    """Fold mode on tiled: folded mapping -> auto == off bytes, explicit on raises ValueError."""
     img, depth = ht.tiny_cliff()
     extra = {"front_focus": False} if fold == "flag_off" else {"front_mask": None}
     off = _render(img, depth, halo="off", engine=engine, **extra)
@@ -153,7 +152,7 @@ def test_tiled_auto_guard_binding_on_the_front_phase(monkeypatch):
     the back-only call admits): auto must render off, bytes equal, one guard note."""
     from summicron.render._resolve import BACK_HALO_NOTE_GUARD
     from summicron.render import _halo as halo_rule
-    # s41 R-HO: the tiny tensor (128 px reference) is far above the blur-strength limit; lift it so
+    # the tiny tensor (128 px reference) is far above the blur-strength limit; lift it so
     # "auto" reaches the memory guard, which is what this test is about.
     monkeypatch.setattr(halo_rule, "AUTO_MAX_SLOPE", float("inf"))
     img, depth = ht.tiny_cliff()
@@ -200,7 +199,7 @@ def test_tiled_bright_stamp_gain_tier_b(gain, invert):
     til = _render(img, depth, halo="on", engine="tiled", bright_stamp_gain=gain, bright_thresh=1.0)
     res = tol.evaluate(ref.astype(np.float32), til.astype(np.float32), "B")
     if gain >= 8.0:
-        # s33 stress family (L1 gain >= 8): Tier B p99.9 vs the reference fails for halo OFF too
+        # stress family (L1 gain >= 8): tiled p99.9 vs the reference fails for halo OFF too
         # (1.12e-6 on this scene). Proxy for the vs-truth ratio: halo-on p99.9 <= 1.5 x halo-off p99.9.
         r0 = _render(img, depth, halo="off", engine="reference", bright_stamp_gain=gain, bright_thresh=1.0)
         t0 = _render(img, depth, halo="off", engine="tiled", bright_stamp_gain=gain, bright_thresh=1.0)

@@ -1,4 +1,4 @@
-"""s35 A5 (slow): real-scene FRONT-FREE byte-identity (Skeptic 3/28).
+"""Slow: real-scene FRONT-FREE byte-identity.
 
 The kitchen (tap 0.40 0.39) and the bench (0.40 0.45) through the REAL
 pipeline with ``extract_lidar_depth`` patched to ``max(depth, anchor +
@@ -10,7 +10,7 @@ an asserted and printed fixture precondition. If no margin up to 0.5 m
 empties the mask the test FAILS with the count. Then v2 + switch ON is
 byte-identical to v1 + switch OFF in the same process (linear, u8, stdout,
 stderr — modulo the directory prefix of the ``Loading tensor:`` line, whose
-file names are kept identical by Q7).
+file names are kept identical).
 """
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ def _render(tmp_path, monkeypatch, image_path, tensor_p, *, focus_xy,
         depth_mapping="diopter", depth_gain=1.0,
         hdr_source="macos", tonemap="input-lut",
         occlusion_compositing=occlusion, front_focus=front_focus,
-        edge_layers="off",      # s42: front-free identity of the front pass, which the layers replace
+        edge_layers="off",      # front-free identity of the front pass, which the layers replace
         back_halo="off", wedge_blend="legacy",   # the goldens predate back_halo (0.5.5) and blended angles
         downres=downres, save=False, return_linear=True,
         out_dir=tmp_path / "o",
@@ -140,7 +140,7 @@ def _cmp_identity(a, sa, ea, wa, b, sb, eb, wb):
     assert a.output_u8.tobytes() == b.output_u8.tobytes()
     assert a.output_linear.tobytes() == b.output_linear.tobytes()
     # the "Loading tensor:" line differs only by the directory prefix; the
-    # Q7 ruling keeps the FILE NAMES identical, so compare basenames there
+    # FILE NAMES are kept identical, so compare basenames there
     def norm(s):
         return "\n".join(
             ("Loading tensor: " + Path(l.split(": ", 1)[1].split(" (name=", 1)[0]).name)
@@ -200,7 +200,7 @@ _S35_SCRIPTS = ROOT / "scripts" / "s35"
 
 
 def _load_s35_gate():
-    """Load the FROZEN s35 gate under a unique module name (scripts/s33 has
+    """Load the FROZEN front gate under a unique module name (scripts/s33 has
     its own gate_exact, imported first by test_s33_gate_bytes.py in a full-
     suite run; plain ``import gate_exact`` would hand back the wrong one).
     Skips with a printed reason when the frozen tree is incomplete."""
@@ -229,12 +229,11 @@ def _load_s35_gate():
 
 
 def test_gate_exact_front_free_liveness_fg():
-    """Common obligation 6 (front-free half): the frozen
-    ``scripts/s35/gate_exact.py`` front-free LIVENESS on the FG scenes
-    (fg_p03/fg_p10 and both lenses — ``_s35common.FG_SCENES``) must be RUN
-    so the gate's own log is part of the test record. Missing built
-    artifacts / goldens SKIP with the gate's own reason; DEAD liveness
-    FAILS."""
+    """Front-free half: the frozen ``scripts/s35/gate_exact.py`` front-free
+    LIVENESS on the FG scenes (fg_p03/fg_p10 and both lenses,
+    ``_s35common.FG_SCENES``) must be RUN so the gate's own log is part of
+    the test record. Missing built artifacts / goldens SKIP with the gate's
+    own reason; DEAD liveness FAILS."""
     C, ge = _load_s35_gate()
     assert C.front_field_present(), (
         "A5 regression: RenderOptions lost the front_focus field"
@@ -250,10 +249,10 @@ def test_gate_exact_front_free_liveness_fg():
 
 
 def test_gate_exact_v1_mode():
-    """R5 (s39): v1 + switch ON vs the folded v1 goldens. Pixels byte-equal;
-    stdout equal after dropping exactly one U2 note and the TL1 identity tail.
-    The frozen harness is pinned to the s35 worktree, so this runs ONLY there
-    (Team Lead probe, spec §7); elsewhere it skips."""
+    """v1 + switch ON vs the folded v1 goldens. Pixels byte-equal; stdout
+    equal after dropping exactly one front-focus note and the tensor identity
+    tail. The frozen harness is pinned to one worktree, so this runs ONLY
+    there; elsewhere it skips."""
     import re
     from tests.fixtures.synthetic_tensor_v2 import U2_NOTE
     C, ge = _load_s35_gate()
@@ -298,9 +297,8 @@ _NATIVE = [
 @pytest.mark.parametrize("scene", _NATIVE, ids=["kitchen", "bench"])
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_native_front_free(tmp_path, monkeypatch, lens, scene):
-    """One native-resolution render per lens AND per real scene (the spec
-    sentence covers "the kitchen and the bench"; downres=None, no
-    reduced-scale stand-in)."""
+    """One native-resolution render per lens AND per real scene (
+    the kitchen and the bench; downres=None, no reduced-scale stand-in)."""
     _name, path, focus = scene
     if not path.is_file():
         pytest.skip(f"real scene absent: {path}")

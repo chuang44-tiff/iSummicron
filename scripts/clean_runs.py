@@ -1,4 +1,4 @@
-"""RUNS-PRUNE: dry-run-first cleanup of ``runs/`` (WP-A, locked spec 2026-11-08).
+"""Dry-run-first cleanup of ``runs/``.
 
 Usage::
 
@@ -30,34 +30,39 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from summicron.render._bench import G1_MD5  # noqa: E402
 
-# Pre-Q-b historical renders (the removed ``--kernel-centring legacy`` path);
+# Historical renders (the removed ``--kernel-centring legacy`` path);
 # literals so the old pin files stay protected.
-G1_MD5_PRE_QB = "38c75dd253571ece9c9a0e3223fdb580"  # pre-Q-b historical render
-ON_MD5_PRE_QB = "07f5b91bc2a6ff46f1e93ddd96d6fc2e"  # pre-Q-b historical render
+G1_MD5_PRE_QB = "38c75dd253571ece9c9a0e3223fdb580"  # historical render
+ON_MD5_PRE_QB = "07f5b91bc2a6ff46f1e93ddd96d6fc2e"  # historical render
 
-# Pre-Run-6 (s20 default flip) pins: historical, kept as literals so the
+# Older pins (before the default flip): historical, kept as literals so the
 # ``_delta.jpg`` files stay protected.
 G1_MD5_PRE_S20 = "a106801a97a05ee7d5033e2b8d647f11"
 ON_MD5_PRE_S20 = "6cebff5403f7f0fdcda109cb8bbff35a"
 
-# Pre-s35 (0.5.3 front-focus flip) pins: the 0.5.0-0.5.2 renders, frozen for the
+# Pins from before the 0.5.3 front-focus flip: the 0.5.0-0.5.2 renders, frozen for the
 # ``_s20`` local files, which stay protected and are refreshed from fresh renders.
 G1_MD5_PRE_S35 = "a15314d23dfe09070667a15f66a362d9"
 ON_MD5_PRE_S35 = "3659beff1f331b6d041ca50d90421718"
 
-# Pre-s37 (0.5.4 back-retrace flip) pins: the 0.5.3 renders, frozen for the
+# Pins from before the 0.5.4 back retrace: the 0.5.3 renders, frozen for the
 # ``_s35`` local files, which stay protected and are refreshed from fresh renders.
 G1_MD5_PRE_S37 = "fb3fa6dec678604ff6a26bb2dc2b714b"
 ON_MD5_PRE_S37 = "0786293178b678091b2de1b8eb540083"
 
-# Pre-s40 (0.5.5 back_halo flip) pin: the 0.5.4 G1 render, frozen for the
+# Pin from before the 0.5.5 back_halo flip: the 0.5.4 G1 render, frozen for the
 # ``_s37`` local file. ON_MD5 did not move.
 G1_MD5_PRE_S40 = "fd557dcef74030c4d5b019f4d1c3c244"
 
-# Pre-s47 (0.6.0 flip: edge layers, 64 blur angles) pins: the 0.5.5 renders, frozen
+# Pins from before the 0.6.0 flip (edge layers, 64 blur angles): the 0.5.5 renders, frozen
 # for the ``_s40`` local G1 file (there is no local copy of the ON render).
 G1_MD5_PRE_S47 = "4080d854669f2d0108065b58af3f9794"
 ON_MD5_PRE_S47 = "998396b41401d3330780831e7a78cfe9"
+
+# Pins from before 0.6.1 (edge lights, LiDAR disparity resized in 1/m, the arm fix):
+# the 0.6.0 renders, frozen for the ``_s47`` local G1 file.
+G1_MD5_PRE_S53 = "5400b79988a88d7080fb16975270d550"
+ON_MD5_PRE_S53 = "538daea2de23976fb5fb7b7356863788"
 
 ON_STALE_MD5 = "2529c3272016390507836bf1098625d0"
 OTF_EXPLICIT_MD5 = "9eb07890c9d5e7ac0e24acf28f97cf87"
@@ -118,6 +123,7 @@ PINS = {
     "vibe_bench/IMG_6915_occ_ON_pin_s35.jpg": ON_MD5_PRE_S37,
     "vibe_bench/IMG_6915_G1_baseline_s37.jpg": G1_MD5_PRE_S40,
     "vibe_bench/IMG_6915_G1_baseline_s40.jpg": G1_MD5_PRE_S47,
+    "vibe_bench/IMG_6915_G1_baseline_s47.jpg": G1_MD5_PRE_S53,
     "vibe_bench/IMG_6915_G1_baseline_default.jpg": G1_MD5_PRE_QB,
     "vibe_bench/IMG_6915_occ_ON_pin.jpg": ON_MD5_PRE_QB,
     "render/current_check/IMG_6915_occ_on.jpg": ON_MD5_PRE_QB,

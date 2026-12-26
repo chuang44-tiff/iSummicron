@@ -1,4 +1,4 @@
-"""P1.12 R2 depth-layered gather adversarial tests.
+"""Depth-layered gather adversarial tests.
 
 Attacks the per-slab gather implementation under hostile input: wrong-polarity
 depth maps, warm+cool HDR straddling slab boundaries, hard slab-boundary step
@@ -6,16 +6,14 @@ depth, all-empty-slabs pathological scenes, single-slab edge cases, face-
 falloff under inverted depth polarity, xdist-off enforcement, empty-slab
 thrashing at threshold, and _MAX_ACTIVE_SLABS overflow.
 
-Hard constraints per locked-spec §"Acceptance criteria for Adversarial":
+Acceptance criteria:
   (a) wrong-polarity depth map, finite output, no crash.
   (b) warm+cool saturated HDR straddling a slab boundary — chromaticity + seam.
-  (c) slab-boundary step depth — G6 holes closure + G_SEAM numeric gate.
+  (c) slab-boundary step depth: holes closure + seam numeric gate.
   (d) all-empty-slabs pathological — diffuse fallback + no raise.
-  (e) single-slab scene — layered ≈ legacy (within G1 0.5%).
-  (f) face-falloff wrong-polarity — C1 holds + monotonicity preserved.
-  (g) (REMOVED in P1.10.4 C5 — xdist-off enforcement vacuous post-counter-deletion.)
-
-See doc/plan/phase1/section12/locked-spec-R2-layered.md.
+  (e) single-slab scene: layered ≈ legacy (within 0.5% energy).
+  (f) face-falloff wrong-polarity: organic falloff holds + monotonicity preserved.
+  (g) (REMOVED: xdist-off enforcement is vacuous without the counter.)
 """
 from __future__ import annotations
 
@@ -45,7 +43,7 @@ def _synthetic_tensor_d11(ksize: int = 33) -> dict:
     R, D = 6, 11
     kern = np.zeros((R, D, ksize, ksize), dtype=np.float32)
     c = ksize // 2
-    kern[:, 0, c, c] = 1.0  # S2 delta guard at d=0
+    kern[:, 0, c, c] = 1.0  # focus delta guard at d=0
     ys, xs = np.mgrid[-c:c + 1, -c:c + 1].astype(np.float32)
     for di in range(1, D):
         sigma = 1.5 + 1.5 * di
@@ -68,8 +66,8 @@ def _synthetic_tensor_d11(ksize: int = 33) -> dict:
 # ---------------------------------------------------------------------------
 
 class TestWrongPolarityDepth:
-    """Subject at far, background at near (1/depth inversion). Per Post-mortem 1
-    in doc/process/DevTeam.iSummicron.md."""
+    """Subject at far, background at near (1/depth inversion). See the
+    post-mortems on wrong-polarity tests."""
 
     def test_inverted_depth_finite_output(self):
         """Inverted 1/depth map (subject at 20m, background at 0.7m). No crash,
@@ -127,7 +125,7 @@ def _rg_bias(arr: np.ndarray) -> float:
 
 
 class TestWarmCoolSlabBoundary:
-    """Per memory `feedback_adversarial_chromaticity_gate.md`. Warm red at 1.0m
+    """Warm red at 1.0m
     (close to slab 1 ≈ 0.98m), cool blue at 1.4m (close to slab 2 ≈ 1.37m).
     Assert no chromatic halo at boundary + no hue inversion."""
 
@@ -185,7 +183,7 @@ class TestSlabBoundaryStep:
     """Hard step in depth at y=H/2: half at 0.98m (slab 1), half at 1.37m (slab 2)."""
 
     def test_holes_closure_at_step(self):
-        """G6: acc_alpha >= 0.02 at every pixel even at the step seam."""
+        """Holes: acc_alpha >= 0.02 at every pixel even at the step seam."""
         H, W = 128, 128
         depth_m = np.full((H, W), 0.98, dtype=np.float32)
         depth_m[H // 2:, :] = 1.37
@@ -202,7 +200,7 @@ class TestSlabBoundaryStep:
         )
 
     def test_seam_luminance_and_hue_delta(self):
-        """G_SEAM numeric: along the step seam (1-pixel-wide horizontal band at
+        """Seam numeric: along the step seam (1-pixel-wide horizontal band at
         y=H/2), max luminance delta vs non-stepped reference < 3/255 and
         hue-delta small."""
         H, W = 128, 128
@@ -224,7 +222,7 @@ class TestSlabBoundaryStep:
         seam_smooth = out_smooth[H // 2]
         lum_step = 0.2126 * seam_step[..., 0] + 0.7152 * seam_step[..., 1] + 0.0722 * seam_step[..., 2]
         lum_smooth = 0.2126 * seam_smooth[..., 0] + 0.7152 * seam_smooth[..., 1] + 0.0722 * seam_smooth[..., 2]
-        # Spec says < 3/255 for a perfect seam-closure gate. Under a hard depth
+        # A perfect seam-closure gate would be < 3/255. Under a hard depth
         # step, the layered gather IS expected to show a measurable delta at
         # the seam (that's physically correct — the two slabs are distinct
         # effective kernels). We gate at a realistic 0.1 in linear space
@@ -292,7 +290,7 @@ class TestAllEmptySlabs:
         assert np.all(np.isfinite(out))
 
 
-# (e) Single-slab layered-vs-legacy energy match deleted in CLI-1a: both
+# (e) Single-slab layered-vs-legacy energy match was deleted: both
 # arms are the same depth_m render (legacy scatter path removed).
 
 # ---------------------------------------------------------------------------
@@ -300,8 +298,8 @@ class TestAllEmptySlabs:
 # ---------------------------------------------------------------------------
 
 class TestFaceFalloffInvertedDepth:
-    """Per locked-spec §Acceptance (f). Face at 0.5m (closer than focus target
-    0.7m), background at 0.3m (nearer-than-face, INVERTED polarity). C1 + G12
+    """Face at 0.5m (closer than focus target
+    0.7m), background at 0.3m (nearer-than-face, INVERTED polarity). Organic falloff (at least 2 slabs) and monotonicity
     must hold."""
 
     def test_c1_two_non_zero_d_bins_inverted(self):
@@ -310,9 +308,9 @@ class TestFaceFalloffInvertedDepth:
         sw = compute_slab_weights(face_depth, _OD_D11)
         nz = (sw > 0.05).sum(axis=0)
         # Below grid min (0.7) means slab 0 clamps to weight=1. That's ONE bin.
-        # Spec C1 requires >=2. Therefore, when face is BELOW tensor-grid min,
-        # C1 fails by design — edge-clamp extrapolates to a single slab.
-        # Under strict C1, this is a legitimate BUG to flag: inverted-polarity
+        # Falloff needs >=2 bins. Therefore, when face is BELOW tensor-grid min,
+        # that check fails by design: edge-clamp extrapolates to a single slab.
+        # Strictly, this is a legitimate BUG to flag: inverted-polarity
         # face cannot get organic falloff if ALL face depths are below min.
         # We xfail-BUG this as a known edge-case limitation.
         if np.any(face_depth < _OD_D11[0]):
@@ -329,7 +327,7 @@ class TestFaceFalloffInvertedDepth:
         """Alternative: face in [0.7, 1.37m] grid-covered range. Inverted means
         background is CLOSER, not that the face is outside grid."""
         # Background at 0.7m (focus plane; closer), face at 1.0m (farther).
-        # This is the TRUE "near-focus inverted" spec interpretation: the
+        # This is the TRUE "near-focus inverted" interpretation: the
         # subject is behind the background plane.
         face_depth = np.linspace(0.95, 1.10, 16, dtype=np.float32).reshape(4, 4)
         sw = compute_slab_weights(face_depth, _OD_D11)
@@ -367,7 +365,7 @@ class TestFaceFalloffInvertedDepth:
 
 
 # ---------------------------------------------------------------------------
-# (g) (REMOVED in P1.10.4 C5 — xdist-off enforcement vacuous; the
+# (g) (REMOVED: xdist-off enforcement is vacuous; the
 #     `_LEGACY_PATH_COUNTER` it gated on has been deleted along with the
 #     False-path body. Section header preserved for git-blame stability.)
 # ---------------------------------------------------------------------------
@@ -401,7 +399,7 @@ class TestEmptySlabThresholdEdge:
 
 
 class TestMaxActiveSlabsOverflow:
-    """_MAX_ACTIVE_SLABS=8 is a SOFT cap — spec says warn-once but keep rendering.
+    """_MAX_ACTIVE_SLABS=8 is a SOFT cap: warn once but keep rendering.
     Depth spanning all 11 slabs should trigger the warning but render all."""
 
     def test_eleven_active_slabs_warns_not_drops(self):
@@ -433,7 +431,7 @@ class TestMaxActiveSlabsOverflow:
 
 
 class TestLayeredFallbackOnMissingDepth:
-    """Input-contract gates for the layered render path (CLI-1a): there is no
+    """Input-contract gates for the layered render path: there is no
     scatter fallback. Omitting ``depth_m`` raises TypeError (required keyword);
     a tensor lacking ``object_distances_m`` raises ValueError."""
 
@@ -446,7 +444,7 @@ class TestLayeredFallbackOnMissingDepth:
     def test_depth_m_without_object_distances_still_raises(self):
         """depth_m → defocus conversion requires tensor['object_distances_m']
         at the entry-point gate, BEFORE the layered_gather branch is reached.
-        That gate is unaffected by P1.10.2 Cut 1 (the fallback only fires when
+        That gate is unaffected by the diffuse fallback (which only fires when
         the layered branch itself sees missing depth metadata)."""
         img = np.full((16, 16, 3), 0.3, dtype=np.float32)
         tensor = _synthetic_tensor_d11()
@@ -478,7 +476,7 @@ class TestPartitionOfUnityNaNInput:
                     "Mitigation: add isfinite check on depth_m at entry."
                 )
         except (ValueError, AssertionError, RuntimeError):
-            pass  # Acceptable: explicit rejection (P1.audit Item 5: NaN gate→RuntimeError).
+            pass  # Acceptable: explicit rejection (NaN gate raises RuntimeError).
 
     def test_depth_with_inf(self):
         H, W = 16, 16

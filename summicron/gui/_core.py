@@ -1,8 +1,8 @@
 """The ONLY module of the GUI package that imports ``summicron.render`` or ``summicron.depth`` names.
 
-In Phase M it served lens metadata only; Phase W adds the photo probe, the memory estimate and
+At first it served lens metadata only; it now also does the photo probe, the memory estimate and
 the tiled-refusal preflight (all read-only uses of the renderer). Signatures of every
-core callable the GUI will use in Phase W are pinned by ``test_s36_gui_core_pins.py``
+core callable the GUI uses are pinned by ``test_s36_gui_core_pins.py``
 (``pinned_callables``). Imports of the heavy modules are lazy, so importing this module
 stays cheap.
 """
@@ -64,13 +64,13 @@ def depth_at(grid: np.ndarray, x: float, y: float) -> float | None:
     return round(v, 3) if np.isfinite(v) and v > 0 else None
 
 
-# --------------------------------------------------------------------------- Phase W
+# --------------------------------------------------------------------------- photo and memory
 
 DISPLAY_PX = 2048           # the long edge of the registered "before" picture (matches the preview render)
-MEM_FRACTION = 0.5          # section 6.6: an auto-started view may use half of the physical memory
-K_FACTOR = 1.0              # section 6.6 correction factor k: measured peak / estimate, floored at 1.0 (see CHANGELOG of W)
+MEM_FRACTION = 0.5          # an auto-started view may use half of the physical memory
+K_FACTOR = 1.0              # correction factor k: measured peak / estimate, floored at 1.0
 AUTO_EDGES = (None, 4096, 3072)   # full, then 4096, then 3072 (None = no downres)
-GUI_LENS_CAP_PX = 2048      # a coarse-pitch lens (tensor pitch_mult > 1) renders at most this long edge in the GUI (s41)
+GUI_LENS_CAP_PX = 2048      # a coarse-pitch lens (tensor pitch_mult > 1) renders at most this long edge in the GUI
 TILED_MAX_K = 255           # mirrors summicron.render._tile_schedule.MAX_K (a kernel side above it refuses tiled)
 
 
@@ -88,7 +88,7 @@ class Photo:
 def probe_photo(path, display_px: int = DISPLAY_PX) -> Photo:
     """Load the oriented photo once, keep only the display-size u8 and the depth grid (metres).
 
-    ``depth`` is ``None`` for a photo without LiDAR (the caller refuses it, U2). Raises
+    ``depth`` is ``None`` for a photo without LiDAR (the caller refuses it). Raises
     :class:`UnreadableError` when the file cannot be decoded.
     """
     from summicron.depth.estimate import extract_lidar_depth
@@ -134,7 +134,7 @@ def _tensor_shapes(lens_id: str) -> dict:
         if "kernels_front" in z.files:
             fs = z["kernels_front"].shape
             out.update(front_slabs=int(fs[1]) + 1, front_k=int(fs[-1]), front_square=fs[-1] == fs[-2])
-        # The renderer's own ``back_halo="auto"`` rule, for the estimate (s41 R-HO).
+        # The renderer's own ``back_halo="auto"`` rule, for the estimate.
         out["halo_auto"] = out["layers"] = False
         if out["front_slabs"] > 0 and out["corpus_ref"] > 0:
             from summicron.render import _halo
@@ -147,6 +147,19 @@ def _tensor_shapes(lens_id: str) -> dict:
             out["halo_auto"] = not too_strong
             out["layers"] = edge_layers_auto_acts("auto")   # the renderer's own rule
     return out
+
+
+def supported_size(w: int, h: int) -> tuple[int, int, int | None]:
+    """``(w, h, downres)`` the app works with: a photo the renderer would refuse as too large counts as its
+    reduction to the largest supported size, which "full size" renders must then ask for. Else ``downres`` None."""
+    from summicron.render import _scale_guard
+
+    ref = _scale_guard.SUPPORTED_LONG_EDGE
+    long_edge = max(int(w), int(h))
+    if _scale_guard.fits_full_pitch(long_edge, ref):
+        return int(w), int(h), None
+    s = ref / long_edge
+    return int(round(w * s)), int(round(h * s)), ref
 
 
 def lens_cap_px(lens_id: str) -> int | None:
@@ -222,7 +235,7 @@ def physical_memory_bytes() -> int:
 
 
 def auto_long_edge(w: int, h: int, lens_id: str) -> tuple[bool, int | None]:
-    """Section 6.6: ``(fits, long_edge)`` for an auto-started view. ``long_edge`` None = full size.
+    """``(fits, long_edge)`` for an auto-started view. ``long_edge`` None = full size.
 
     A lens with a cap (``lens_cap_px``) tries one size only, ``min(full, cap)`` (None when full is within the cap).
     The largest of {full, 4096, 3072} whose ``K_FACTOR * estimate <= MEM_FRACTION * memory``; ``(False, None)``
@@ -242,6 +255,25 @@ def auto_long_edge(w: int, h: int, lens_id: str) -> tuple[bool, int | None]:
         if K_FACTOR * estimate_peak_bytes(hh, ww, lens_id) <= budget:
             return True, edge
     return False, None
+
+
+def memory_max_px(w: int, h: int) -> int | None:
+    """The largest export size the renderer's memory limit allows for a ``w`` x ``h`` photo: None when full
+    size fits (always so under the default limit), else 4096 or 2048."""
+    from summicron.render.convolve import MAX_BYTES, _budget_bytes
+
+    budget = _budget_bytes()
+    if budget >= MAX_BYTES:
+        return None
+    full = max(int(w), int(h))
+    for edge in (None, 4096):
+        if edge is not None and edge >= full:
+            continue
+        s = 1.0 if edge is None else edge / float(full)
+        hh, ww = max(1, round(h * s)), max(1, round(w * s))
+        if max(estimate_peak_bytes(hh, ww, lens_id) for lens_id in lens_ids()) <= budget:
+            return edge
+    return 2048
 
 
 def tiled_refused(lens_id: str) -> bool:

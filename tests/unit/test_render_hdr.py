@@ -25,8 +25,8 @@ HDR_FIXTURE = REPO_ROOT / "iphoneImage" / "IMG_6651.HEIC"
 def _make_minimal_tensor(path: Path) -> Path:
     """Identity-ish tensor: center-delta kernels so render is near-identity.
 
-    P1.10.2 Cut 5: include object_distances_m + focus_distance_m so the
-    new default --depth-source=lidar pipeline can interp depth_m → defocus.
+    Includes object_distances_m + focus_distance_m so the
+    default --depth-source=lidar pipeline can interp depth_m → defocus.
     """
     R, D, K = 3, 4, 11
     kernels = np.zeros((R, D, K, K), dtype=np.float32)

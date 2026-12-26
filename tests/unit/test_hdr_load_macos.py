@@ -43,7 +43,7 @@ def test_load_hdr_heic_returns_float32_3ch():
     ],
 )
 def test_load_hdr_heic_matches_load_image_shape(fixture):
-    """R0 I7: HDR loader shape must match `load_image` (PIL+pillow_heif) shape
+    """HDR loader shape must match `load_image` (PIL+pillow_heif) shape
     for both canonical-bench HEICs. Shape-only comparison — HDR is extended-
     linear float32; LDR is sRGB-gamma [0,1]. Values do NOT match even when
     orientation is correct; only the (H, W, 3) tuple is compared.
@@ -64,7 +64,7 @@ def test_load_hdr_heic_matches_load_image_shape(fixture):
 def test_load_hdr_heic_max_exceeds_one():
     result = load_hdr_heic(HDR_FIXTURE)
     # Real-data probe: expandToHDR must recover HDR content. If this fails on
-    # IMG_6651, the spec premise is invalid (see P1.8 locked spec test #3).
+    # a test photo, the premise of this loader is invalid.
     assert result.max() > 1.001, (
         f"HDR max {result.max():.4f} did not exceed 1.0; "
         "expandToHDR did not recover HDR content on IMG_6651."

@@ -1,7 +1,7 @@
-"""Tests for angular merge optimization (Item 4).
+"""Tests for the angular merge optimization.
 
-T5: Speed gate — wall-clock < 150s on ~2000x3000 synthetic image.
-T6: Merge equivalence — delta tensor output matches N_ANG=1 reference within 1e-4.
+Speed gate: wall-clock < 150s on ~2000x3000 synthetic image.
+Merge equivalence: delta tensor output matches N_ANG=1 reference within 1e-4.
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def _make_mixed_tensor(ksize: int = 33) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# T5: Speed gate
+# Speed gate
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow
@@ -88,7 +88,7 @@ class TestSpeedGate:
 
 
 # ---------------------------------------------------------------------------
-# T6: Merge equivalence
+# Merge equivalence
 # ---------------------------------------------------------------------------
 
 class TestMergeEquivalence:

@@ -1,7 +1,7 @@
 name: CI
 
 # Triggers: pushes to main, pull requests, and manual runs. Public repos get free
-# macOS runner minutes. G1/ON bench md5 gates need the dev-only sample image and
+# macOS minutes. G1/ON bench md5 gates need the dev-only sample image and
 # are not run here.
 on:
   push:
@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   test:
-    # arm64 runner. Pinned label, NOT macos-latest (it will migrate).
+    # arm64 machine. Pinned label, NOT macos-latest (it will migrate).
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -34,6 +34,10 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
+
+      # Before Install, so a problem fails the job within seconds.
+      - name: Privacy check
+        run: python tests/privacy_check.py
 
       # Editable: tests/conftest.py requires summicron to import from the checkout.
       - name: Install

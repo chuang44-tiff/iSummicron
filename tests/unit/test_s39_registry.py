@@ -1,6 +1,4 @@
-"""s39 lens registry: live --lens registry, identified --tensor input, export contract.
-
-Spec: doc/plan/phase2/section39_lens-registry/locked-spec-s39-final.md §4.2.
+"""Lens registry: live --lens registry, identified --tensor input, export contract.
 """
 from __future__ import annotations
 

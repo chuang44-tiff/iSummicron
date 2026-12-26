@@ -1,9 +1,8 @@
-"""s39b items 2 and 6: the shipped-lens registry contract.
+"""The shipped-lens registry contract.
 
 Parametrised over ``LENS_ARTIFACTS`` with no literal key list and no count:
 adding a lens must not require editing this file, and a half-added lens
 (missing pin, stray file, v1 tensor, untracked file, no help text) goes red.
-Spec: doc/plan/phase2/section39_lens-registry/locked-spec-s39b-final.md.
 """
 from __future__ import annotations
 
@@ -79,7 +78,7 @@ def test_git_tracked():
     assert res == []
 
 
-# ---- item 6 (U-6): help coverage; these go red on a pure add, by design (M3)
+# ---- help coverage; these go red on a pure add, by design
 def _lens_help() -> str:
     p = convolve.build_parser()
     return next(a for a in p._actions if "--lens" in a.option_strings).help

@@ -1,4 +1,4 @@
-"""FrontPartition (native-memory fix, RULINGS 2026-12-02): every row is
+"""FrontPartition (native-memory fix): every row is
 byte-equal to the stack of front_slab_weights, the full array view too, and
 omega rows / the active-row list do not depend on which form is passed."""
 import numpy as np

@@ -1,10 +1,9 @@
-"""s35 Tier C (C2): the tiled engine's front pass, engine-vs-reference
-(locked-spec-s35-engines.md §3 C2 step 1 + §4 G-C3/G-C7/G-C8/G-C11/G-C12 for
-tiled).
+"""The tiled engine's front pass, compared with the reference engine (and,
+in the second half, the gpu engine).
 
 FAST (this file's checklist half):
 
-* STEP 1 — the Route A equivalence smoke, FIRST: ``_tiled_front_executor``
+* The equivalence smoke test, first: ``_tiled_front_executor``
   vs ``_front.reference_executor`` on the SAME shared plan and rows (built
   via ``_front._front_plan`` / ``_front._front_row_buffers``) on a block
   scene, a 9x9 light and the two-plane fixture, all four call kinds:
@@ -12,51 +11,46 @@ FAST (this file's checklist half):
   outside it, and the ``W_j`` pair byte-equal (``wsum_c == wsum_v``,
   ``wsum_i == wsum_iv``). Every scene renders at pix_scale 1.0 (the tensor
   dict's ``corpus_ref_long_edge`` equals the frame long edge) AND at the
-  2048-geometry scale (pix_scale 0.35854 by the C5 method: ``corpus_ref``
+  2048-geometry scale (pix_scale 0.35854, obtained with ``corpus_ref``
   set on a small frame), so the kernel-shrink branch of
   ``_build_basis_kernel`` (pix_scale < 0.95) is inside the smoke.
 * the front-row coverage assertion: a ``tiled_front_call`` spy records ``j``
   across the fixtures — every row 0..F (with max omega_j >=
   ``_EMPTY_SKIP_THRESH``) is exercised.
-* G-C3-style tiled-vs-reference sweeps over ``tests/fixtures/
+* tiled-vs-reference sweeps over ``tests/fixtures/
   front_engine_scenes`` (full frame AND the field-edge annulus,
   tests/fixtures/tolerance.py TIERS["B"], never loosened).
-* G-C7 stdout parity (non-convolved text identical across engines: line set,
+* stdout parity (non-convolved text identical across engines: line set,
   order, labels, integer counts; convolved-value fields reported, not
-  asserted), G-C8 (outside S the tiled output equals tiled's OWN back
-  output in the same render) and the G-C12 threads hook (1 vs 8, rtol 1e-6).
+  asserted), the own-back copy (outside S the tiled output equals tiled's OWN
+  back output in the same render) and the threads hook (1 vs 8, rtol 1e-6).
 
-SLOW: the 2048-geometry legs (the C5 method: ``corpus_ref_long_edge`` set so
-pix_scale matches the 2048 render), the mixed-N (long edge 2600) renders on
+SLOW: the 2048-geometry legs (``corpus_ref_long_edge`` set so pix_scale
+matches the 2048 render), the mixed-N (long edge 2600) renders on
 both real tensors, the depth-ramp scene and the thread-stability renders at
-those sizes. Ceilings are never loosened; a miss is a STOP with numbers.
+those sizes. Ceilings are never loosened; report a miss with its numbers.
 
-C3 GPU HALF (locked-spec-s35-engines.md §3 C3): the same gates for the gpu
-engine — step-1 Route-A equivalence at the GPU ceilings (max e 1e-4,
-p99.9 1e-5, ruling 5), front-row coverage through a ``gpu_front_call`` spy
-(synthetic scenes AND both real lenses' chart legs, which tie rows 0..12 to
-each lens), G-C3-style gpu-vs-reference sweeps at tier C (incl. two_planes,
-the depth ramp and the OFF/ON headroom table, whose front-chart row runs on
-the real v2 tensors of both lenses — never a synthetic-tensor stand-in), the
-G-C3 EXTENDED scene set
-— on the REAL v2 tensors of both lenses at the 2048-geometry scale by the
-C5 method AND on the synthetic fixtures at pix_scale 1.0: 1 px / 3 px wires
-at the ruled 4 diopters +0.3/+1.0/+1.6/+2.0 D, isolated pixels (single
-front pixels) at +1.0/+1.6/+2.0 D, the 1 px / 3x3 / 9x9 light grid diffuse
-and bright at +0.6/+1.0/+2.0 D at r 0/0.5/0.9, the behind slit at widths
-1-3 px — every render printing its low-den (composite den < 1e-2) and
-low-coverage (V2b cov < 1e-2 on S_b) populations separately with the
-subset max_e / p99.9, G-C5's
-geometry legs (the tile-edge impulse spill, the plane end and light 1 px
-outside the tile, the rf >= 0.9 isolated light, the front-K N/T table incl.
-mixed-N), G-C7 stdout
-parity, G-C8's own-back copy and G-C12 determinism at the FIXED batch
-configuration (two renders, rtol 1e-6 — no bit-identity across engines,
-thread counts, batch or chunk settings, task rule). The G-C5 gpu legs live
-HERE because C3's file list does not include
-tests/unit/test_s35_engines_geometry.py (the tiled half; DEVIATION entry in
-the C3 report). Every gpu leg is marked ``gpu`` and skips with a printed
-reason where mlx is absent.
+GPU HALF: the same gates for the gpu engine: executor equivalence at the GPU
+ceilings (max e 1e-4, p99.9 1e-5), front-row coverage through a
+``gpu_front_call`` spy (synthetic scenes AND both real lenses' chart legs,
+which tie rows 0..12 to each lens), gpu-vs-reference sweeps at TIERS["C"]
+(incl. two_planes, the depth ramp and the OFF/ON headroom table, whose
+front-chart row runs on the real v2 tensors of both lenses, never a
+synthetic-tensor stand-in), the EXTENDED scene set on the REAL v2 tensors of
+both lenses at the 2048-geometry scale AND on the synthetic fixtures at
+pix_scale 1.0: 1 px / 3 px wires at 4 diopters +0.3/+1.0/+1.6/+2.0 D,
+isolated pixels (single front pixels) at +1.0/+1.6/+2.0 D, the 1 px / 3x3 /
+9x9 light grid diffuse and bright at +0.6/+1.0/+2.0 D at r 0/0.5/0.9, and
+the behind slit at widths 1-3 px. Every such render prints its low-den
+(composite den < 1e-2) and low-coverage (coverage pass cov < 1e-2 on S_b)
+populations separately with the subset max_e / p99.9. Also: the tile geometry
+legs (the tile-edge impulse spill, the plane end and light 1 px outside the
+tile, the rf >= 0.9 isolated light, the front-K N/T table incl. mixed-N),
+stdout parity, the own-back copy and determinism at the FIXED batch
+configuration (two renders, rtol 1e-6; bit-identity across engines, thread
+counts, batch or chunk settings is not expected). The gpu geometry legs live
+HERE; the tiled ones are in tests/unit/test_s35_engines_geometry.py. Every
+gpu leg is marked ``gpu`` and skips with a printed reason where mlx is absent.
 """
 from __future__ import annotations
 
@@ -80,7 +74,7 @@ _STRUCT3 = np.ones((3, 3), dtype=bool)
 
 @pytest.fixture(autouse=True)
 def _live_modules():
-    """W3: rebind the live modules every test (B3/B4/C1 file pattern)."""
+    """Rebind the live modules every test."""
     import importlib
     g = globals()
     g["convolve"] = importlib.import_module("summicron.render.convolve")
@@ -124,10 +118,9 @@ def _pair(name):
 
 
 def _b4e_dark_lights(*, n=96, seed=89):
-    """The B4E dark-scene front lights (spec §4 line 359 "the B4E dark-scene
-    front lights"): the dark-scene conditions of the B4E package — a
-    strictly-positive dark frame (values 2..5, the G-B14 energy-gate rule of
-    test_s35_front_composite.py:144-149), a bright textured patch, and front
+    """A dark scene with front lights: a strictly-positive dark frame (values
+    2..5, so the energy gate is not tripped, the same rule as in
+    test_s35_front_composite.py), a bright textured patch, and front
     lights over both: a bright 5x5 front light at +1.6 D on the dark base, a
     3x3 light at +0.6 D, and a DARK 3x3 front inset inside the bright patch
     (the additive front layer over a dark base, where a zeroed frame would
@@ -177,8 +170,8 @@ FAST_SCENES = [n for n in _SCENES if n not in ("row_sweep", "tile_halo",
 @pytest.mark.parametrize("name", FAST_SCENES)
 @pytest.mark.slow
 def test_scene_within_tiled_ceilings(name):
-    """G-C3-style tiled-vs-reference over the fixtures: full frame and the
-    field-edge annulus, TIERS["B"] ceilings (max e <= 1e-5, p99.9 <= 1e-6)."""
+    """Tiled-vs-reference over the fixtures: full frame and the field-edge
+    annulus, TIERS["B"] ceilings (max e <= 1e-5, p99.9 <= 1e-6)."""
     p = _pair(name)
     res = tolerance.evaluate(p["reference"][1], p["tiled"][1], tier="B",
                              ref8=p["reference"][0], test8=p["tiled"][0])
@@ -205,7 +198,7 @@ def test_two_planes_and_ramp_within_ceilings():
 
 
 # ---------------------------------------------------------------------------
-# STEP 1: Route A equivalence smoke — executor vs executor on one plan
+# Equivalence smoke test: executor vs executor on one plan
 # ---------------------------------------------------------------------------
 
 def _scaled_k(kbox, ps):
@@ -213,8 +206,8 @@ def _scaled_k(kbox, ps):
 
 
 def _plan_for(scene, *, bright_thresh=1e9, bright_stamp_gain=None):
-    """Build the shared plan + img_lin the way the call site does (E2/Q3/
-    Q2c-b forms mirrored by the C1 test file's harness)."""
+    """Build the shared plan + img_lin the way the call site does (the same
+    forms as the front composite test's harness)."""
     tensor, u8, depth, mask = scene
     H = W = depth.shape[0]
     cr = tensor.get("corpus_ref_long_edge")
@@ -228,7 +221,7 @@ def _plan_for(scene, *, bright_thresh=1e9, bright_stamp_gain=None):
     ztw = np.where(beyond, np.float32(float(od_f_wf[-1])), zt).astype(
         np.float32)
     w_f, _ = front_mod.front_slab_weights(ztw, mask, od_f_wf)
-    # the Q2c-b front dmap: the BACK curve at |dD| (mirrors convolve.render)
+    # the front dmap: the BACK curve at |dD| (mirrors convolve.render)
     od_b = np.asarray(tensor["object_distances_m"], dtype=np.float64)
     rat_b = np.asarray(tensor["defocus_ratios"], dtype=np.float64)
     x_b = np.abs(1.0 / od_b - 1.0 / fes.FOCUS)
@@ -243,7 +236,7 @@ def _plan_for(scene, *, bright_thresh=1e9, bright_stamp_gain=None):
     dmap_f = dmap_f.astype(np.float32)
     a_f = (np.cos(0.5 * np.pi * np.minimum(
         dmap_f / convolve.D_KNEE_LAYERED, 1.0)) ** 2).astype(np.float32)
-    # S / S_b exactly as the call site (§2.4/§2.5): pf from the FRONT box,
+    # S / S_b exactly as the call site: pf from the FRONT box,
     # pb from the back pass's own pad.
     pf = _scaled_k(int(tensor["front"]["box"]), ps) // 2
     pb = _scaled_k(int(tensor["kernels"].shape[2]), ps) // 2
@@ -269,8 +262,8 @@ def _plan_for(scene, *, bright_thresh=1e9, bright_stamp_gain=None):
 
 
 def _metric(a, b, region, tag):
-    """e = |d| / max(ref, 1) on the read region (the frozen metric), tiled
-    ceilings max e <= 1e-5, p99.9 <= 1e-6 — never loosened."""
+    """e = |d| / max(ref, 1) on the read region, tiled ceilings
+    max e <= 1e-5, p99.9 <= 1e-6 (never loosened)."""
     a = np.asarray(a, dtype=np.float64)
     b = np.asarray(b, dtype=np.float64)
     e = np.abs(a - b) / np.maximum(b, 1.0)
@@ -308,10 +301,10 @@ _STEP1_SCENES = (
 @pytest.mark.parametrize("name,mk", _STEP1_SCENES)
 @pytest.mark.slow
 def test_step1_route_a_equivalence(name, mk):
-    """C2 step 1 (FIRST proof): the tiled executor matches the reference
-    executor on the same plan and rows — every row, all four call kinds:
-    values within the tiled ceilings ON the read region, EXACTLY zero
-    outside it, and the closed-form W_j pairs byte-equal."""
+    """The tiled executor matches the reference executor on the same plan and
+    rows: every row, all four call kinds, values within the tiled ceilings ON
+    the read region, EXACTLY zero outside it, and the closed-form W_j pairs
+    byte-equal."""
     scene = mk()
     plan, _img = _plan_for(scene, bright_thresh=0.5,
                            bright_stamp_gain=2.0)
@@ -323,7 +316,7 @@ def test_step1_route_a_equivalence(name, mk):
         t = convolve._tiled_front_executor(plan, j, row)
         r = front_mod.reference_executor(plan, j, row)
         tag = f"{name} row {j}"
-        # the W_j pair byte-equality (engine-internal, §2.1/§2.3):
+        # the W_j pair byte-equality (engine-internal):
         assert t["wsum_c"].tobytes() == t["wsum_v"].tobytes(), tag
         if v2c:
             assert t["wsum_i"].tobytes() == t["wsum_iv"].tobytes(), tag
@@ -350,8 +343,8 @@ def test_step1_route_a_equivalence(name, mk):
 @pytest.mark.slow
 def test_every_front_row_is_exercised():
     """Across the fixtures every row 0..F with max omega_j >=
-    _EMPTY_SKIP_THRESH is exercised by the tiled engine (G-C3 row coverage;
-    the sweep scene lights every node at a bin centre)."""
+    _EMPTY_SKIP_THRESH is exercised by the tiled engine (row coverage; the
+    sweep scene lights every node at a bin centre)."""
     js = set()
 
     real = eng_mod.tiled_front_call
@@ -374,7 +367,7 @@ def test_every_front_row_is_exercised():
 
 
 # ---------------------------------------------------------------------------
-# G-C7: stdout parity of the non-convolved text
+# stdout parity of the non-convolved text
 # ---------------------------------------------------------------------------
 
 _CONVOLVED_LABELS = ("Center SSIM",)
@@ -385,7 +378,7 @@ _CONVOLVED_MARKS = ("bright_energy_ratio", "acc_alpha mean", "Center SSIM",
 def _line_identity(line):
     """(label, sorted non-convolved fields) of one progress line. A line
     whose label prints a convolved quantity (Center SSIM) is compared by
-    label only (§2.4: reported side by side, never asserted equal)."""
+    label only (reported side by side, never asserted equal)."""
     label = line.split(":", 1)[0].strip()
     if label in _CONVOLVED_LABELS:
         return label, ()
@@ -407,10 +400,10 @@ def _line_identity(line):
                                   "behind_slit", "q3_clamped", "row_sweep"])
 @pytest.mark.slow
 def test_stdout_parity_non_convolved(name):
-    """G-C7 (text rule §2.4): identical line set and order, identical labels
-    and identical non-convolved fields (active_slabs/holes/integer counts,
-    the front-pass line, the front-focus line). Convolved-value fields are
-    printed side by side in the failure text only — never asserted equal."""
+    """Identical line set and order, identical labels and identical
+    non-convolved fields (active_slabs/holes/integer counts, the front-pass
+    line, the front-focus line). Convolved-value fields are printed side by
+    side in the failure text only, never asserted equal."""
     p = _pair(name)
     lr = [ln for ln in p["reference"][2]]
     lt = [ln for ln in p["tiled"][2]]
@@ -429,12 +422,12 @@ def test_stdout_parity_non_convolved(name):
 
 
 def test_front_gathers_silent_and_stderr_warnings_parity(capsys):
-    """G-C7 tail (§2.4): (a) every tiled FRONT gather (rank-1 ``slab_w``)
+    """(a) every tiled FRONT gather (rank-1 ``slab_w``)
     runs with ``emit_log=False`` and ``on_progress=None`` AND emits ZERO
     ``on_progress`` lines while it runs — the sink is provably silent for
     the front calls (the back pass's own "Slab k/D" log is legitimate and
-    parity-checked in the stdout test); (b) after the ``front-pass:``
-    marker the sink receives no per-slab batch line again (V2b and the
+    marker the sink receives no per-slab batch line again (the coverage pass
+    and front pass stay silent); (c) stderr and warnings are PARITY across the
     front pass stay silent); (c) stderr and warnings are PARITY across the
     two engines on the same signed inputs (both empty)."""
     lines = []
@@ -487,7 +480,7 @@ def test_front_gathers_silent_and_stderr_warnings_parity(capsys):
 
 
 # ---------------------------------------------------------------------------
-# G-C8: outside S the tiled output equals tiled's own back output
+# outside S the tiled output equals tiled's own back output
 # ---------------------------------------------------------------------------
 
 def test_outside_S_equals_own_back_output():
@@ -511,15 +504,15 @@ def test_outside_S_equals_own_back_output():
 
 
 # ---------------------------------------------------------------------------
-# G-C12 (fast half): threads 1 vs 8 at the fixed tile N/chunk, rtol 1e-6
+# Fast thread check: 1 vs 8 threads at the fixed tile N/chunk, rtol 1e-6
 # ---------------------------------------------------------------------------
 
 def _threads_sweep(plan, j, row):
     """threads 1 vs 8 on one front colour call at the fixed tile N/chunk,
-    rtol 1e-6. Task rule: no bit-identity ACROSS thread/chunk settings —
+    rtol 1e-6. Bit-identity ACROSS thread/chunk settings is not expected, so
     every comparison (including the closed-form wsum) uses rtol 1e-6; the
     WITHIN-run W_j pair gate (wsum_c == wsum_v of one call set) stays
-    byte-equal and is checked in step 1."""
+    byte-equal and is checked in the equivalence test."""
     kw = dict(kf_all=plan["kf_all"], j=j, kind="colour",
               img_diffuse_pad=row["col_diff"],
               img_bright_pad=row["col_bright"],
@@ -548,16 +541,16 @@ def _bright_plan(**scene_kw):
 
 def test_threads_1_vs_8_rtol():
     """The engine exposes the test-only ``threads`` hook (and ``_tile_n``);
-    outputs must agree at rtol 1e-6 (the s33 determinism rule: fixed tile N
-    and chunk, one thread pool per gather call) — at pix_scale 1.0."""
+    outputs must agree at rtol 1e-6 (fixed tile N and chunk, one thread pool
+    per gather call), at pix_scale 1.0."""
     plan, j, row = _bright_plan()
     _threads_sweep(plan, j, row)
 
 
 def test_threads_1_vs_8_at_2048_geometry():
-    """The thread sweep AT THE 2048-GEOMETRY scale (C5 method: pix_scale
-    0.35854, the shrunk front K of that geometry): threads 1 vs 8, rtol
-    1e-6 — G-C12 must not exist only at the pix_scale-1.0 synthetic scale."""
+    """The thread sweep AT THE 2048-GEOMETRY scale (pix_scale 0.35854, the
+    shrunk front K of that geometry): threads 1 vs 8, rtol 1e-6. The check
+    must not exist only at the pix_scale-1.0 synthetic scale."""
     cr = int(round(96 / (2048.0 / 5712.0)))
     plan, j, row = _bright_plan(corpus_ref=cr)
     ps = 96.0 / cr
@@ -584,16 +577,15 @@ def test_threads_1_vs_8_at_mixed_n_scale():
 
 
 # ---------------------------------------------------------------------------
-# G-C3 headroom table (OFF/ON, synthetic public-family; printed + gated)
+# Headroom table (OFF/ON, synthetic scenes; printed + gated)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow
 def test_headroom_table_off_on():
     """Switch-OFF vs switch-ON tiled-vs-reference p99.9 and max e, side by
-    side, full frame and annulus (item 7). Any miss is a STOP with numbers;
-    the ceilings stay TIERS["B"]. The kitchen / IMG_6651 legs of this table
-    are the background workflow gate (spec §3: long checks run outside the
-    coder checklist), not a unit test."""
+    side, full frame and annulus. Report any miss with its numbers; the
+    ceilings stay TIERS["B"]. The real-photo legs of this table are a
+    separate long-running check, not a unit test."""
     rows = []
     for name in ("dense_block", "corner_lights", "flat_fg_p03"):
         scene = _scene(name)
@@ -619,9 +611,9 @@ def test_headroom_table_off_on():
 # ---------------------------------------------------------------------------
 
 def _v2(lens):
-    """The real v2 tensors through the committed manifest (the B3 file's
-    pattern); skip with a printed reason where absent (Tier C reads them
-    only through tensor_path-style loading, never rebuilt)."""
+    """The real v2 tensors through the committed manifest; skip with a printed
+    reason where absent (read only through tensor_path-style loading, never
+    rebuilt)."""
     import json
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
@@ -640,9 +632,9 @@ def _v2(lens):
 
 def _real_scene(lens, *, long_edge, kind):
     """Small-frame scene on the REAL tensor at the 2048-geometry
-    (long_edge 2048 -> pix_scale 0.35854) or the mixed-N scale, using the
-    C5 method (``corpus_ref_long_edge`` set so pix_scale matches). The two
-    ruled scene types are built by tests/fixtures/front_engine_scenes.py:
+    (long_edge 2048 -> pix_scale 0.35854) or the mixed-N scale
+    (``corpus_ref_long_edge`` set so pix_scale matches). The two scene types
+    are built by tests/fixtures/front_engine_scenes.py:
     ``kind="fg_p10"`` (flat foreground field at +1.0 D) and
     ``kind="chart"`` (front test chart: every bin x wedge cell)."""
     t = _v2(lens)
@@ -671,9 +663,9 @@ def _real_scene(lens, *, long_edge, kind):
 @pytest.mark.parametrize("kind", ["fg_p10", "chart"])
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_2048_geometry_real_tensor_within_ceilings(lens, kind):
-    """The two ruled scene types (fg_p10, front chart) at the 2048-geometry
+    """The two scene types (fg_p10, front chart) at the 2048-geometry
     scale (pix_scale 0.35854: front K 91/87, N 324) on the real tensors,
-    small frame (C5 method)."""
+    small frame."""
     t, u8, depth, mask = _real_scene(lens, long_edge=2048, kind=kind)
     k_f = _scaled_k(int(t["front"]["box"]), 2048 / 5712.0)
     assert k_f in (91, 87), k_f
@@ -688,11 +680,10 @@ def test_2048_geometry_real_tensor_within_ceilings(lens, kind):
 @pytest.mark.parametrize("kind", ["fg_p10", "chart"])
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_mixed_n_real_tensor(lens, kind):
-    """The mixed-N render (long edge 2600 -> pix_scale 0.4552) on BOTH
-    ruled scene types (fg_p10, front chart): front K > 99 (N 512) with back
-    K <= 99 (N 324) IN ONE render; a spy on the engine's
-    ``_kernel_spectra`` must see BOTH N values; tiled vs reference within
-    the ceilings."""
+    """The mixed-N render (long edge 2600 -> pix_scale 0.4552) on BOTH scene
+    types (fg_p10, front chart): front K > 99 (N 512) with back K <= 99
+    (N 324) IN ONE render; a spy on the engine's ``_kernel_spectra`` must see
+    BOTH N values; tiled vs reference within the ceilings."""
     ps = 2600.0 / 5712.0
     t, u8, depth, mask = _real_scene(lens, long_edge=2600, kind=kind)
     k_f = _scaled_k(int(t["front"]["box"]), ps)
@@ -720,7 +711,7 @@ def test_mixed_n_real_tensor(lens, kind):
 
 @pytest.mark.slow
 def test_threads_1_vs_8_full_render():
-    """G-C12 at the render level: threads 1 vs 8 forced through the engine's
+    """Render level: threads 1 vs 8 forced through the engine's
     hooks for the back gather AND every front call, same fixed tile N and
     chunk, rtol 1e-6."""
     def render_with_threads(threads):
@@ -753,15 +744,15 @@ def test_threads_1_vs_8_full_render():
 
 
 # ---------------------------------------------------------------------------
-# C3 gpu half (locked-spec-s35-engines.md §3 C3): step 1 (gpu ceilings),
-# front-row coverage, G-C3 sweeps, G-C7 parity, G-C8 copy and G-C12
-# determinism for the gpu engine. Marked gpu; skipped with a printed reason
-# where mlx is absent. Ceilings are the gpu (tier C) ones — never loosened;
-# no bit-identity across engines, batch or chunk settings is asserted
-# anywhere (task rule; rtol 1e-6 for the two-renders comparison).
+# GPU half: executor equivalence (gpu ceilings), front-row coverage,
+# reference sweeps, stdout parity, own-back copy and determinism for the gpu
+# engine. Marked gpu; skipped with a printed reason where mlx is absent.
+# Ceilings are the gpu (TIERS["C"]) ones, never loosened; bit-identity across
+# engines, batch or chunk settings is not asserted anywhere (rtol 1e-6 for
+# the two-renders comparison).
 # ---------------------------------------------------------------------------
 
-_GPU_MAX_E, _GPU_P999 = 1e-4, 1e-5      # ruling 5 == tests/fixtures TIERS C
+_GPU_MAX_E, _GPU_P999 = 1e-4, 1e-5      # == tests/fixtures TIERS C
 
 
 def _need_gpu():
@@ -772,8 +763,8 @@ def _need_gpu():
 
 
 def _gpu_metric(a, b, region, tag):
-    """e = |d| / max(ref, 1) on the read region (the frozen metric), gpu
-    ceilings max e <= 1e-4, p99.9 <= 1e-5 — never loosened (ruling 5)."""
+    """e = |d| / max(ref, 1) on the read region, gpu ceilings
+    max e <= 1e-4, p99.9 <= 1e-5 (never loosened)."""
     a = np.asarray(a, dtype=np.float64)
     b = np.asarray(b, dtype=np.float64)
     e = np.abs(a - b) / np.maximum(b, 1.0)
@@ -790,12 +781,11 @@ def _gpu_metric(a, b, region, tag):
 @pytest.mark.gpu
 @pytest.mark.parametrize("name,mk", _STEP1_SCENES)
 def test_step1_route_a_equivalence_gpu(name, mk):
-    """C3 step 1 (FIRST proof; the gpu mirror of C2 step 1): the gpu
-    executor matches the reference executor on the SAME shared plan and
-    rows — every row, all four call kinds: ``D_j``/``Bt_j`` within the gpu
+    """The gpu executor matches the reference executor on the SAME shared plan
+    and rows: every row, all four call kinds, ``D_j``/``Bt_j`` within the gpu
     ceilings ON the read region, EXACTLY zero outside it, and the ``W_j``
-    pair byte-equal (``wsum_c == wsum_v``, ``wsum_i == wsum_iv``; engine-
-    internal, §2.1/§2.3). Fail -> STOP with numbers (§3 C3)."""
+    pair byte-equal (``wsum_c == wsum_v``, ``wsum_i == wsum_iv``;
+    engine-internal)."""
     _need_gpu()
     scene = mk()
     plan, _img = _plan_for(scene, bright_thresh=0.5,
@@ -844,9 +834,9 @@ def _gpu_pair(name):
 @pytest.mark.gpu
 @pytest.mark.parametrize("name", FAST_SCENES)
 def test_scene_within_gpu_ceilings(name):
-    """G-C3-style gpu-vs-reference over the fixtures: full frame and the
-    field-edge annulus, TIERS["C"] ceilings (max e <= 1e-4, p99.9 <= 1e-5,
-    u8 <= 1, PSNR >= 70) — never loosened."""
+    """Gpu-vs-reference over the fixtures: full frame and the field-edge
+    annulus, TIERS["C"] ceilings (max e <= 1e-4, p99.9 <= 1e-5, u8 <= 1,
+    PSNR >= 70), never loosened."""
     _need_gpu()
     p = _gpu_pair(name)
     res = tolerance.evaluate(p["reference"][1], p["gpu"][1], tier="C",
@@ -859,7 +849,7 @@ def test_scene_within_gpu_ceilings(name):
 @pytest.mark.gpu
 def test_every_front_row_is_exercised_gpu():
     """Across the fixtures every row 0..F with max omega_j >=
-    _EMPTY_SKIP_THRESH is exercised by the GPU engine (G-C3 row coverage;
+    _EMPTY_SKIP_THRESH is exercised by the GPU engine (row coverage;
     a ``gpu_front_call`` spy records j)."""
     _need_gpu()
     js = set()
@@ -887,10 +877,10 @@ def test_every_front_row_is_exercised_gpu():
 @pytest.mark.parametrize("name", ["dense_block", "corner_lights",
                                   "behind_slit", "q3_clamped", "row_sweep"])
 def test_stdout_parity_non_convolved_gpu(name):
-    """G-C7 for gpu (text rule §2.4): identical line set and order,
-    identical labels and identical non-convolved fields against the
-    reference. Convolved-value fields printed side by side in the failure
-    text only — never asserted equal (DC-10)."""
+    """Stdout parity for gpu: identical line set and order, identical labels
+    and identical non-convolved fields against the reference. Convolved-value
+    fields are printed side by side in the failure text only, never asserted
+    equal."""
     _need_gpu()
     p = _gpu_pair(name)
     lr = [ln for ln in p["reference"][2]]
@@ -909,11 +899,11 @@ def test_stdout_parity_non_convolved_gpu(name):
 
 @pytest.mark.gpu
 def test_gpu_front_gathers_silent_and_stderr_warnings_parity(capsys):
-    """G-C7 tail for gpu (§2.4): (a) every gpu FRONT gather (rank-1
+    """(a) every gpu FRONT gather (rank-1
     ``slab_w``) runs with ``emit_log=False`` and ``on_progress=None`` and
     emits ZERO ``on_progress`` lines while it runs; (b) after the
     ``front-pass:`` marker the sink receives no per-slab batch line again
-    (V2b and the front pass stay silent); (c) stderr and warnings are
+    (the coverage pass and front pass stay silent); (c) stderr and warnings are
     PARITY across gpu and the reference on the same signed inputs."""
     _need_gpu()
     lines = []
@@ -967,7 +957,7 @@ def test_gpu_front_gathers_silent_and_stderr_warnings_parity(capsys):
 
 @pytest.mark.gpu
 def test_gpu_outside_S_equals_own_back_output():
-    """G-C8 for gpu (same engine, same run): outside S the gpu output is
+    """Same engine, same run: outside S the gpu output is
     byte-equal to the GPU's own back output in that render (spy on the
     tail's ``back_out``). Branch-copy property, not cross-engine identity."""
     _need_gpu()
@@ -1018,9 +1008,9 @@ def _gpu_two_call_rtol(plan, j, row):
 
 @pytest.mark.gpu
 def test_gpu_determinism_fixed_batch_config():
-    """G-C12 gpu at pix_scale 1.0: two front calls at the fixed batch
-    configuration, rtol 1e-6 (the s33 determinism rule: deterministic per
-    configuration; no bit-identity across batch/chunk settings asserted)."""
+    """Gpu determinism at pix_scale 1.0: two front calls at the fixed batch
+    configuration, rtol 1e-6 (deterministic per configuration; bit-identity
+    across batch/chunk settings is not asserted)."""
     _need_gpu()
     plan, j, row = _bright_plan()
     _gpu_two_call_rtol(plan, j, row)
@@ -1028,9 +1018,8 @@ def test_gpu_determinism_fixed_batch_config():
 
 @pytest.mark.gpu
 def test_gpu_determinism_at_2048_geometry():
-    """G-C12 gpu AT THE 2048-GEOMETRY scale (C5 method, pix_scale
-    0.35854): two front calls at the fixed batch configuration, rtol
-    1e-6."""
+    """Gpu determinism AT THE 2048-GEOMETRY scale (pix_scale 0.35854): two
+    front calls at the fixed batch configuration, rtol 1e-6."""
     _need_gpu()
     cr = int(round(96 / (2048.0 / 5712.0)))
     plan, j, row = _bright_plan(corpus_ref=cr)
@@ -1040,10 +1029,10 @@ def test_gpu_determinism_at_2048_geometry():
 
 @pytest.mark.gpu
 def test_gpu_determinism_at_mixed_n_scale():
-    """G-C12 gpu AT THE MIXED-N scale (long edge 2600 -> pix_scale
+    """Gpu determinism AT THE MIXED-N scale (long edge 2600 -> pix_scale
     0.4552): front K 101 (N 512) with back K 7 (N 324); two front calls at
-    the fixed batch configuration, rtol 1e-6 (the per-gather
-    configuration switch of fact 6 must stay deterministic)."""
+    the fixed batch configuration, rtol 1e-6 (the per-gather switch of batch
+    configuration must stay deterministic)."""
     _need_gpu()
     cr = int(round(96 / (2600.0 / 5712.0)))
     plan, j, row = _bright_plan(box_f=219, corpus_ref=cr)
@@ -1060,9 +1049,9 @@ def test_gpu_determinism_at_mixed_n_scale():
 @pytest.mark.slow
 @pytest.mark.gpu
 def test_gpu_determinism_full_render_twice():
-    """G-C12 gpu at the RENDER level: the same front scene rendered twice
-    on gpu in one process, rtol 1e-6 (deterministic per fixed batch
-    configuration; the s33 bit-level thread test stays untouched)."""
+    """Gpu determinism at the RENDER level: the same front scene rendered
+    twice on gpu in one process, rtol 1e-6 (deterministic per fixed batch
+    configuration; the bit-level thread test stays untouched)."""
     _need_gpu()
     _u8a, lin_a, lines_a = _render("gpu", _scene("dense_block"))
     _u8b, lin_b, _lines_b = _render("gpu", _scene("dense_block"))
@@ -1073,8 +1062,8 @@ def test_gpu_determinism_full_render_twice():
 @pytest.mark.slow
 @pytest.mark.gpu
 def test_gpu_determinism_full_render_twice_at_2048_geometry():
-    """G-C12 gpu at the RENDER level AT THE 2048-GEOMETRY SCALE (C5 method:
-    corpus_ref_long_edge on the 96 px frame, pix_scale 2048/5712, scaled
+    """Gpu determinism at the RENDER level AT THE 2048-GEOMETRY SCALE
+    (corpus_ref_long_edge on the 96 px frame, pix_scale 2048/5712, scaled
     front K 11 asserted): the same front scene rendered TWICE on gpu in one
     process, rtol 1e-6 — the two-CALL comparison of
     ``_gpu_two_call_rtol`` at this scale does not substitute for two full
@@ -1093,11 +1082,11 @@ def test_gpu_determinism_full_render_twice_at_2048_geometry():
 @pytest.mark.slow
 @pytest.mark.gpu
 def test_gpu_determinism_full_render_twice_at_mixed_n():
-    """G-C12 gpu at the RENDER level AT THE MIXED-N SCALE (long edge 2600
-    -> pix_scale 0.4552): front K 101 (N 512) with back K 7 (N 324) in one
-    render — the condition is ASSERTED from the fixture parameters, never
-    assumed — rendered TWICE on gpu in one process, rtol 1e-6 (the per-
-    gather configuration switch of fact 6 must be render-deterministic)."""
+    """Gpu determinism at the RENDER level AT THE MIXED-N SCALE (long edge
+    2600 -> pix_scale 0.4552): front K 101 (N 512) with back K 7 (N 324) in
+    one render (the condition is ASSERTED from the fixture parameters, never
+    assumed), rendered TWICE on gpu in one process, rtol 1e-6 (the per-gather
+    configuration switch must be render-deterministic)."""
     _need_gpu()
     cr = int(round(96 / (2600.0 / 5712.0)))
     scene = fes.dense_block(dp=0.6, light=15, bright=True, box_f=219,
@@ -1119,13 +1108,13 @@ def test_gpu_determinism_full_render_twice_at_mixed_n():
 @pytest.mark.parametrize("kind", ["fg_p10", "chart"])
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_gpu_2048_geometry_real_tensor_within_ceilings(lens, kind):
-    """The two ruled scene types at the 2048-geometry scale (pix_scale
+    """The two scene types at the 2048-geometry scale (pix_scale
     0.35854: front K 91/87, N 324) on the real tensors, gpu vs reference
-    within the tier-C ceilings (the C5 method; skips with a printed reason
-    where the gitignored tensors are absent). The chart leg also RECORDS
-    the front row index per lens through a ``gpu_front_call`` spy (G-C3
-    row coverage tied to BOTH real lenses: the chart cycles every front
-    node and the half-weight focus row 0)."""
+    within the TIERS["C"] ceilings (skips with a printed reason where the
+    gitignored tensors are absent). The chart leg also RECORDS the front row
+    index per lens through a ``gpu_front_call`` spy (row coverage tied to
+    BOTH real lenses: the chart cycles every front node and the half-weight
+    focus row 0)."""
     _need_gpu()
     t, u8, depth, mask = _real_scene(lens, long_edge=2048, kind=kind)
     k_f = _scaled_k(int(t["front"]["box"]), 2048 / 5712.0)
@@ -1165,14 +1154,13 @@ def test_gpu_2048_geometry_real_tensor_within_ceilings(lens, kind):
 @pytest.mark.parametrize("kind", ["fg_p10", "chart"])
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_gpu_mixed_n_real_tensor(lens, kind):
-    """The mixed-N render (long edge 2600 -> pix_scale 0.4552) on BOTH
-    ruled scene types on the gpu engine: front K > 99 (N 512) with back
-    K <= 99 (N 324) IN ONE render; a spy on ``_gpu_kernel_spectra`` must
-    see BOTH N values (fact 6: the engine switches batch configuration and
-    cache limit between gathers); gpu vs reference within the tier-C
-    ceilings. The chart leg also RECORDS the front row index per lens
-    through a ``gpu_front_call`` spy (G-C3 row coverage tied to BOTH real
-    lenses)."""
+    """The mixed-N render (long edge 2600 -> pix_scale 0.4552) on BOTH scene
+    types on the gpu engine: front K > 99 (N 512) with back K <= 99 (N 324)
+    IN ONE render; a spy on ``_gpu_kernel_spectra`` must see BOTH N values
+    (the engine switches batch configuration and cache limit between
+    gathers); gpu vs reference within the TIERS["C"] ceilings. The chart leg
+    also RECORDS the front row index per lens through a ``gpu_front_call``
+    spy (row coverage tied to BOTH real lenses)."""
     _need_gpu()
     ps = 2600.0 / 5712.0
     t, u8, depth, mask = _real_scene(lens, long_edge=2600, kind=kind)
@@ -1220,27 +1208,26 @@ def test_gpu_mixed_n_real_tensor(lens, kind):
 
 
 # ---------------------------------------------------------------------------
-# C3 gpu half — G-C3 slow mirrors (two_planes, the depth ramp) and the
-# OFF/ON headroom table at the gpu (tier C) ceilings
+# GPU half: slow mirrors (two_planes, the depth ramp) and the
+# OFF/ON headroom table at the gpu (TIERS["C"]) ceilings
 # ---------------------------------------------------------------------------
 
 def _assert_all_front_rows(js, rows, tag):
-    """G-C3 row coverage: every front row 0..rows-1 (row 0 is the focus
-    delta, rows 1.. the node bank, _front.py:239-241) must have been
-    exercised by gpu front calls. A missing row is reported by name —
-    never skipped (ceilings rule)."""
+    """Row coverage: every front row 0..rows-1 (row 0 is the focus delta,
+    rows 1.. the node bank, see _front.py) must have been exercised by gpu
+    front calls. A missing row is reported by name, never skipped."""
     expected = set(range(rows))
     missing = sorted(expected - set(js))
     assert not missing, f"{tag}: gpu front rows never exercised: {missing}"
 
 
 def _assert_chart_rows(js, rows_exp, plan_rows, tag):
-    """G-C3 row coverage for a real-tensor chart render, in two stages so a
-    miss is DIAGNOSABLE: first the SHARED PLAN (same plan both engines get;
-    _front.py:253-254, omega at :265) must have activated every row — with
-    max omega printed per row on a miss (a fixture/tensor fact to report);
-    then the gpu engine must have EXERCISED every plan row (an engine bug if
-    the plan had it but no gpu_front_call carried that j)."""
+    """Row coverage for a real-tensor chart render, in two stages so a
+    miss is DIAGNOSABLE: first the SHARED PLAN (same plan both engines get,
+    see _front.py) must have activated every row, with max omega printed per
+    row on a miss (a fixture/tensor fact to report); then the gpu engine must
+    have EXERCISED every plan row (an engine bug if the plan had it but no
+    gpu_front_call carried that j)."""
     if "rows" in plan_rows:
         missing_plan = sorted(set(range(rows_exp)) - set(plan_rows["rows"]))
         assert not missing_plan, (
@@ -1255,9 +1242,9 @@ def _assert_chart_rows(js, rows_exp, plan_rows, tag):
 @pytest.mark.gpu
 def test_gpu_two_planes_and_ramp_within_ceilings():
     """The gpu mirror of the tiled slow ceilings leg (the FAST sweep
-    excludes these names): two overlapping front planes (A_F > 1, OB-11
-    clamp), the row sweep (every front node crossed) and the depth ramp
-    through focus, gpu vs reference at TIERS["C"] — never loosened."""
+    excludes these names): two overlapping front planes (A_F > 1, which is
+    clamped), the row sweep (every front node crossed) and the depth ramp
+    through focus, gpu vs reference at TIERS["C"], never loosened."""
     _need_gpu()
     p = _gpu_pair("two_planes")
     res = tolerance.evaluate(p["reference"][1], p["gpu"][1], tier="C",
@@ -1275,14 +1262,13 @@ def test_gpu_two_planes_and_ramp_within_ceilings():
 @pytest.mark.gpu
 def test_gpu_headroom_table_off_on():
     """Switch-OFF vs switch-ON gpu-vs-reference p99.9 and max e, side by
-    side, full frame and annulus (the gpu mirror of the tiled G-C3 headroom
-    table). Printed, and gated at TIERS["C"] — any miss is a STOP with
-    numbers; the ceilings stay as ruled. The ruled SYNTHETIC-family rows
-    stand in for the internal photos here exactly as the tiled half does;
-    the FRONT CHART row runs on the REAL v2 tensors in
-    ``test_gpu_headroom_front_chart_off_on`` (spec §4 line 354: "v2
-    tensors, both lenses"), and the kitchen / IMG_6651 legs of this table
-    are the background workflow gate (D9), not a unit test."""
+    side, full frame and annulus (the gpu mirror of the tiled headroom
+    table). Printed, and gated at TIERS["C"]; report any miss with its
+    numbers. SYNTHETIC rows stand in for real photos here exactly as in the
+    tiled half; the FRONT CHART row runs on the REAL v2 tensors in
+    ``test_gpu_headroom_front_chart_off_on`` (both lenses), and the
+    real-photo legs of this table are a separate long-running check, not a
+    unit test."""
     _need_gpu()
     for name in ("dense_block", "corner_lights", "flat_fg_p03"):
         scene = _scene(name)
@@ -1307,10 +1293,9 @@ def test_gpu_headroom_table_off_on():
 @pytest.mark.gpu
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_gpu_headroom_front_chart_off_on(lens):
-    """The FRONT CHART row of the G-C3 headroom table on the REAL v2 tensor
-    of each lens (spec §4 line 354 "v2 tensors, both lenses"; the chart is
-    the 12 x 8 node chart the ruled K classes demand), at the 2048-geometry
-    scale by the C5 method (``_real_scene``): switch-OFF vs switch-ON
+    """The FRONT CHART row of the headroom table on the REAL v2 tensor of
+    each lens (the 12 x 8 node chart the K classes need), at the
+    2048-geometry scale (``_real_scene``): switch-OFF vs switch-ON
     gpu-vs-reference p99.9 and max e, side by side, full frame and annulus,
     printed and gated at TIERS["C"]. No synthetic-tensor stand-in for this
     row (the hand-made ``make_engine_tensor`` bank is not a v2 tensor);
@@ -1338,14 +1323,14 @@ def test_gpu_headroom_front_chart_off_on(lens):
 
 
 # ---------------------------------------------------------------------------
-# C3 gpu half — G-C5 geometry: the front pass has its OWN tile plan (§2.3,
-# fact 6). An engine that reused the back pad / back tile plan fails on the
-# spill bands. The tiled half lives in tests/unit/test_s35_engines_geometry.py
-# (NOT on C3's file list — DEVIATION entry: the gpu legs live here).
+# GPU half, tile geometry: the front pass has its OWN tile plan. An engine
+# that reused the back pad / back tile plan fails on the spill bands. The
+# tiled half lives in tests/unit/test_s35_engines_geometry.py; the gpu legs
+# live here.
 # ---------------------------------------------------------------------------
 
 def _gpu_halo_pair(box_f):
-    """Cached (reference, gpu) renders of the G-C5 combined geometry scene
+    """Cached (reference, gpu) renders of the combined geometry scene
     (frame 320; tile edge T = N - box_f + 1 = 294 for BOTH N classes)."""
     key = ("halo", box_f)
     if key not in _GPU_PAIRS:
@@ -1358,8 +1343,8 @@ def _gpu_halo_pair(box_f):
 
 def _gpu_assert_band(pair, band):
     """Per-pixel + aggregate agreement beyond the tile edge, gpu vs
-    reference (the G-C5 criteria; the frozen ceilings themselves are the
-    tier-C full-frame gate below, never loosened)."""
+    reference (the frozen ceilings themselves are the TIERS["C"] full-frame
+    gate below, never loosened)."""
     ref = np.abs(pair["reference"][1][band])
     test = np.abs(pair["gpu"][1][band])
     nz = ref != 0.0
@@ -1375,7 +1360,7 @@ def _gpu_assert_band(pair, band):
 
 @pytest.mark.gpu
 def test_gpu_tile_edge_halo_n324_class():
-    """G-C5 for gpu, N = 324 front class (box 31, tile edge 294): the 5x5
+    """Gpu, N = 324 front class (box 31, tile edge 294): the 5x5
     impulse 12 px before the edge (pb 7 < 12 < pf 15) spills across it, the
     dense plane ENDS 1 px outside the edge and a 3x3 light sits 1 px
     outside it — non-zero output wherever the reference is non-zero beyond
@@ -1400,9 +1385,9 @@ def test_gpu_tile_edge_halo_n324_class():
 @pytest.mark.slow
 @pytest.mark.gpu
 def test_gpu_tile_edge_halo_n512_class():
-    """G-C5 tile-edge geometry ON the N = 512 front class: box 219 keeps
+    """Tile-edge geometry ON the N = 512 front class: box 219 keeps
     T = 512 - 219 + 1 = 294 = TILE_EDGE, so the same three crossings hit a
-    real 512-class tile boundary; per-pixel spill agreement + tier C."""
+    real 512-class tile boundary; per-pixel spill agreement + TIERS["C"]."""
     _need_gpu()
     pair = _gpu_halo_pair(219)
     edge = fes.TILE_EDGE
@@ -1417,7 +1402,7 @@ def test_gpu_tile_edge_halo_n512_class():
 
 @pytest.mark.gpu
 def test_gpu_isolated_light_rf09_within_ceilings():
-    """G-C5's rf >= 0.9 leg for gpu: one isolated 9x9 front light at field
+    """The rf >= 0.9 leg for gpu: one isolated 9x9 front light at field
     radius 0.9 (dp 2.0), full frame and field-edge annulus inside TIERS
     ["C"] with the ceiling NUMBERS asserted unchanged (1e-4 / 1e-5)."""
     _need_gpu()
@@ -1433,11 +1418,11 @@ def test_gpu_isolated_light_rf09_within_ceilings():
 
 @pytest.mark.gpu
 def test_gpu_front_k_n_t_table():
-    """G-C5's N/T table for gpu: every ruled front K — 91/87 (the real
-    lenses at the 2048-geometry scale, N 324) and 251/243 (native, N 512),
-    plus the mixed-N front K 101 (N 512) with back K 7 (N 324) — lands in
-    the ruled class with T = N - K + 1 (fact 6; the front pass sizes its
-    own tiles, never the back plan)."""
+    """The N/T table for gpu: every front K (91/87, the real lenses at the
+    2048-geometry scale, N 324, and 251/243, native, N 512), plus the mixed-N
+    front K 101 (N 512) with back K 7 (N 324), lands in the expected class
+    with T = N - K + 1 (the front pass sizes its own tiles, never the back
+    plan)."""
     _need_gpu()
     for k, n_exp, t_exp in ((91, 324, 234), (87, 324, 238),
                             (251, 512, 262), (243, 512, 270),
@@ -1446,7 +1431,7 @@ def test_gpu_front_k_n_t_table():
         assert n == n_exp, (k, n)
         t, _tiles = ts.plan_tiles(2048, 2048, k, n)
         assert t == t_exp, (k, t)
-    # the mixed-N CONDITION of fact 6: at long edge 2600 (pix_scale
+    # the mixed-N CONDITION: at long edge 2600 (pix_scale
     # 2600/5712) the front pass runs N 512 while the back pass stays N 324.
     ps = 2600.0 / 5712.0
     k_f = max(3, int(round(219 * ps)) | 1)
@@ -1460,44 +1445,42 @@ def test_gpu_front_k_n_t_table():
 
 
 # ---------------------------------------------------------------------------
-# C3 gpu half — G-C3 extended scene set (spec §4 line "the thin family at
-# 2048 geometry"): 1 px / 3 px WIRES at the four ruled diopters, isolated
-# pixels, the 1 px / 3x3 / 9x9 LIGHT grid (diffuse and BRIGHT) at r =
-# 0 / 0.5 / 0.9, and the same family AT 2048 GEOMETRY (C5 method)
+# GPU half, extended scene set (thin features at 2048 geometry): 1 px / 3 px
+# WIRES at four diopters, isolated pixels, the 1 px / 3x3 / 9x9 LIGHT grid
+# (diffuse and BRIGHT) at r = 0 / 0.5 / 0.9, and the same family AT 2048
+# GEOMETRY
 # ---------------------------------------------------------------------------
 
-_GPU_WIRE_DPS = (0.3, 1.0, 1.6, 2.0)     # the ruled 4-diopter wire sweep
-_GPU_PIX_DPS = (1.0, 1.6, 2.0)           # isolated pixels at the ruled D
-_GPU_LIGHT_DPS = (0.6, 1.0, 2.0)         # lights at the ruled D
+_GPU_WIRE_DPS = (0.3, 1.0, 1.6, 2.0)     # the 4-diopter wire sweep
+_GPU_PIX_DPS = (1.0, 1.6, 2.0)           # isolated pixels
+_GPU_LIGHT_DPS = (0.6, 1.0, 2.0)         # lights
 _GPU_RADII = (0.0, 0.5, 0.9)             # field radii r = 0 / 0.5 / 0.9
 _CR_2048 = int(round(96 / (2048.0 / 5712.0)))   # 96 px frame at 2048 geometry
 
 
-# The one known OC-8-class reference trip (96 px frame, 9 px bright light at
-# +1.0 D, r 0.0): reference total energy ratio 0.8331 < 0.85. Ruled
-# 2026-11-26 (STOP-4), recorded in open-items-tierC.md.
+# The one known reference trip (96 px frame, 9 px bright light at
+# +1.0 D, r 0.0): the reference total energy ratio is 0.8331 < 0.85, and
+# that is accepted.
 _REF_GATE_TRIP_ALLOW = {"light 9px +1.0D r0.0 bright=True": "0.8331"}
 
 
 def _gpu_sweep_pair(scene, tag, *, want_v2b=True):
     """One (reference, gpu) render pair, front switch ON, gated at TIERS
-    ["C"] full frame and annulus — PLUS the two G-C3 tail populations
-    reported SEPARATELY for this render (§4: "The low-den pixels
-    (den < 1e-2) and the slit's low-coverage pixels (V2b cov < 1e-2) are
-    reported separately"):
+    ["C"] full frame and annulus, PLUS two tail populations reported
+    SEPARATELY for this render (the low-den pixels, den < 1e-2, and the
+    slit's low-coverage pixels, coverage-pass cov < 1e-2):
 
     * LOW-DEN: the composite denominator ``den`` returned by the tail
-      (``_front.py:604/610, 624`` — ``A_F + t*bc``; the 1/den round-off
-      amplification population), pixels with ``den < 1e-2``;
+      (``_front.py``, ``A_F + t*bc``; the 1/den round-off amplification
+      population), pixels with ``den < 1e-2``;
     * LOW-COVERAGE: pixels of the behind band S_b (as the call site
-      computes it, convolve.py:3070-3071) where the V2b coverage gather's
-      ``cov[..., 0]`` sits below 1e-2 (fact 14: V2b amplification 1/cov on
-      the slit).
+      computes it in convolve.py) where the coverage gather's ``cov[..., 0]``
+      sits below 1e-2 (amplification 1/cov on the slit).
 
     Each is PRINTED per render with n_px and the reference-vs-gpu max_e /
-    p99.9_e ON THAT SUBSET (probe-B0 style) — a report, never a ceiling;
-    the full-frame tier-C gates above stay exactly as ruled. Printing
-    n_px=0 for an empty population is correct."""
+    p99.9_e ON THAT SUBSET: a report, never a ceiling; the full-frame
+    TIERS["C"] gates above stay as they are. Printing n_px=0 for an empty
+    population is correct."""
     tensor, _u8, depth, mask = scene
     mask = np.asarray(mask, dtype=bool)
     n = max(int(depth.shape[0]), int(depth.shape[1]))
@@ -1527,14 +1510,14 @@ def _gpu_sweep_pair(scene, tag, *, want_v2b=True):
             rank1 = sw is not None and int(np.shape(sw)[0]) == 1
             if (want_v2b and not rank1
                     and kw.get("img_padded") is kw.get("img_diffuse_padded")):
-                # the V2b COVERAGE gather: _v2b_behind passes u_full as BOTH
-                # the image and the diffuse plane (convolve.py:2136-2140)
+                # the coverage gather: _v2b_behind passes u_full as BOTH
+                # the image and the diffuse plane (see convolve.py)
                 # WITH the multi-row back-view slab_w. The gpu front
                 # coverage and inpaint-coverage calls ALSO pass one array as
-                # both planes (convolve.py:2266-2269 cov_img, 2283-2286
-                # inp_u3; gpu_front_call maps img_full_pad -> img_padded)
+                # both planes (cov_img and inp_u3 in convolve.py;
+                # gpu_front_call maps img_full_pad -> img_padded)
                 # but they are the only other such calls and carry the
-                # rank-1 Route-A indicator slab_w (fact 3) — excluded by
+                # rank-1 indicator slab_w, so they are excluded by
                 # rank. Works for the gpu gather's ((arrays...), n_waves)
                 # and the reference gather's plain 5-tuple alike.
                 res = out[0] if isinstance(out[0], tuple) else out
@@ -1553,9 +1536,8 @@ def _gpu_sweep_pair(scene, tag, *, want_v2b=True):
             # rejects (e.g. total energy ratio < 0.85 on a tiny 96 px
             # frame) is not a gpu comparison: the gpu engine must reject
             # it identically (same gate, same text), never fall back.
-            # CF FIX-5 (RULINGS 2026-11-26 STOP-4): ONLY the one named
-            # cell below is allowed to trip the reference gate; any other
-            # reference raise fails the test.
+            # ONLY the one named cell below is allowed to trip the reference
+            # gate; any other reference raise fails the test.
             if (tag not in _REF_GATE_TRIP_ALLOW
                     or not str(exc_ref).startswith(
                         "Gate FAIL (front composite)")):
@@ -1604,8 +1586,8 @@ def _gpu_sweep_pair(scene, tag, *, want_v2b=True):
     _report(got_g["den"] < 1e-2,
             "low-den (den < 1e-2) gpu render")
     if want_v2b:
-        # EXACTLY one multi-row same-plane gather per render: the V2b
-        # coverage call (the V2b colour call passes different planes; the
+        # EXACTLY one multi-row same-plane gather per render: the coverage
+        # call (the behind-colour call passes different planes; the
         # rank-1 front gathers cannot match; the back gather passes
         # distinct planes). Anything else means the identification broke.
         assert len(got_r.get("covs", [])) == 1, (tag, "ref", got_r.keys())
@@ -1618,14 +1600,13 @@ def _gpu_sweep_pair(scene, tag, *, want_v2b=True):
 
 def _real_thin_scene(lens, *, kind, dp, width=1, size=9, rf=0.9,
                      bright=False, long_edge=2048, n=96, seed=5):
-    """A thin-family scene built on the REAL v2 tensor (spec §4 line 354:
-    the extended set runs "v2 tensors, both lenses") at the 2048-geometry
-    scale via the C5 method (``corpus_ref_long_edge`` set so pix_scale =
+    """A thin-family scene built on the REAL v2 tensor (both lenses) at the
+    2048-geometry scale (``corpus_ref_long_edge`` set so pix_scale =
     long_edge/5712; skips with a printed reason where the gitignored
     tensors are absent). ``kind``: ``"wire"`` (vertical wire of side
     ``width`` through the frame, bright variant lights rows 20..75) or
     ``"light"`` (one isolated front light of side ``size`` — size 1 is the
-    ISOLATED PIXEL of the ruled set, a single front pixel, not a mask hole)
+    ISOLATED PIXEL, a single front pixel, not a mask hole)
     at field radius ``rf``."""
     t = dict(_v2(lens))
     ps = long_edge / 5712.0
@@ -1656,10 +1637,10 @@ def _real_thin_scene(lens, *, kind, dp, width=1, size=9, rf=0.9,
 
 
 def _at_2048(scene):
-    """The C5 method on a fixture scene: ``corpus_ref_long_edge`` set on a
-    96 px frame so pix_scale = 2048/5712 (0.35854) — the thin family at the
-    2048-geometry scale, small-frame cheap (the harness fixtures are fixed
-    at 1365 x 2048 and cannot be used, §4)."""
+    """``corpus_ref_long_edge`` set on a 96 px frame so pix_scale =
+    2048/5712 (0.35854): the thin family at the 2048-geometry scale,
+    small-frame cheap (the harness fixtures are fixed at 1365 x 2048 and
+    cannot be used)."""
     tensor, u8, depth, mask = scene
     t = dict(tensor)
     t["corpus_ref_long_edge"] = np.int64(_CR_2048)
@@ -1669,9 +1650,9 @@ def _at_2048(scene):
 @pytest.mark.slow
 @pytest.mark.gpu
 def test_gpu_wires_and_isolated_pixels():
-    """The ruled 4-diopter sweep for gpu: 1 px and 3 px front WIRES at
+    """The 4-diopter sweep for gpu: 1 px and 3 px front WIRES at
     +0.3 / +1.0 / +1.6 / +2.0 D, and ISOLATED 1 px lights at +1.0 / +1.6 /
-    +2.0 D (r 0.9), each gpu vs reference inside TIERS["C"] — never
+    +2.0 D (r 0.9), each gpu vs reference inside TIERS["C"], never
     loosened (a miss is reported with numbers)."""
     _need_gpu()
     for width in (1, 3):
@@ -1689,10 +1670,10 @@ def test_gpu_wires_and_isolated_pixels():
                                          (3, False), (3, True),
                                          (9, False), (9, True)])
 def test_gpu_light_grid_sizes_radii_dps(size, bright):
-    """G-C3's light grid for gpu: 1 px, 3x3 and 9x9 lights, DIFFUSE and
-    BRIGHT, at +0.6 / +1.0 / +2.0 D at field radii r = 0 / 0.5 / 0.9 —
-    every (dp, r) cell of the ruled grid, gpu vs reference inside TIERS
-    ["C"] full frame and annulus."""
+    """The light grid for gpu: 1 px, 3x3 and 9x9 lights, DIFFUSE and
+    BRIGHT, at +0.6 / +1.0 / +2.0 D at field radii r = 0 / 0.5 / 0.9,
+    every (dp, r) cell of the grid, gpu vs reference inside TIERS["C"]
+    full frame and annulus."""
     _need_gpu()
     for dp in _GPU_LIGHT_DPS:
         for rf in _GPU_RADII:
@@ -1704,10 +1685,10 @@ def test_gpu_light_grid_sizes_radii_dps(size, bright):
 @pytest.mark.slow
 @pytest.mark.gpu
 def test_gpu_thin_family_at_2048_geometry():
-    """The thin family AT 2048 GEOMETRY (C5 method: corpus_ref_long_edge on
-    the 96 px frame, pix_scale 2048/5712 — the SCALED front K 11 asserted,
-    never assumed): 1 px and 3 px wires across all four ruled diopters and
-    the 9x9 light at r 0.9, gpu vs reference inside TIERS["C"]."""
+    """The thin family AT 2048 GEOMETRY (corpus_ref_long_edge on the 96 px
+    frame, pix_scale 2048/5712, with the SCALED front K 11 asserted, never
+    assumed): 1 px and 3 px wires across all four diopters and the 9x9 light
+    at r 0.9, gpu vs reference inside TIERS["C"]."""
     _need_gpu()
     ps = 96.0 / _CR_2048
     assert abs(ps - 2048.0 / 5712.0) < 1e-3, ps
@@ -1723,21 +1704,20 @@ def test_gpu_thin_family_at_2048_geometry():
 
 
 # ---------------------------------------------------------------------------
-# C3 gpu half — G-C3 tail: "The low-den pixels (den < 1e-2) and the slit's
-# low-coverage pixels (V2b cov < 1e-2) are reported separately" (§4)
+# GPU half, tail populations: the low-den pixels (den < 1e-2) and the slit's
+# low-coverage pixels (coverage-pass cov < 1e-2) are reported separately
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow
 @pytest.mark.gpu
 def test_gpu_slit_widths_low_den_and_low_coverage_reported():
-    """The behind slit at EVERY ruled width 1-3 px (spec §4 line 359,
-    fact 14), each through ``_gpu_sweep_pair``: the low-den population
-    (composite ``den < 1e-2``) and the slit's low-coverage population
-    (V2b ``cov < 1e-2`` on S_b) are PRINTED SEPARATELY with the
-    reference-vs-gpu max_e / p99.9 on those subsets — a report, never a
-    ceiling; the tier-C full-frame gates inside the helper stay as ruled.
-    The same two populations print for EVERY render of the extended set
-    through this same helper."""
+    """The behind slit at EVERY width 1-3 px, each through
+    ``_gpu_sweep_pair``: the low-den population (composite ``den < 1e-2``)
+    and the slit's low-coverage population (coverage-pass ``cov < 1e-2`` on
+    S_b) are PRINTED SEPARATELY with the reference-vs-gpu max_e / p99.9 on
+    those subsets: a report, never a ceiling; the TIERS["C"] full-frame gates
+    inside the helper stay as they are. The same two populations print for
+    EVERY render of the extended set through this same helper."""
     _need_gpu()
     for w in (1, 2, 3):
         _gpu_sweep_pair(fes.behind_slit(w), f"behind_slit({w}px)",
@@ -1748,22 +1728,20 @@ def test_gpu_slit_widths_low_den_and_low_coverage_reported():
 @pytest.mark.gpu
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_gpu_thin_family_real_tensors_at_2048_geometry(lens):
-    """The G-C3 EXTENDED set on the REAL v2 tensors, both lenses (spec §4
-    line 354: "v2 tensors, both lenses, live reference vs engine"), the
-    thin family AT 2048 GEOMETRY (line 358 governs EVERY item: wires,
-    isolated pixels and the light grid all run at pix_scale 0.35854 by the
-    C5 method — the scaled front K 91/87 is asserted from the tensor's own
-    front box): 1 px and 3 px wires at +0.3/+1.0/+1.6/+2.0 D, isolated
-    pixels (single front pixels) at +1.0/+1.6/+2.0 D, and the 1 px / 3x3 /
-    9x9 light grid, diffuse and bright, at +0.6/+1.0/+2.0 D at r 0/0.5/0.9.
-    Every render prints its low-den and low-coverage populations
-    (``_gpu_sweep_pair``); skips with a printed reason where the gitignored
-    tensors are absent."""
+    """The EXTENDED set on the REAL v2 tensors, both lenses, live reference
+    vs engine, the thin family AT 2048 GEOMETRY (wires, isolated pixels and
+    the light grid all run at pix_scale 0.35854; the scaled front K 91/87 is
+    asserted from the tensor's own front box): 1 px and 3 px wires at
+    +0.3/+1.0/+1.6/+2.0 D, isolated pixels (single front pixels) at
+    +1.0/+1.6/+2.0 D, and the 1 px / 3x3 / 9x9 light grid, diffuse and
+    bright, at +0.6/+1.0/+2.0 D at r 0/0.5/0.9. Every render prints its
+    low-den and low-coverage populations (``_gpu_sweep_pair``); skips with a
+    printed reason where the gitignored tensors are absent."""
     _need_gpu()
     probe = _v2(lens)                       # the skip lives here
     ps = 2048.0 / 5712.0
     k_f = _scaled_k(int(np.asarray(probe["front"]["box"])), ps)
-    assert k_f in (91, 87), k_f             # the ruled 2048-geometry Ks
+    assert k_f in (91, 87), k_f             # the 2048-geometry Ks
     for width in (1, 3):
         for dp in _GPU_WIRE_DPS:
             _gpu_sweep_pair(
@@ -1785,8 +1763,8 @@ def test_gpu_thin_family_real_tensors_at_2048_geometry(lens):
 
 
 # ---------------------------------------------------------------------------
-# CF2 FIX-3(c): the reference path refuses a non-square or box-mismatched
-# front stack, as the tiled and gpu engines do (DC-16).
+# The reference path refuses a non-square or box-mismatched
+# front stack, as the tiled and gpu engines do.
 # ---------------------------------------------------------------------------
 
 def test_reference_refuses_non_square_front_stack():

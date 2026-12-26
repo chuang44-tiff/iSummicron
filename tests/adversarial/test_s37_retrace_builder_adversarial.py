@@ -1,14 +1,14 @@
-"""s37 Tier A adversarial lens (builder): attack ``--back-diopters`` and the G-B tri-state.
+"""Adversarial tests of the builder: attack ``--back-diopters`` and the byte-identity gate's three states.
 
 Self-contained: no ``runs/`` file, no other checkout, no optiland. The build script
 (``scripts/build_psf/build_raytrace_tensor.py``) imports optiland only through
 ``_lens_common``; it is loaded here with a stub ``_lens_common`` (monkeypatched into
 ``sys.modules``) so ``main()`` runs up to the first optiland use and its real argument
-wiring, axis derivation, G-B label and exit rule are exercised, never grepped.
+wiring, axis derivation, byte-identity gate label and exit rule are exercised, never grepped.
 
 In-tree inputs only: ``scripts/build_psf/_gates.py``, ``summicron/render/_artifacts.py``
 (AST-read pins), ``summicron/_artifacts/*.npz`` (far node, d0 and front block are
-REPIN-invariant), the committed ``tensors-v3-manifest.json`` and the synthetic tensor
+rebuild-invariant), the committed ``tensors-v3-manifest.json`` and the synthetic tensor
 fixture ``tests/fixtures/synthetic_tensor_v2.py`` (read-only import).
 
 Known bugs are ``xfail(strict=True, reason="BUG: ...")``.
@@ -248,8 +248,8 @@ def test_back_axes_cap_assigned_for_other_focus_and_far():
 
 
 def test_planted_wrong_distance_node_is_visible_downstream():
-    """A list with one planted node (0.3 -> 0.35) parses, but it is not the R1 grid: the
-    cache context refuses an R1 cache and G-B against an R1 pin list stays N/A."""
+    """A list with one planted node (0.3 -> 0.35) parses, but it is not the v3 grid: the
+    cache context refuses a v3 cache and the gate against a v3 pin list stays N/A."""
     good = g.back_axes_from_diopters(parse(R1), FOCUS, FAR)
     bad_list = parse("0.1,0.2,0.35,0.4,0.5,0.6,0.8,1.0,1.2,cap")
     bad = g.back_axes_from_diopters(bad_list, FOCUS, FAR)
@@ -333,7 +333,7 @@ def test_builder_meta_path_planted_wrong_od_is_refused():
         rk.validate_v2(_builder_meta_v3(od_override=od))
 
 
-# --------------------------------------------------------------------------- G-B tri-state
+# --------------------------------------------------------------------------- back-block gate tri-state
 def test_gb_status_custom_list_is_never_true_without_a_pinned_list():
     r1 = R1_NUM + [CAP_D]
     for sha_ok in (True, False, 1, np.bool_(True)):
@@ -414,7 +414,7 @@ def test_manifest_gates_record_keeps_na_as_string(build_tree):
 
 
 def test_build_assembles_gb_gates_only_through_the_helper(build_tree):
-    """Structural: the build never assigns gates['G-B*'] itself (the spike's false PASS lived in a
+    """Structural: the build never assigns gates['G-B*'] itself (an earlier false PASS lived in a
     hand-written assignment); the one writer is gates.update(gates_mod.assemble_gb_gates(...))."""
     for n in ast.walk(build_tree):
         if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
@@ -461,7 +461,7 @@ def test_assemble_gb_gates_behaviour():
     assert g.gates_pass(_gb(lst))
 
 
-# --------------------------------------------------------------------------- G-B-FAR / d0 / front
+# --------------------------------------------------------------------------- far node / d0 / front
 def _delta(k=183, r=12):
     d = np.zeros((r, k, k), dtype=np.float32)
     d[:, k // 2, k // 2] = 1.0
@@ -542,7 +542,7 @@ def test_front_gate_planted_string_defects(lens):
 
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_real_shipped_far_d0_front_and_planted_fault(lens):
-    """REPIN-invariant bytes in-tree: the far node, the d0 delta and the front block."""
+    """Rebuild-invariant bytes in-tree: the far node, the d0 delta and the front block."""
     from summicron.psf_model import ray_kernel as rk
     with np.load(SHIP / LENS_FILES[lens], allow_pickle=False) as z:
         k = np.array(z["kernels"])
@@ -715,10 +715,10 @@ def test_manifest_gate_record_relabel(manifest, lens):
     assert e["d0_delta_sha256"] == g.D0_DELTA_SHA256
     assert e["kernels_front_sha256"] == ast_pins("KERNELS_FRONT_SHA256")[lens]
     assert e["kernels_front_equals_053"] is True
-    # a custom (R1) list stays N/A against a file that stores no back_diopters
+    # a custom (v3) list stays N/A against a file that stores no back_diopters
     assert g.gb_status(e["back_diopters"], True, None) == "N/A"
     assert g.gb_status(e["back_diopters"], True, e["back_diopters"]) is True
-    # the G-B summary line is N/A, never PASS, and the logs are repo-relative
+    # the gate summary line is N/A, never PASS, and the logs are repo-relative
     gb_lines = [s for s in e["gate_summary_lines"] if s.startswith("G-B ")]
     assert len(gb_lines) == 1 and "-> N/A" in gb_lines[0] and "PASS" not in gb_lines[0]
     assert not e["gate_log"].startswith("/") and e["gate_log"].startswith("runs/s37/")

@@ -1,20 +1,18 @@
-"""s35 Tier C (C3): gpu memory hygiene over three front renders in one
-process (locked-spec-s35-engines.md §3 C3: "memory hygiene (s33 locked-
-spec-S33-gpu §2.5) over three front renders in one process, one of them at
+"""GPU memory hygiene over three front renders in one process, one of them at
 the mixed-N size: cache 0 after each gather; active <= entry + 64 MiB; no
-growth beyond 64 MiB from render 1 to render 3; the cache limit restored").
+growth beyond 64 MiB from render 1 to render 3; the cache limit restored.
 
-The s33 memory rulings apply to the front pass (Q12c). The patterns mirror
-the landed s33 hygiene test (tests/unit/test_s33_gpu_core.py:778-791,
-unchanged): a sentinel cache limit, and the hygiene measured AFTER each
-gather RETURNS — the gather's own ``finally`` restores the caller's limit
-and clears the cache once the re-entrant ``_CACHE_LOCK`` depth is back to
-0; it is never measured inside a nested call, and ``_LAST_RUN`` / the MLX
-peak are never the source (fact 15: both reset per gather; §2.5).
+The memory rules of the gpu engine apply to the front pass. The patterns
+mirror the existing hygiene test (tests/unit/test_s33_gpu_core.py, unchanged):
+a sentinel cache limit, and the hygiene measured AFTER each gather RETURNS.
+The gather's own ``finally`` restores the caller's limit and clears the cache
+once the re-entrant ``_CACHE_LOCK`` depth is back to 0; it is never measured
+inside a nested call, and ``_LAST_RUN`` / the MLX peak are never the source
+(both reset per gather).
 
 The three renders run in ONE process: a plain front render, a corner-
 lights front render, and one at the MIXED-N size (front K 101 -> N 512
-with back K 7 -> N 324 in the same render, fact 6): the engine switches
+with back K 7 -> N 324 in the same render): the engine switches
 ``_config_for(N)`` and the cache limit between those gathers.
 
 Marked ``gpu`` and ``slow``: the test is COLLECTED everywhere and skips at
@@ -57,7 +55,7 @@ def _need_gpu():
 
 def _render_gpu(scene, lines):
     """One switch-ON front render on gpu (the file's own harness; the
-    back gather, both V2b gathers and every front gather route through
+    back gather, both behind-the-front gathers and every front gather route through
     the patched module attribute below)."""
     tensor, u8, depth, mask = scene
     img = u8.astype(np.float32) / 255.0
@@ -72,9 +70,9 @@ def _render_gpu(scene, lines):
 
 
 def _mixed_n_scene():
-    """The mixed-N size on a small frame (C5 method, long edge 2600 ->
+    """The mixed-N size on a small frame (long edge 2600 ->
     pix_scale 0.4552): front K 101 (N 512), back K 7 (N 324) — ONE render
-    with two FFT sides (fact 6), so the engine switches the batch
+    with two FFT sides, so the engine switches the batch
     configuration and the cache limit between gathers. The condition is
     ASSERTED, never assumed."""
     cr = int(round(96 / (2600.0 / 5712.0)))
@@ -91,7 +89,7 @@ def _mixed_n_scene():
 
 def test_memory_hygiene_over_three_front_renders(monkeypatch):
     """Three front renders in ONE process (one at the mixed-N size) with
-    all four §2.5 hygiene assertions: (a) MLX cache 0 after every gather;
+    all four hygiene assertions: (a) MLX cache 0 after every gather;
     (b) active memory <= the render's entry + 64 MiB after every gather;
     (c) no growth beyond 64 MiB from render 1 to render 3; (d) the
     caller's cache limit restored (the re-entrant 0.5.2 guard, unchanged).
@@ -116,7 +114,7 @@ def test_memory_hygiene_over_three_front_renders(monkeypatch):
         state["gathers"] += 1
         # (a)+(b), measured only AFTER the gather returned: its finally
         # restored the caller's cache limit and cleared the cache once the
-        # re-entrant depth reached 0 again (fact 15).
+        # re-entrant depth reached 0 again.
         cache = int(mx.get_cache_memory())
         assert cache == 0, (
             f"gather {state['gathers']}: MLX cache memory {cache} "
@@ -129,7 +127,7 @@ def test_memory_hygiene_over_three_front_renders(monkeypatch):
         return out
 
     # one wrapper serves every gather of the three renders: the back
-    # gather and the V2b gathers import the module attribute at render
+    # gather and the behind-the-front gathers import the module attribute at render
     # time, and gpu_front_call reaches it as a module global too.
     monkeypatch.setattr(_engine_gpu, "gpu_layered_gather", gather_spy)
 
@@ -143,8 +141,8 @@ def test_memory_hygiene_over_three_front_renders(monkeypatch):
         _render_gpu(scene, [])
         after.append(int(mx.get_active_memory()))
 
-    # 1 back gather + 2 V2b gathers + 4 calls per active row per render
-    # (fact 1): at least three gathers each.
+    # 1 back gather + 2 behind-the-front gathers + 4 calls per active row per render
+    # at least three gathers each.
     assert state["gathers"] >= 3 * len(scenes), state["gathers"]
 
     # (c) render 1 -> render 3: no growth beyond 64 MiB.
@@ -154,5 +152,5 @@ def test_memory_hygiene_over_three_front_renders(monkeypatch):
 
     # (d) the caller's cache limit is restored: setting the sentinel back
     # reports the CURRENT value, which must still be the pre-render limit
-    # (the s33 pattern, test_s33_gpu_core.py:790).
+    # (the same pattern as test_s33_gpu_core.py).
     assert mx.set_cache_limit(limit0) == limit0

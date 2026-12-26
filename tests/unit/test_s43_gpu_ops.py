@@ -1,4 +1,4 @@
-"""s43: each MLX operation of the edge layers against its CPU version (``_layers.CpuOps``).
+"""Each MLX operation of the edge layers against its CPU version (``_layers.CpuOps``).
 
 ``gpu``-marked: run in ``isummicron-gpu`` with ``ISUMMICRON_REQUIRE_GPU=1``.
 """

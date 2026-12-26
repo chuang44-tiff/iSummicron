@@ -1,8 +1,8 @@
-"""macOS-HDR argparse-time preflight (P1.audit Item 8).
+"""macOS-HDR argparse-time preflight.
 
 When ``--hdr-source macos`` is requested on a non-darwin platform the
 validator MUST surface a clean ``SystemExit(2)`` with an actionable
-message — not let the deferred Quartz/CoreImage import inside
+message, not let the deferred Quartz/CoreImage import inside
 :func:`load_hdr_heic` raise a stack trace.
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ def test_macos_hdr_preflight_fires_before_shadow_match_validator(monkeypatch, ca
         _validate_args(args, parser)
     assert exc.value.code == 2
     captured = capsys.readouterr()
-    # Platform error wins — the actual error line (vs. the argparse usage
+    # Platform error wins: the actual error line (vs. the argparse usage
     # banner) cites macOS/darwin.
     assert "macOS" in captured.err or "darwin" in captured.err.lower()
     # Specifically, the "--shadow-match-mode on requires --hdr-source != none"

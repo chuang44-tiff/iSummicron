@@ -1,6 +1,6 @@
-"""Q-a: slow G1 pin for the focus-fidelity metrics (one canonical render).
+"""Slow pin for the focus-fidelity metrics (one canonical render).
 
-Measured 2026-11-09 on IMG_6915 @ (0.40, 0.45), canonical bench, 2048:
+Measured 2026-11-09 on the bench photo @ (0.40, 0.45), canonical bench, 2048:
     ger_band=0.95272  ssim_band=0.99030  ovfrac=0.0
     ger_rgb=(0.96266, 0.94796, 0.92835)  coverage=0.45398  n_px=33587
 Re-baselined for 0.5.0 (ray-traced 35 mm default tensor, approved default look;
@@ -8,23 +8,28 @@ measured on the committed artifact, tolerance 1e-4):
     ger_band=0.99842  ssim_band=0.99824  ovfrac=0.0
     ger_rgb=(0.99872, 0.99832, 0.99831)  coverage=0.03221  n_px=2383
 
-Re-baselined for 0.6.0 (s47 REPIN: edge layers and 64 blended blur angles are
+Re-baselined for 0.6.1 (LiDAR disparity is resized before it is
+turned into metres. All movement is from that change: the arm fix and edge_lights
+move none of these values. edge_lights="off" does not reproduce 0.6.0):
+    ger_band=0.91083  ssim_band=0.99920  ovfrac=0.00040
+    ger_rgb=(0.93442, 0.90204, 0.86280)  coverage=0.27064  n_px=20023
+0.6.0 (edge layers and 64 blended blur angles are
 the default; edge_layers="off" with wedge_blend="legacy" reproduces the 0.5.5 values):
     ger_band=0.91064  ssim_band=0.99917  ovfrac=0.00020
     ger_rgb=(0.93435, 0.90177, 0.86277)  coverage=0.27046  n_px=20010
-0.5.5 (s40 REPIN: RenderOptions.back_halo default flipped
-"off" -> "auto", user ruling 2026-12-21, so the G1 render and its md5 pin moved;
+0.5.5 (RenderOptions.back_halo default flipped
+"off" -> "auto", so this render and its md5 pin moved;
 back_halo="off" reproduces the 0.5.4 values below. Tolerance 1e-4):
     ger_band=0.92151  ssim_band=0.99954  ovfrac=0.0
     ger_rgb=(0.94504, 0.91258, 0.87202)  coverage=0.27046  n_px=20010
 History (older pins and tensors):
-Re-baselined for 0.5.4 (REPIN bbe70e4: default front focus on since 0.5.3,
+Re-baselined for 0.5.4 (default front focus on since 0.5.3,
 tent back blend + odd zoomed box; measured 4x in fresh processes, identical
 to the last digit, tolerance 1e-4):
     ger_band=0.90898  ssim_band=0.99953  ovfrac=0.0
     ger_rgb=(0.93333, 0.89981, 0.86007)  coverage=0.27046  n_px=20010
-Re-baselined 2026-11-09 by Q-b-flip (exact d0 delta default;
-the old values above are the pre-flip numbers; coverage / n_px unchanged):
+Re-baselined 2026-11-09 when the exact d0 delta became the default (the old
+values above are the pre-flip numbers; coverage / n_px unchanged):
     ger_band=0.98002  ssim_band=0.99796  ovfrac=0.0
     ger_rgb=(0.99872, 0.99832, 0.99831)  coverage=0.45398  n_px=33587
 """
@@ -78,13 +83,13 @@ def test_q1_metrics_pinned_on_g1(tmp_path):
     assert ff is not None
     assert res.diagnostics.center_ssim == ff["ssim_band"]
     tol = 1e-4
-    assert ff["ger_band"] == pytest.approx(0.91064, abs=tol)
-    assert ff["ssim_band"] == pytest.approx(0.99917, abs=tol)
-    assert ff["ovfrac"] == pytest.approx(0.00020, abs=tol)
-    for got, want in zip(ff["ger_rgb"], (0.93435, 0.90177, 0.86277)):
+    assert ff["ger_band"] == pytest.approx(0.91083, abs=tol)
+    assert ff["ssim_band"] == pytest.approx(0.99920, abs=tol)
+    assert ff["ovfrac"] == pytest.approx(0.00040, abs=tol)
+    for got, want in zip(ff["ger_rgb"], (0.93442, 0.90204, 0.86280)):
         assert got == pytest.approx(want, abs=tol)
-    assert ff["coverage"] == pytest.approx(0.27046, abs=tol)
-    assert ff["n_px"] == 20010
+    assert ff["coverage"] == pytest.approx(0.27064, abs=tol)
+    assert ff["n_px"] == 20023
 
 
 def sys_platform_not_darwin() -> bool:

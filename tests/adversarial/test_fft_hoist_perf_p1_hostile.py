@@ -1,12 +1,12 @@
-"""R-perf-1 P1 (I3+I4+I5) — hostile probes for FFT-hoist + parallel + memory.
+"""Hostile probes for FFT-hoist + parallel + memory.
 
-Adversarial probes against the Coder's claim that the per-channel image-rfft2
+Adversarial probes against the claim that the per-channel image-rfft2
 hoist + ``set_workers(-1)`` parallelism + post-batching ``_estimate_peak_bytes``
-formula are correct and bit-faithful to the pre-P1 ``fftconvolve`` path.
+formula are correct and bit-faithful to the earlier ``fftconvolve`` path.
 
-Attack surfaces (chosen 1, 2, 3, 5, 6, 7, 10 from the brief):
+Attack surfaces:
 
-(1) WRONG-POLARITY (REQUIRED) — focus FAR + nearly-all-delta tensor: only
+(1) WRONG-POLARITY (REQUIRED): focus FAR + nearly-all-delta tensor: only
     one slab is non-delta. Hoisted FFT path must still be bit-exact across
     batch sizes.
 (2) Delta-only tensor (no FFT slabs) AND pure-FFT tensor (no delta slabs).
@@ -17,10 +17,10 @@ Attack surfaces (chosen 1, 2, 3, 5, 6, 7, 10 from the brief):
 (6) Memory-guard formula: D=1, D=24 hypothetical, ``_SLAB_BATCH_SIZE > D``
     min-clamp.
 (7) ``pix_scale`` re-zoom: corpus_ref_long_edge that triggers the
-    ``pix_scale < 0.95`` branch — hoist plan must still match the
+    ``pix_scale < 0.95`` branch; hoist plan must still match the
     post-zoom kernel size.
 (10) Stale FFT-state across two ``render()`` calls with different image
-     sizes — second render must not silently use first call's spectra.
+     sizes; second render must not silently use first call's spectra.
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def _delta(ksize: int) -> np.ndarray:
 def _tensor_d11_one_nondelta(ksize: int = 33, nondelta_d: int = 7) -> dict:
     """D=11, with all slabs delta EXCEPT one (default d=7) which is gaussian.
     Probes per-batch determinism when only ONE batch contains the non-delta
-    slab — a stale FFT plan or wrong slab indexing would corrupt the output.
+    slab; a stale FFT plan or wrong slab indexing would corrupt the output.
     """
     R, D = 6, 11
     kern = np.zeros((R, D, ksize, ksize), dtype=np.float32)
@@ -92,7 +92,7 @@ def _tensor_d11_one_nondelta(ksize: int = 33, nondelta_d: int = 7) -> dict:
 
 
 def _tensor_d11_all_delta(ksize: int = 33) -> dict:
-    """D=11, every slab is a centered impulse — render must still produce
+    """D=11, every slab is a centered impulse; render must still produce
     a sensible output (mask-modulated identity copy of the input)."""
     R, D = 6, 11
     kern = np.zeros((R, D, ksize, ksize), dtype=np.float32)
@@ -111,12 +111,12 @@ def _tensor_d11_all_delta(ksize: int = 33) -> dict:
 
 
 def _tensor_d11_no_delta(ksize: int = 33) -> dict:
-    """D=11, NO slab is delta — every slab is a gaussian with distinct
+    """D=11, NO slab is delta: every slab is a gaussian with distinct
     sigma. All 132 (d, ri) pairs route through the FFT-hoist path."""
     R, D = 6, 11
     kern = np.zeros((R, D, ksize, ksize), dtype=np.float32)
     for di in range(D):
-        # sigma >= 2.0 so kernel_base.max() < 0.5 * sum() — i.e. NOT delta.
+        # sigma >= 2.0 so kernel_base.max() < 0.5 * sum(): i.e. NOT delta.
         kern[:, di] = _gauss(ksize, sigma=2.0 + 0.5 * di)
     return {
         "kernels": kern,
@@ -142,8 +142,8 @@ def test_wrong_polarity_one_nondelta_invariant_to_batch_size(batch_size):
     at the NEAR end. Tensor has all-delta slabs except one. The FFT-hoist
     path is exercised on exactly one slab; cross-batch bit-exactness probes
     that the hoisted spectra are not stale-cached across batch boundaries
-    AND that delta-branch routing through the hoist (Coder's spec
-    ambiguity #3) is order-invariant.
+    AND that delta-branch routing through the hoist
+    is order-invariant.
     """
     rng = np.random.default_rng(0xBADCAFE)
     H, W = 80, 80
@@ -164,7 +164,7 @@ def test_wrong_polarity_one_nondelta_invariant_to_batch_size(batch_size):
 
 
 # ---------------------------------------------------------------------------
-# (2) Delta-only and FFT-only tensors — both must render correctly.
+# (2) Delta-only and FFT-only tensors: both must render correctly.
 # ---------------------------------------------------------------------------
 
 
@@ -182,7 +182,7 @@ def test_all_delta_tensor_renders_finite_no_nan():
     u8, lin = render(img, tensor, depth_m=depth_m, slab_batch_size=4)
     assert np.all(np.isfinite(lin))
     # Delta-only: output linear should be ≈ input (modulo bright-pass split
-    # and α-blend renorm). A sanity bound is sufficient — exact equality
+    # and α-blend renorm). A sanity bound is sufficient: exact equality
     # would require modeling the entire render bookkeeping.
     assert lin.shape == img.shape
     # Crude sanity: mean intensity in the same ballpark as input.
@@ -212,7 +212,7 @@ def test_all_fft_tensor_renders_finite_no_nan():
 
 def test_set_workers_does_not_leak_after_render():
     """Critical for any caller that uses `scipy.fft` elsewhere and expects
-    the default worker count. The Coder wraps both scatter call sites in
+    the default worker count. Both scatter call sites are wrapped in
     `with sp_fft.set_workers(-1):`; the context manager MUST restore the
     prior worker count when `render()` returns (success path) AND when it
     raises (cancelled path)."""
@@ -275,7 +275,7 @@ def test_fft_state_does_not_leak_across_5_renders():
     rss1 = _rss_mb()
 
     # ru_maxrss is monotone-max across the process, so we accept any
-    # delta ≤ 200 MB as a PASS — that is the working-set fluctuation
+    # delta ≤ 200 MB as a PASS: that is the working-set fluctuation
     # ceiling for 5 renders. A regression of 5× the per-render fft_state
     # (~5 MB at this resolution) would manifest as a multi-hundred-MB
     # spike from cumulative scipy.fft cache growth or undeleted bundles.
@@ -290,7 +290,7 @@ def test_fft_state_does_not_leak_across_5_renders():
 # ---------------------------------------------------------------------------
 
 
-# R-native-mem (locked-spec-mem.md §8): the structural estimator replaces the
+# The structural estimator replaces the
 # old formula pins; these tests assert PROPERTIES, not constants.
 
 def test_peak_bytes_monotone_in_d():
@@ -334,7 +334,7 @@ def test_peak_bytes_native_d11_under_cap():
 def test_pix_scale_rezoom_does_not_break_hoist():
     """Set `corpus_ref_long_edge` to a value ≫ `max(H, W)` so
     `pix_scale = max(H,W) / corpus_ref < 0.95` triggers the kernel re-
-    zoom branch (`convolve.py:1617-1620`). The hoist plan was built off
+    zoom branch (in convolve.py). The hoist plan was built off
     `scaled_ksize`, which is the post-zoom size. Render must succeed
     and produce finite output bit-equal across batch sizes."""
     rng = np.random.default_rng(0xDEC0DE)
@@ -358,7 +358,7 @@ def test_pix_scale_rezoom_does_not_break_hoist():
 
 def test_two_renders_different_sizes_no_stale_fft_state():
     """Run render() twice with different image shapes back-to-back.
-    `fft_state` is a local in `render()`, so this *should* be safe — but
+    `fft_state` is a local in `render()`, so this *should* be safe, but
     if any module-level cache (e.g., scipy's pocketfft plan cache) is
     confused by the shape change, the second render would silently
     produce garbage. We probe finiteness + a sanity bound."""
@@ -379,7 +379,7 @@ def test_two_renders_different_sizes_no_stale_fft_state():
 
     assert np.all(np.isfinite(lin2)), "stale FFT-state on second render"
     assert lin2.shape == (H2, W2, 3)
-    # Same input twice with a different-sized render in between — the
+    # Same input twice with a different-sized render in between: the
     # second `render(img1)` must yield bit-identical output to the first.
     np.testing.assert_array_equal(lin1a, lin1b)
 

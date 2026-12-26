@@ -172,7 +172,7 @@ def _pair_gap(tab, S, sd, a, b, n=2000):
 
 
 def enforce_mechanical(tab, S, sd, min_edge_mm=MIN_EDGE_GLASS_MM, air_margin_mm=MIN_AIR_OVERLAP_MM):
-    """Mechanical feasibility of the Fu-rule semi-diameters (spec item 5 fix).
+    """Mechanical feasibility of the Fu-rule semi-diameters.
 
     Every glass element must keep an edge thickness >= min_edge_mm and every air
     gap zero sag overlap (>= air_margin_mm) for all heights up to the larger of
@@ -210,7 +210,7 @@ def enforce_mechanical(tab, S, sd, min_edge_mm=MIN_EDGE_GLASS_MM, air_margin_mm=
 
 
 def check_gaps(tab, S, sd, min_air_mm=MIN_AIR_GAP_MM, edge_glass=0.0, air_margin=0.0):
-    """A2: air gaps >= min_air_mm axially; zero sag overlap for air, edge >= edge_glass
+    """Air gaps >= min_air_mm axially; zero sag overlap for air, edge >= edge_glass
     for glass, over the clear aperture (up to the larger semi-diameter).
     sd is indexed by optiland surface number (table index + 1, stop included).
 

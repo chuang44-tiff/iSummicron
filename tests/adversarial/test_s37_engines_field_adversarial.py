@@ -1,11 +1,8 @@
-"""s37 Tier C adversarial (FIELD lens): the tiled and gpu engines keep field
+"""Adversarial (field): the tiled and gpu engines keep field
 dependence on the v3 grid with ``back_blend="tent"`` and ``box_parity="odd"``.
 
-locked-spec-s37-engines.md §1 ("Same kernel bank", "Field dependence"), §5
-lens "field". The C2/C3 proof files compare engine and reference bank
+The engine proof files compare engine and reference bank
 HASHES; both sides build through the same ``_build_basis_kernel`` /
-``slab_bank`` lines, so a defect shared by both would hash equal, and they
-only require "at least 8 nodes" per block. This file attacks what that
 comparison cannot see:
 
 1. **Bank vs the reference AND vs an independent source, with
@@ -16,7 +13,7 @@ comparison cannot see:
    (a) the reference's kernel CAPTURED from the reference path (spies on
    ``_build_basis_kernel``, ``_apply_kernel``, ``ndimage_rotate`` and
    ``_bright_stamp``), sha256 equal; and (b) the test's own expectation from
-   the SOURCE tensor slice: the Q-C1 ``trans`` rule (written here with
+   the SOURCE tensor slice: the ``trans`` rule (written here with
    ``map_coordinates``) at an even zoomed side, the legacy zoom
    (``front_expect.scaled_kernel``) at an odd one, then
    ``front_expect.rotate_renorm`` and the L1 stamp. Every back node 0..10,
@@ -45,7 +42,7 @@ comparison cannot see:
    flipped, the odd box ignored, and a dropped wedge / bin / node; each is
    planted on the ENGINE side only.
 
-Hand-built schema-2.0 dicts with the R1 back node literals and a
+Hand-built schema-2.0 dicts with the v3 back node literals and a
 ``signed.back_diopters`` entry (the v3 grid, the v3 knees). Frame 145 x 217
 at pix_scale 0.5 (back 33 -> Z 16, front 49 -> Z 24: both EVEN) and at
 0.4597 (Z 15 / 23: both ODD). Nothing under ``runs/``. gpu legs are marked
@@ -79,7 +76,7 @@ R, D = 12, 11
 N_ANG = fx.N_ANG
 OUT = rk.OUTWARD_ROW_SIGN
 BACK_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2,
-                    1.0 / FOCUS - 1.0 / 20.0])                 # R1 literals
+                    1.0 / FOCUS - 1.0 / 20.0])                 # v3 back node literals
 FRONT_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0])
 V3_OD = np.concatenate(([FOCUS], 1.0 / (1.0 / FOCUS - BACK_DD)))
 F = len(FRONT_DD)
@@ -216,7 +213,7 @@ def _K(box, ps):
 # ---------------------------------------------------------------------------
 
 def _trans(k2d, ps):
-    """Q-C1 ``trans`` (R7), written from the spec: the even zoomed side Z
+    """The ``trans`` rule, written independently: the even zoomed side Z
     becomes K = Z + 1 through ONE centre-aligned cubic resample with scale
     s = (Z - 1) / (n - 1); then clip at 0 and L1 renorm."""
     k = np.asarray(k2d, dtype=np.float32)
@@ -984,7 +981,7 @@ T_SMALL = 36          # CY = 72 = 2T, CX = 108 = 3T: tile seams through the cent
 @contextlib.contextmanager
 def _small_tiles(seen):
     """Test-only tile side N = K + T_SMALL - 1 for every engine gather (back,
-    V2b, front): the frame is cut into many tiles whose seams run through the
+    behind-the-front, front): the frame is cut into many tiles whose seams run through the
     optical centre, i.e. along the 0 / 90 / 180 / 270 deg wedge borders."""
     real = ts.tile_n_for_ksize
 
@@ -1036,7 +1033,7 @@ def test_near_delta_control_is_a_delta_under_legacy_content_test():
     """The planted front +0.1 D kernel at r4-r6 is NOT a strict delta, but
     at an ODD zoomed side (the lens 50 front at 2048: 243 -> 87) its zoomed
     peak holds 0.6-0.95 of the mass, so the legacy content test calls it a
-    delta (the trap R10.4 removes). Under the odd box at an EVEN side the
+    delta (the trap the odd box removes). Under the odd box at an EVEN side the
     trans resample keeps it point-like too (> 0.5)."""
     t = _tensor("odd", near=True)
     for scale, zoom in (("odd", "legacy"), ("even", "trans")):

@@ -1,7 +1,7 @@
-"""s40 T2 (item 10): the gpu engine's back_halo (H-a) port.
+"""The gpu engine's back_halo port.
 
 ``gpu``-marked rows (run in ``isummicron-gpu`` with ``ISUMMICRON_REQUIRE_GPU=1``;
-a missing engine FAILS there): halo on vs the reference within the Tier C
+a missing engine FAILS there): halo on vs the reference within the TIERS["C"]
 ceilings (full frame and annulus), off unchanged (byte-identical), an identity
 mask changes nothing, and a depth cliff differs on vs off through the masked
 tile pass.

@@ -1,11 +1,11 @@
-"""S33 Tier B adversarial (field lens): prove that field dependence survived
+"""Adversarial (field dependence): prove that field dependence survived
 the tiled engine.
 
-Self-contained: no ``runs/``, no goldens, no IMG_6915, no other checkout. The
+Self-contained: no ``runs/``, no goldens, no photos, no other checkout. The
 oracle is the in-tree reference gather (``convolve._layered_gather_diffuse``),
 run in-test, and kernels rebuilt here from the reference's own primitives
 (``_build_basis_kernel``, ``ndimage_rotate``, ``_bright_stamp``). Tolerances are
-the Tier B ceilings from ``tests/fixtures/tolerance.py``; none is loosened.
+the TIERS["B"] ceilings from ``tests/fixtures/tolerance.py``; none is loosened.
 
 What is attacked:
 
@@ -23,7 +23,7 @@ What is attacked:
    cycling over every slab node and between-node depths, square / landscape /
    portrait, K=17 and K=67. Per-light PSF crops must meet the pointwise and
    energy ceilings; the full frame and the field-edge annulus must meet all of
-   Tier B.
+   TIERS["B"].
 4. Sensitivity: the per-light judge FAILS on mutant engines that lose field
    dependence (mirrored rotation sign, one wedge, one radial bin, one slab, a
    single global kernel, a cropped PSF, a mirrored PSF, a wedge off by one), so
@@ -303,7 +303,7 @@ def test_full_bank_every_slab_bin_wedge_label_identity_and_impulse(
             assert wedges == set(range(cv.N_ANG)), (d, ri, wedges)
     n_rot = sum(1 for _, _, a in keys if a is not None)
     # rotated (wedge) units in at least 9 of the 11 slabs (d0 is the delta);
-    # R16.3: the sub-pixel nodes (data-measured at this K, exact count) are
+    # R nodes excluded: the sub-pixel nodes (data-measured at this K, exact count) are
     # excluded from that minimum.
     sub = _subpixel_nodes(lens, K)
     assert len(sub) == {("35", 17): 3, ("50", 17): 1, ("35", 67): 0}[(lens, K)], sorted(sub)
@@ -348,7 +348,7 @@ def test_per_unit_impulse_check_catches_a_spectrum_on_the_wrong_unit(monkeypatch
 # --------------------------------------------------------------------------
 
 def _depth_cycle(tensor, skip=frozenset()):
-    """Node and between-node depths. ``skip`` (R16.3) holds sub-pixel node
+    """Node and between-node depths. ``skip`` holds sub-pixel node
     indices (zoomed kernels that measure as a single pixel at the test K):
     those nodes, and the between-node depths lying wholly between sub-pixel
     nodes (the focus delta node 0 counts as one), are left out."""
@@ -365,7 +365,7 @@ def _depth_cycle(tensor, skip=frozenset()):
 
 
 def _subpixel_nodes(lens, K):
-    """R16.3: nodes d >= 1 whose zoomed kernels, in EVERY radial bin, are
+    """Nodes d >= 1 whose zoomed kernels, in EVERY radial bin, are
     single-pixel-dominated at side K (the delta-predicate the bank uses).
     Computed from the data, never by index."""
     t = _tensor(lens)
@@ -436,7 +436,7 @@ def impulse_grid(h, w, amp, *, lens="35", n_az=16, skip=frozenset()):
 
 def judge_lights(ref_tot, got_tot, lights, K):
     """Per-light PSF crop (side K + 2, centred on the light): pointwise max e
-    and crop energy ratio against the Tier B ceilings. Returns the failing
+    and crop energy ratio against the TIERS["B"] ceilings. Returns the failing
     lights and the per-light (max e, p99.9 e, energy) rows."""
     h, w = ref_tot.shape[:2]
     half = K // 2 + 1
@@ -484,7 +484,7 @@ def _assert_grid_coverage(kw, lights):
 GRID_CASES = [
     # (h, w, K, tile_n, amp, gain)
     (301, 301, 17, 40, 1.0, None),        # LDR, peak stamp (diffuse path)
-    # dev-only: the CI machine lands at edge p99.9 1.08e-6 (2026-12-18 ruling; FFT results differ across machines)
+    # dev-only: the CI machine lands at edge p99.9 1.08e-6 (FFT results differ across machines)
     pytest.param(301, 301, 17, 40, 16.0, 2.0, marks=pytest.mark.slow,
                  id="301-301-17-40-16.0-2.0"),  # HDR 16x, L1 gain 2 (bright path)
     (241, 321, 17, 44, 16.0, 2.0),        # landscape, non-multiple tiles
@@ -604,7 +604,7 @@ MUTANTS = ["rot_sign", "one_wedge", "wedge_off_by_one", "one_bin", "one_slab",
 
 @lru_cache(maxsize=None)
 def _mutant_reference():
-    # R16.3: at K=17 nodes 1 to 3 (0.1 to 0.3 D) collapse to single-pixel
+    # at K=17 nodes 1 to 3 (0.1 to 0.3 D) collapse to single-pixel
     # units; lights are not placed at those depths (exact count asserted).
     skip = _subpixel_nodes("35", 17)
     assert len(skip) == 3, sorted(skip)
@@ -730,7 +730,7 @@ def test_slab_bank_yields_every_bin_and_wedge_and_skips_only_by_global_maxima():
     keys = {(u.ri, u.a) for u in units}
     assert all(ri != 4 for ri, _ in keys)
     assert (7, 3) not in keys
-    # R16.3: radial bins whose zoomed kernel at this node is single-pixel
+    # radial bins whose zoomed kernel at this node is single-pixel
     # dominated (data-measured) give one delta unit, not N_ANG wedge units.
     delta_ri = [ri for ri in range(nr) if _is_delta(cv._build_basis_kernel(
         ri, 6, True, t["defocus_ratios"], t["kernels"], kH, kH, K / kH, K))]

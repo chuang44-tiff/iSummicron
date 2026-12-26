@@ -1,5 +1,4 @@
-"""Adversarial probes for R-native-mem (doc/plan/phase2/section17_native-memory/
-locked-spec-mem.md rev 2).
+"""Adversarial probes for the native-resolution memory guard.
 
 Targets: the ``_memory_guard`` / ``MemoryBudgetError`` contract (env edge
 cases, suggestion re-plug, render()/CLI wiring), the structural estimator
@@ -201,7 +200,7 @@ def test_render_guard_wiring_and_exact_boundary(monkeypatch, occ, batch):
 
 
 # ---------------------------------------------------------------------------
-# (2) estimator PER PHASE vs tracemalloc (outside the coder's 36-row grid)
+# (2) estimator PER PHASE vs tracemalloc (outside the 36-row grid)
 # ---------------------------------------------------------------------------
 
 def _phase_measure(h, w, d, occ, batch, k=31, nr=12, hdr=False):

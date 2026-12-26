@@ -1,30 +1,28 @@
-"""s35 B3: INDEPENDENT float64 scatter truth and layered truth (B3 binding).
+"""INDEPENDENT float64 scatter truth and layered truth.
 
-locked-spec-s35-composite.md B3 ("The binding truth is a float64 brute-force
-per-pixel scatter that imports nothing from the render front module or the
-render core internals beyond the tensor loader; its field weights sit at the
-OUTPUT pixel (ruling 11.5), and its rotation uses the same
-``rot_deg = -(theta + 90 deg)`` written out independently (Skeptic 11).").
+The binding truth is a float64 brute-force per-pixel scatter that imports
+nothing from the render front module or the render core internals beyond the
+tensor loader; its field weights sit at the OUTPUT pixel, and its rotation
+uses the same ``rot_deg = -(theta + 90 deg)`` written out independently.
 
 Everything here is plain numpy/scipy over raw arrays the caller read with
 ``np.load`` / passed in. The scatter formula, the zoom / centre-fit /
 clip / L1-renorm kernel-build, the ``is_delta`` shortcut, the per-bin and
 per-wedge ``< 0.01`` empty-skips, the weight_sum accumulation, the wedge
-rotation with the reproduced sign quirk and the region-aware bright split
-are rewritten from the published shapes (locked-spec §2.3 + the research-C
+are rewritten from the published formulas, NEVER imported from the render
+package: a renderer bug cannot copy
 formula), NEVER imported from the render package — a renderer bug cannot copy
 itself into the expectation. Accumulation is float64 throughout; the kernel
 arrays and buffers are built in float32 exactly where the engine builds them
 in float32 (so the comparison is round-off, not model).
 
-B4 adds the V2c side: :func:`inpaint` (the OB-1 option-ii masked
-normalised gather through the front kernel with the raw ``m * w_f[j]``
-output weights and the continuous OB-10 ramp constants) and the
-``v2c=True`` branch of :func:`composite` (default ``v2c=False`` keeps
-every existing B3 caller on the untouched V2 form). The V2c truth flag is
-``v2c=True``; with it, :func:`inpaint` takes the OB-15 continuous behind
-mask ``u = 1 - m*(1 - a_f)`` (RULINGS 2026-11-20 STOP-3; ``a_f`` is a
-required argument), and :func:`composite` gates on it.
+The V2c side: :func:`inpaint` (the masked normalised gather through the front
+kernel with the raw ``m * w_f[j]`` output weights and the continuous ramp
+constants) and the ``v2c=True`` branch of :func:`composite` (default
+``v2c=False`` keeps callers on the V2 form). The V2c truth flag is
+``v2c=True``; with it, :func:`inpaint` takes the continuous behind mask
+``u = 1 - m*(1 - a_f)`` (``a_f`` is a required argument), and
+:func:`composite` gates on it.
 
 Naming note: this file deliberately never mentions the render module path —
 a structural check greps it to prove independence.
@@ -41,17 +39,16 @@ from scipy.signal import fftconvolve
 N_ANG = 8
 _EMPTY_SKIP_THRESH = 0.01
 _BRIGHT_KNEE = 0.20
-_FRONT_EPS = 1e-3      # locked-spec-s35-composite.md §2.5 / OB-2
+_FRONT_EPS = 1e-3
 _IS_DELTA_FRAC = 0.5   # _apply_kernel: max > 0.5 * sum
-# B4 V2c reproduced constants (written from the published shapes; the
-# product's counterparts are the PROVISIONAL OB-2 / OB-10 values).
-_V2B_COV_FLOOR = 1e-3        # inpaint coverage floor (OB-2)
-_INPAINT_RAMP_LO = 0.01      # OB-10 continuous ramp lower edge
-_INPAINT_RAMP_WIDTH = 0.02   # OB-10 continuous ramp width
+# V2c reproduced constants (written from the published formulas).
+_V2B_COV_FLOOR = 1e-3        # inpaint coverage floor
+_INPAINT_RAMP_LO = 0.01      # continuous ramp lower edge
+_INPAINT_RAMP_WIDTH = 0.02   # continuous ramp width
 
 
 def rot_deg_for_wedge(a: int) -> float:
-    """The rotation of wedge ``a`` written out independently (Skeptic 11):
+    """The rotation of wedge ``a`` written out independently:
     ``theta_a = (a + 0.5) * 2pi / 8 - pi``; ``rot_deg = -(theta_a deg + 90)``
     — the sign quirk reproduced, not fixed."""
     theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
@@ -179,7 +176,7 @@ def region_aware_bright_weight(lum_padded, bright_thresh, region_size,
 
 
 def source_omegas(front_mask, a_f, w_f) -> np.ndarray:
-    """The §2.2 source-side snap weights rewritten float64:
+    """The source-side snap weights rewritten float64:
     ``omega_0 = m*(a_f + (1-a_f)*w_f0)``, ``omega_j = m*(1-a_f)*w_fj``,
     ``Σ_j omega_j = m``."""
     m = np.asarray(front_mask, dtype=np.float64)
@@ -212,7 +209,7 @@ def scatter_layers(
     bright_pass_floor=0.10, bright_pass_norm_pct=99.0,
     bright_stamp_gain=None, field_at_source=False,
 ):
-    """The §2.3 front layers as an independent float64 per-pixel scatter.
+    """The front layers as an independent float64 per-pixel scatter.
 
     For every row ``j`` with ``max(omega_j) >= 0.01`` (reproduced empty-skip):
     the colour layer is the radial-basis / wedge scatter of the front-split
@@ -221,13 +218,12 @@ def scatter_layers(
     ``< 0.01`` skip contribute to the sum); the coverage is the same scatter
     of ``omega_j`` through the L1 kernel with the bright (stamp) term at 0,
     divided by the same ``weight_sum``. Field weights (the radial basis and
-    the wedge choice) sit at the OUTPUT pixel (ruling 11.5);
-    ``field_at_source=True`` builds the mutant that moves them to the source
-    (the §B3 mutation "field weights at the source instead of the output").
+    the wedge choice) sit at the OUTPUT pixel;
+    ``field_at_source=True`` builds the mutant that moves them to the source.
 
     Returns ``(C_F, A_F)`` float64 ``(H, W, 3)`` / ``(H, W)``: the summed
     premultiplied colour (diffuse + bright) and the additive coverage.
-    ``row_delta`` (row index 0) uses the shared exact delta (D-B10).
+    ``row_delta`` (row index 0) uses the shared exact delta.
     """
     img = np.asarray(img_lin, dtype=np.float32)
     H, W = img.shape[:2]
@@ -245,8 +241,8 @@ def scatter_layers(
         K = box
     pad = K // 2
 
-    # The Tier A per-pass front split (§2.3, OB-13 spec default): reflect-pad
-    # at pf, then the region-aware bright split of the PADDED luminance.
+    # The per-pass front split: reflect-pad at pf, then the region-aware
+    # bright split of the PADDED luminance.
     img_p = np.pad(
         img, ((pad, pad), (pad, pad), (0, 0)), mode="reflect",
     )
@@ -271,7 +267,7 @@ def scatter_layers(
     for j in range(F1):
         om_j = om[j]
         if float(om_j.max()) < _EMPTY_SKIP_THRESH:
-            continue  # row-level empty-skip (Q13 iv)
+            continue  # row-level empty-skip
         om_pad = np.pad(
             om_j, ((pad, pad), (pad, pad)), mode="reflect",
         ).astype(np.float32)
@@ -290,7 +286,7 @@ def scatter_layers(
             w64 = w.astype(np.float64)
             kb = scaled_kernel(kk[ri, j], K, pix_scale, box)
             if field_at_source:
-                # MUTANT (locked-spec B3): the radial basis / wedge selection
+                # MUTANT: the radial basis / wedge selection
                 # applied at the SOURCE pixel instead of at the output — the
                 # weights are folded INTO the (padded) buffers before the
                 # convolution and the output-side modulation is gone.
@@ -361,11 +357,11 @@ def inpaint(
     bright_pass_region_size=31, bright_pass_floor=0.10,
     bright_pass_norm_pct=99.0, bright_stamp_gain=None,
 ):
-    """The §B4 V2c masked normalised inpaint gather (OB-1 option ii),
+    """The V2c masked normalised inpaint gather,
     float64, written independently of the render package.
 
-    ``a_f`` is REQUIRED (OB-15, RULINGS 2026-11-20 STOP-3): the behind
-    source is the CONTINUOUS mask ``u = 1 - m*(1 - a_f)`` — built by branch
+    ``a_f`` is REQUIRED: the behind
+    source is the CONTINUOUS mask ``u = 1 - m*(1 - a_f)``, built by branch
     exactly as the product does, ``u = where(m, clip(a_f,
     float32), 1.0)``: exactly 1.0 outside the front mask even where a_f is
     not finite, and the float32-rounded ``a_f`` on it, so a front light
@@ -381,14 +377,14 @@ def inpaint(
     divided by that row's closed-form ``weight_sum`` (only bins/wedges that
     pass their own ``< 0.01`` skip contribute), and accumulated at the
     OUTPUT pixel weighted by ``m * w_f[j]`` — the raw front partition,
-    never omega (OB-1 ii). ``row_delta`` (row index 0) uses the shared
-    exact delta (D-B10). ``kernels`` is the front block plus the row-0
+    never omega. ``row_delta`` (row index 0) uses the shared
+    exact delta. ``kernels`` is the front block plus the row-0
     delta; passing a mutant block (e.g. back kernels embedded at the
-    folded offset) drives the B4 mutant test.
+    folded offset) drives the mutant test.
 
     Returns ``(B_i, cov_i)`` float64 ``(H, W, 3)`` / ``(H, W)``:
     ``B_i = col_i / max(cov_i, _V2B_COV_FLOOR)`` and the inpaint coverage
-    ``cov_i`` (NOT clipped — OB-2).
+    ``cov_i`` (NOT clipped).
     """
     img = np.asarray(img_lin, dtype=np.float32)
     H, W = img.shape[:2]
@@ -410,8 +406,8 @@ def inpaint(
         K = box
     pad = K // 2
 
-    # The Tier A per-pass front split (§2.3, OB-13 spec default): reflect-pad
-    # at pf, then the region-aware bright split of the PADDED luminance —
+    # The per-pass front split: reflect-pad
+    # at pf, then the region-aware bright split of the PADDED luminance,
     # identical to scatter_layers; the u mask is applied AFTER the split.
     img_p = np.pad(
         img, ((pad, pad), (pad, pad), (0, 0)), mode="reflect",
@@ -428,12 +424,11 @@ def inpaint(
     img_bright = img_p * bw[:, :, None]
     img_diffuse = img_p - img_bright
 
-    # OB-15 (RULINGS 2026-11-20, STOP-3): the V2c truth uses the continuous
-    # behind mask u = 1 - m*(1 - a_f), mirroring the product's float32
-    # expression byte-for-byte (branch-built: exactly 1.0 outside m, the
-    # float32-rounded clip(a_f) — the ruled 1 - m*(1 - a_f) is a_f on m —
-    # on it), so a front light over a surface
-    # just in front of focus blurs continuously across focus.
+    # The V2c truth uses the continuous behind mask u = 1 - m*(1 - a_f),
+    # mirroring the product's float32 expression byte-for-byte (branch-built:
+    # exactly 1.0 outside m and the float32-rounded clip(a_f) on it), so a
+    # front light over a surface just in front of focus blurs continuously
+    # across focus.
     a_f32 = np.clip(np.asarray(a_f, dtype=np.float32), 0.0, 1.0)
     u1 = a_f32.astype(np.float32)
     u = np.where(m > 0.0, u1.astype(np.float64), 1.0)
@@ -501,17 +496,17 @@ def inpaint(
 def composite(back_out, C_F, A_F, front_mask, S, B_m=None, S_b=None, *,
               eps=_FRONT_EPS, t_clamp=True, v2c=False, B_i=None,
               cov_i=None):
-    """The §2.5 composite. ``t = max(0, 1 - A_F)`` (OB-11 spec default;
-    ``t_clamp=False`` selects the literal ``(1 - A_F)``), ``b = 1 - m``,
+    """The composite. ``t = max(0, 1 - A_F)``
+    (``t_clamp=False`` selects the literal ``(1 - A_F)``), ``b = 1 - m``,
     evaluated only on ``S`` and copied from ``back_out`` outside it.
     ``B' = B_m`` on ``S_b``, ``back_out`` elsewhere.
 
-    With ``v2c=True`` (B4) the behind term inside ``m`` becomes the
-    inpaint ``B_i`` through the continuous OB-10 ramp: ``r =
+    With ``v2c=True`` the behind term inside ``m`` becomes the
+    inpaint ``B_i`` through the continuous ramp: ``r =
     clip((cov_i - _INPAINT_RAMP_LO) / _INPAINT_RAMP_WIDTH, 0, 1)``,
     ``bc = b + m*r*cov_i``, ``num = C_F + t*(b*B' + m*r*cov_i*B_i)``,
     ``den = A_F + t*bc``. ``B_i``/``cov_i`` (from :func:`inpaint`) are
-    required then; ``v2c=False`` (default) keeps the pre-B4 V2 form."""
+    required then; ``v2c=False`` (default) keeps the V2 form."""
     m_bool = np.asarray(front_mask, dtype=bool)
     b = np.where(m_bool, 0.0, 1.0)
     A_F = np.asarray(A_F, dtype=np.float64)
@@ -545,18 +540,18 @@ def composite(back_out, C_F, A_F, front_mask, S, B_m=None, S_b=None, *,
 
 
 def layered_truth(back_fold, C_F, A_F):
-    """The layered truth: the front group OVER ``render(ff)`` (research C) —
+    """The layered truth: the front group OVER ``render(ff)``:
     ``C_F + (1 - A_F) * back`` with the LITERAL ``(1 - A_F)`` (this is a
-    truth, not the product; it never carries the OB-11 clamp)."""
+    truth, not the product; it never carries the clamp on t)."""
     return (np.asarray(C_F, dtype=np.float64)
             + (1.0 - np.asarray(A_F, dtype=np.float64))[:, :, None]
             * np.asarray(back_fold, dtype=np.float64))
 
 
 def over_truth(back, groups):
-    """Per-group OVER truth (G-B13): ``groups`` ordered NEAREST first, each
+    """Per-group OVER truth: ``groups`` ordered NEAREST first, each
     ``(C_j, A_j)``; Porter-Duff OVER so a nearer front plane occludes a
-    farther one — the inter-object error of ONE additive group (D-B12)."""
+    farther one (the inter-object error of ONE additive group)."""
     acc = np.asarray(back, dtype=np.float64)
     for C_j, A_j in reversed(list(groups)):
         acc = np.asarray(C_j, dtype=np.float64) \
@@ -565,7 +560,7 @@ def over_truth(back, groups):
 
 
 def e_metric(out, truth):
-    """probe-B0's error metric: ``e = |out - truth| / max(truth, 1)``."""
+    """The error metric: ``e = |out - truth| / max(truth, 1)``."""
     d = np.abs(np.asarray(out, dtype=np.float64)
                - np.asarray(truth, dtype=np.float64))
     return d / np.maximum(np.asarray(truth, dtype=np.float64), 1.0)

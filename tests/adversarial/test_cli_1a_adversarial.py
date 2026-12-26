@@ -1,11 +1,11 @@
-"""CLI-1a Adversarial round — try to BREAK the CLI-1a changes.
+"""Adversarial tests: try to BREAK the CLI changes.
 
-Targets (spec: doc/plan/phase2/section9_cli-1a/locked-spec-CLI-1a.md):
-- render() entry kernel-L1 guard (A3.1b), incl. WRONG-POLARITY probes
+Targets:
+- render() entry kernel-L1 guard, incl. WRONG-POLARITY probes
   (under-energy, negative sums, NaN, boundary).
-- render() keyword-only ``depth_m`` contract (A1/A3).
+- render() keyword-only ``depth_m`` contract.
 - ``tests/fixtures/defocus.py::render_with_defocus`` fidelity.
-- C3 single argparse source: convolve vs ``isummicron render`` parity,
+- Single argparse source: convolve vs ``isummicron render`` parity,
   ``RenderOptions.from_argparse``, import-footprint of ``--help``.
 - ``_layered_composite`` lazy imports from convolve still resolve.
 
@@ -70,17 +70,17 @@ def _depth(v=5.0):
 
 
 # Depth 5.0 m interpolates between D-slices 5 (3.74 m) and 6 (5.23 m).
-_UNUSED_D = 9  # 14.30 m slice — not touched at depth 5.0 m
+_UNUSED_D = 9  # 14.30 m slice: not touched at depth 5.0 m
 
 
 # =========================================================================
-# 1. Kernel-L1 guard — wrong polarity + boundary
+# 1. Kernel-L1 guard: wrong polarity + boundary
 # =========================================================================
 class TestKernelL1Guard:
     @pytest.mark.parametrize("scale", [0.5, 0.94, 1.06, 2.0])
     def test_under_and_over_energy_both_trip(self, scale):
         """Wrong polarity: under-energy (0.5, 0.94) must trip as well as
-        over-energy — the guard is |sum-1|, not sum>1."""
+        over-energy; the guard is |sum-1|, not sum>1."""
         t = _tensor()
         t["kernels"][3, 4] *= scale
         with pytest.raises(RuntimeError, match="energy ratio"):
@@ -129,7 +129,7 @@ class TestKernelL1Guard:
 
     def test_all_zero_tensor_caught_downstream(self):
         """All-zero tensor passes the entry guard (every slice exempt) but the
-        layered total-energy gate catches it — no silent black render."""
+        layered total-energy gate catches it; no silent black render."""
         t = _tensor()
         t["kernels"][:] = 0.0
         with pytest.raises(RuntimeError, match="energy ratio"):
@@ -215,15 +215,15 @@ class TestRenderSignature:
         np.testing.assert_array_equal(a, b)
 
     def test_nan_depth_fails_loud_late(self):
-        """C4 follow-up: NaN depth is not validated early but still raises
-        (late NaN gate) — never a silent NaN image."""
+        """NaN depth is not validated early but still raises
+        (late NaN gate), never a silent NaN image."""
         d = _depth()
         d[10, 10] = np.nan
         with pytest.raises(RuntimeError, match="NaN"):
             cv.render(_img(), _tensor(), depth_m=d)
 
     def test_inf_and_negative_depth_clamp_documented(self):
-        """C4 follow-up: +Inf clamps to the far slice, negative to focus
+        """+Inf clamps to the far slice, negative to focus
         (np.interp edge clamp). Negative depth == focus distance render."""
         t = _tensor()
         d_inf = _depth()
@@ -290,7 +290,7 @@ class TestDefocusFixture:
 
 
 # =========================================================================
-# 4. C3 — single argparse source / RenderOptions
+# 4. single argparse source / RenderOptions
 # =========================================================================
 def _cli_render_parser():
     from summicron.cli import build_parser
@@ -324,7 +324,7 @@ def _random_argv(r: random.Random) -> list[str]:
     for flag, ch in _CHOICES.items():
         if r.random() < 0.5:
             picked[flag] = r.choice(ch)
-    # CLI-1b C4: RenderOptions now rejects shadow-match-mode on + hdr none.
+    # RenderOptions now rejects shadow-match-mode on + hdr none.
     if picked.get("--shadow-match-mode") == "on" and picked.get("--hdr-source", "none") == "none":
         picked["--hdr-source"] = "macos"
     for flag, val in picked.items():
@@ -421,8 +421,8 @@ class TestImportFootprint:
         assert not conv
 
     def test_eval_help_does_not_import_convolve(self):
-        """eval --help imports scipy via summicron.eval (pre-existing; not a
-        CLI-1a surface) but must not drag in the renderer."""
+        """eval --help imports scipy via summicron.eval (pre-existing; not part of
+        this CLI surface) but must not drag in the renderer."""
         _, conv = _footprint(["eval", "--help"])
         assert not conv
 
@@ -439,7 +439,7 @@ class TestImportFootprint:
                 mods |= {a.name.split(".")[0] for a in node.names}
             elif isinstance(node, ast.ImportFrom) and node.module:
                 mods.add(node.module)
-        # s39: the stdlib-only registry module is the one allowed repo import
+        # the stdlib-only registry module is the one allowed repo import
         assert mods <= {"__future__", "argparse", "pathlib", "summicron.render._artifacts"}, mods
 
     def test_eval_intercept_before_parse(self, monkeypatch):

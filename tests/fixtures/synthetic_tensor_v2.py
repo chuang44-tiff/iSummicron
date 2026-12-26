@@ -1,23 +1,23 @@
-"""Synthetic schema-2.0 tensor fixture (s35 A1F; layout L-sep, locked-spec-s35 §2).
+"""Synthetic schema-2.0 tensor fixture (separate back and front blocks).
 
 Builds the REAL shipped shape — no optiland:
 
 - the back block is the shipped layout (R=12, D=11) in the shipped 183 px
   back box (the loader never pins the back box, only the v1 rules; the
-  shipped sha256 lens pins are build gate G-B, spec §2);
+  shipped sha256 lens pins are a build gate);
 - the front block is ``F = 12`` distinctive asymmetric two-lobe blobs on the
-  ruled FH2 ΔD list (Q2b) in its own larger odd box (default 203 px — the
+  front diopter list in its own larger odd box (default 203 px, the
   "larger odd front box" shape). The equal-box 183/183 tensor and the
-  back-larger tensor (back box 203 > front box 183, the other E10 branch)
+  back-larger tensor (back box 203 > front box 183, the other non-copy branch)
   are built through the same factory by the tests;
-- ``front_defocus_ratios`` are the Q2c-b labels derived from the back curve
+- ``front_defocus_ratios`` are the labels derived from the back curve
   via ``ray_kernel`` (never hard-coded here);
 - every front blob keeps mass above 1e-9 outside the centre-crop of the
   back box (asserted on the stored float32 bytes when the back box is
-  smaller), so the E10 non-copy rule is exercised through the mass test,
+  smaller), so the non-copy rule is exercised through the mass test,
   never bypassed by a lucky crop match;
 - the back kernels are deliberately asymmetric (off-centre peaks, sigma_y !=
-  sigma_x) so the four E10 orientations are distinct kernels; a flipped copy
+  sigma_x) so the four orientations are distinct kernels; a flipped copy
   of a symmetric blob would pass an identity-only check and prove nothing.
 
 ``write_synthetic_tensor_v1`` writes the same back bytes as a v1 file, so a
@@ -36,7 +36,7 @@ D_DEFAULT = 11          # 11 back nodes, focus delta first (file order)
 H_BACK = 183            # real shipped back box (R = 12, D = 11)
 H_FRONT = 203           # odd, > H_BACK (larger-odd-front-box shape; the
                         # equal-box 183/183 shape is exercised in the tests)
-# The ruled FH2 list (Q2b/Q2c), D: 0.1 ... 2.0 -> F = 12.
+# The front list, D: 0.1 ... 2.0 -> F = 12.
 FRONT_DIOPTERS = (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0)
 FOCUS_M = 0.7
 FIXTURE_EFL_MM = 35.0
@@ -66,7 +66,7 @@ def _gauss(size: int, cy: float, cx: float, sy: float, sx: float) -> np.ndarray:
 def make_back_kernels(R: int = R_DEFAULT, D: int = D_DEFAULT, H: int = H_BACK) -> np.ndarray:
     """(R, D, H, H) float32: d=0 exact centre delta; d>=1 asymmetric blobs.
 
-    Asymmetric on purpose (peak off-centre, sigma_y != sigma_x): the E10
+    Asymmetric on purpose (peak off-centre, sigma_y != sigma_x): the
     orientations identity/flipud/fliplr/rot180 then differ per kernel.
     """
     k = np.zeros((R, D, H, H), dtype=np.float64)
@@ -92,11 +92,11 @@ def make_front_kernels(
     """(R, F, H, H) float32 distinctive asymmetric two-lobe blobs, L1 = 1.
 
     The lobe peaks are strongly off-centre and each blob carries a broad
-    diffuse tail (E10 sizes the front box to the PSF precisely because real
+    diffuse tail (the front box is sized to the PSF precisely because real
     front blobs have energy over the whole box). So every blob has mass
     above 1e-9 in the region outside the centre-crop of ``back_box`` —
     asserted on the stored float32 bytes when ``back_box < H``; with an
-    equal or larger back box there is no outside region and the E10 mass
+    equal or larger back box there is no outside region and the mass
     rule does not apply to the smaller block. No blob is a delta, a flip or
     a reuse of a back kernel.
     """
@@ -119,11 +119,11 @@ def make_front_kernels(
             sx = 3.5 + 0.5 * k + 0.09 * r
             g = _gauss(H, c + oy1, c + ox1, sy, sx)
             g = g + (0.4 + 0.15 * k) * _gauss(H, c + oy2, c + ox2, sx, sy)
-            g = g + 0.02 * _gauss(H, c, c, 38.0, 38.0)  # diffuse E10 tail
+            g = g + 0.02 * _gauss(H, c, c, 38.0, 38.0)  # diffuse tail
             kf[r, k] = g / g.sum()
     out = np.ascontiguousarray(kf.astype(np.float32))
     if inside is not None:
-        # Same threshold as the E10 mass rule (ray_kernel._E10_OUTSIDE_EPS):
+        # Same threshold as the non-copy mass rule (ray_kernel._E10_OUTSIDE_EPS):
         # mass at or below 1e-9 counts as ZERO there, so a blob with only
         # sub-threshold outside mass would pass a strict-nonzero check here
         # while being silently bypassed by _e10_non_copy_check.
@@ -168,10 +168,10 @@ def make_synthetic_v2_dict(
     Hf: int = H_FRONT,
     front_diopters: tuple[float, ...] = FRONT_DIOPTERS,
 ) -> dict:
-    """npz-ready dict of a schema 2.0 (L-sep) tensor with the v1 bytes above.
+    """npz-ready dict of a schema 2.0 (separate blocks) tensor with the v1 bytes above.
 
     Built through ``ray_kernel.assemble_front_block`` so the helper is on the
-    happy path too (forces no delta, L1-normalises, derives the Q2c-b labels
+    happy path too (forces no delta, L1-normalises, derives the labels
     and the front distances from the back curve — never hard-coded here —
     and writes both sha256 pins plus the required ``front_transmission*``
     and ``front_build`` keys).
@@ -208,7 +208,7 @@ def write_synthetic_tensor_v2(
     Hf: int = H_FRONT,
     front_diopters: tuple[float, ...] = FRONT_DIOPTERS,
 ) -> Path:
-    """Persist the synthetic v2 file (L-sep: v1 back bytes + front block)."""
+    """Persist the synthetic v2 file (v1 back bytes + front block)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(

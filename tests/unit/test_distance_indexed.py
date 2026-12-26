@@ -1,4 +1,4 @@
-"""Unit tests for P1.2 distance-indexed renderer (depth_m entry-point)."""
+"""Unit tests for the distance-indexed renderer (depth_m entry-point)."""
 from __future__ import annotations
 
 import numpy as np
@@ -63,7 +63,7 @@ def _flat_image(sz: int = 64, val: float = 0.5) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# T1: depth_m is required (CLI-1a)
+# depth_m is required
 # ---------------------------------------------------------------------------
 
 def test_missing_depth_m_raises_typeerror():
@@ -72,7 +72,7 @@ def test_missing_depth_m_raises_typeerror():
 
 
 # ---------------------------------------------------------------------------
-# T2: depth_m basic — no crash, no NaN, correct shape
+# depth_m basic: no crash, no NaN, correct shape
 # ---------------------------------------------------------------------------
 
 class TestDepthMBasic:
@@ -101,7 +101,7 @@ class TestDepthMBasic:
 
 
 # ---------------------------------------------------------------------------
-# T3: Focus distance = delta (near-identity)
+# Focus distance = delta (near-identity)
 # ---------------------------------------------------------------------------
 
 class TestFocusDistanceDelta:
@@ -144,7 +144,7 @@ class TestFocusDistanceDelta:
 
 
 # ---------------------------------------------------------------------------
-# T4: Clamp beyond max distance
+# Clamp beyond max distance
 # ---------------------------------------------------------------------------
 
 class TestClampBeyondMax:
@@ -177,12 +177,12 @@ class TestClampBeyondMax:
         np.testing.assert_array_equal(out_far_u8, out_max_u8)
 
 
-# T5 (mutual exclusion depth_m vs defocus_map) deleted in CLI-1a:
+# Mutual exclusion depth_m vs defocus_map: test deleted, because
 # defocus_map is removed from render(); depth_m is the only depth input.
 
 
 # ---------------------------------------------------------------------------
-# T6: Monotonicity gate on load_tensor
+# Monotonicity gate on load_tensor
 # ---------------------------------------------------------------------------
 
 class TestMonotonicityGate:
@@ -232,7 +232,7 @@ class TestMonotonicityGate:
             otf_norm_applied=True,
         )
 
-        # P1.9.4 L11: was AssertionError, now ValueError (uniform validation type).
+        # was AssertionError, now ValueError (uniform validation type).
         with pytest.raises(ValueError, match="monotonically increasing"):
             load_tensor(npz_path)
 
@@ -255,7 +255,7 @@ class TestMonotonicityGate:
             otf_norm_applied=True,
         )
 
-        # P1.audit Item 4: assert→TensorValidationError(ValueError).
+        # raises TensorValidationError (a ValueError), not assert.
         with pytest.raises((AssertionError, ValueError), match="focus_distance_m"):
             load_tensor(npz_path)
 

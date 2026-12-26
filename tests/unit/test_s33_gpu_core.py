@@ -1,14 +1,13 @@
-"""S33 Tier C WP1: MLX engine core (not wired into render()).
+"""MLX engine core (not wired into render()).
 
-Gates covered (locked-spec-S33-gpu.md): G-C3 (bank identity, FAST part), G-C3b
-(geometric halo oracle, per-unit parity, seams and slivers, FFT-side spy), and
-the G-C7 parts that need only the gather (compact basis, closed-form weight
-sums, take guard, holes, cancel, memory hygiene, ``_LAST_RUN``, device,
-execution proof, determinism, knob neutrality).
-
+Covers: bank identity (FAST part), the geometric halo oracle, per-unit
+parity, seams and slivers, the FFT-side spy, and the checks that need only
+the gather (compact basis, closed-form weight sums, take guard, holes, cancel,
+memory hygiene, ``_LAST_RUN``, device, execution proof, determinism, knob
+neutrality).
 Everything is gated by the in-tree reference gather (and a float64
-``fftconvolve``); no ``runs/``, no HEIC, no IMG_6915. No GPU output bytes or md5
-are stored anywhere: determinism is asserted in-session only (G-C0).
+``fftconvolve``); no ``runs/``, no HEIC. No GPU output bytes or md5
+are stored anywhere: determinism is asserted in-session only.
 """
 from __future__ import annotations
 
@@ -77,7 +76,7 @@ def _same5(a, b, what=""):
 
 
 def _imp_metrics(ref, got, centers, K):
-    """Per-impulse local metric (R-C12): e_imp, relative L1, centroid shift and
+    """Per-impulse local metric: e_imp, relative L1, centroid shift and
     tail sign, on the impulse's K x K box."""
     h, w = ref.shape[:2]
     half = K // 2
@@ -217,7 +216,7 @@ def test_take_source_guard_rejects_duplicates():
 
 
 # --------------------------------------------------------------------------
-# G-C3 kernel bank identity at the point of consumption
+# kernel bank identity at the point of consumption
 # --------------------------------------------------------------------------
 
 def _capture_gpu_bank(kw, **extra):
@@ -385,7 +384,7 @@ def test_unsupported_configurations_are_not_available():
 
 
 # --------------------------------------------------------------------------
-# G-C3b geometric oracles
+# geometric oracles
 # --------------------------------------------------------------------------
 
 def _halo_case(K, N, H, W, seed=1):
@@ -617,7 +616,7 @@ def test_chart_matches_reference_field_character():
 
 
 # --------------------------------------------------------------------------
-# G-C7: holes, determinism, knobs, device, hygiene, cancel, trace
+# holes, determinism, knobs, device, hygiene, cancel, trace
 # --------------------------------------------------------------------------
 
 def test_holes_donors_fallback_and_acc_alpha():

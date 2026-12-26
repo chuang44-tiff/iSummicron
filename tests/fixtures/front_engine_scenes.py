@@ -1,11 +1,10 @@
-"""s35 Tier C (C2): deterministic front-engine scene builders (numpy only).
+"""Deterministic front-engine scene builders (numpy only).
 
-Scene family for the Tier C engine tests (locked-spec-s35-engines.md §3 C2,
-G-C3/G-C5): the thin family, the behind slit, the two-plane fixture, the
-depth ramp, dense planes, flat front fields, the halo impulse placed between
+Scene family for the front engine tests: the thin family, the behind slit,
+the two-plane fixture, the depth ramp, dense planes, flat front fields, the halo impulse placed between
 ``pb`` and ``pf`` beyond a tile edge, a light 1 px outside a tile edge, the
 front lights near the frame corners at ``radial_frac >= 0.9``, and the
-Q3-clamped fixture (front pixels nearer than the last traced node). Every
+clamp fixture (front pixels nearer than the last traced node). Every
 builder returns ``(tensor, image_u8, depth_m, front_mask)`` with the helper
 pattern of ``tests/unit/test_s35_front_composite.py`` (``make_tensor_dict`` /
 ``block_scene``): a hand-built schema-2.0 tensor dict (never the real
@@ -14,10 +13,10 @@ bool front mask ``depth < FOCUS - 1e-9``.
 
 ``corpus_ref_long_edge`` equals the frame long edge, so every scene renders at
 ``pix_scale = 1.0`` (front K = BOX_F, back K = BOX_B, both from
-``tests/…/front_engine_scenes`` geometry — small frames, spec DC-5: native
+``tests/…/front_engine_scenes`` geometry: small frames; native
 GEOMETRY is covered by explicit ``corpus_ref_long_edge`` overrides, never by
-a native real-scene render). The front node list is the ruled FH2 list
-(Q2b: 0.1 .. 2.0 D, F = 12), so a render can exercise every row 0..12.
+a native real-scene render). The front node list is the shipped list
+(0.1 .. 2.0 D, F = 12), so a render can exercise every row 0..12.
 
 ``tests/fixtures/defocus.py`` and ``tests/fixtures/truth.py`` are untouched by
 this module (it imports neither); no I/O, no randomness without a fixed seed.
@@ -27,18 +26,18 @@ from __future__ import annotations
 import numpy as np
 
 FOCUS = 0.7
-R = 12                       # radial bins (never reduced, §2.7)
+R = 12                       # radial bins (never reduced)
 D = 11                       # back nodes, delta included
 BOX_B = 15                   # back box  -> pb = 7  at pix_scale 1
 BOX_F = 31                   # front box -> pf = 15 at pix_scale 1
 PF, PB = BOX_F // 2, BOX_B // 2
 FRONT_DP = (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0)
 OD = np.linspace(FOCUS, 20.0, D)
-BASE_V2C = 40                # dark-ish background (energy-gate safe, B3 note)
+BASE_V2C = 40                # dark-ish background (energy-gate safe)
 
 
 # ---------------------------------------------------------------------------
-# tensor dict (hand-built v2, mirrors the B3 test file's helper)
+# tensor dict (hand-built v2, mirrors the composite test file's helper)
 # ---------------------------------------------------------------------------
 
 def _gauss(size, cy, cx, sy, sx):
@@ -86,7 +85,7 @@ def make_engine_tensor(n=96, *, box_b=BOX_B, box_f=BOX_F,
     """Hand-built schema-2.0 tensor dict at frame size ``n``.
 
     ``corpus_ref_long_edge`` defaults to ``n`` (pix_scale 1.0); pass an
-    explicit ``corpus_ref`` to scale (the C5 method for the mixed-N and
+    explicit ``corpus_ref`` to scale (the mixed-N and
     2048-geometry legs on small frames).
     """
     od_front = np.array([1.0 / (1.0 / FOCUS + dp) for dp in front_dps],
@@ -133,7 +132,7 @@ def _mask_of(depth):
 
 
 # ---------------------------------------------------------------------------
-# scene builders — each returns (tensor, image_u8, depth, front_mask)
+# scene builders: each returns (tensor, image_u8, depth, front_mask)
 # ---------------------------------------------------------------------------
 
 def thin_wire(dp=1.0, width=1, *, n=96, seed=11, bright=False):
@@ -149,7 +148,7 @@ def thin_wire(dp=1.0, width=1, *, n=96, seed=11, bright=False):
 
 def behind_slit(width=1, *, n=96, seed=13, dp=0.6):
     """Dense front plane with a 1-3 px BEHIND slit through its middle
-    (fact 14: V2b amplification 1/cov on the slit)."""
+    (V2b amplification 1/cov on the slit)."""
     tensor = make_engine_tensor(n)
     u8 = scene_image(n, seed=seed)
     depth = np.full((n, n), FOCUS, dtype=np.float32)
@@ -160,7 +159,7 @@ def behind_slit(width=1, *, n=96, seed=13, dp=0.6):
 
 
 def two_planes(*, n=96, seed=17, corpus_ref=None):
-    """Two overlapping front planes (A_F > 1, OB-11 clamp active)."""
+    """Two overlapping front planes (A_F > 1, clamp active)."""
     tensor = make_engine_tensor(n, corpus_ref=corpus_ref)
     u8 = scene_image(n, seed=seed)
     depth = np.full((n, n), FOCUS, dtype=np.float32)
@@ -185,7 +184,7 @@ def depth_ramp(*, n=96, seed=19):
 
 def dense_block(dp=0.6, light=21, *, n=96, seed=23, bright=False,
                 box_f=BOX_F, corpus_ref=None):
-    """Dense front BLOCK (the STOPS-2 dense family). ``box_f`` sizes the
+    """Dense front BLOCK. ``box_f`` sizes the
     front kernel bank (219 at pix_scale 1.0 reaches the N = 512 class)."""
     tensor = make_engine_tensor(n, box_f=box_f, corpus_ref=corpus_ref)
     u8 = scene_image(n, seed=seed)
@@ -209,8 +208,8 @@ def two_rows_plane(*, n=96, seed=29):
 
 def flat_fg(dp=0.3, *, n=96, seed=31, box_f=BOX_F, corpus_ref=None):
     """Flat front FIELD (the flat_fg_pXX analogues: dp 0.3 / 1.0 / 0.05).
-    ``box_f``/``corpus_ref`` size the front bank for the ruled-K legs
-    (91/87/251/243)."""
+    ``box_f``/``corpus_ref`` size the front bank for the 91/87/251/243
+    kernel-size legs."""
     tensor = make_engine_tensor(n, box_f=box_f, corpus_ref=corpus_ref)
     u8 = scene_image(n, seed=seed)
     depth = np.full((n, n), z_for_dp(dp), dtype=np.float32)
@@ -218,7 +217,7 @@ def flat_fg(dp=0.3, *, n=96, seed=31, box_f=BOX_F, corpus_ref=None):
 
 
 def q3_clamped(*, n=96, seed=37):
-    """Q3 clamp: front pixels NEARER than the last traced node (+2.5 D ->
+    """Clamp case: front pixels NEARER than the last traced node (+2.5 D ->
     clamped to the +2.0 D node by the render)."""
     tensor = make_engine_tensor(n)
     u8 = scene_image(n, seed=seed)
@@ -231,7 +230,7 @@ def q3_clamped(*, n=96, seed=37):
 def identity_back(*, n=96, seed=41):
     """Back pass PURE IDENTITY: only in-focus and front pixels (every
     non-front pixel at the focus anchor -> the back gather is the delta
-    chain; G-C6 (i))."""
+    chain)."""
     tensor = make_engine_tensor(n)
     u8 = scene_image(n, seed=seed)
     put_light(u8, (48, 48), 15, 180)
@@ -241,7 +240,7 @@ def identity_back(*, n=96, seed=41):
 
 
 # ---------------------------------------------------------------------------
-# tile-edge family (G-C5). At pix_scale 1.0 the tiled front pass uses
+# tile-edge family. At pix_scale 1.0 the tiled front pass uses
 # N = tile_n_for_ksize(31) = 324, so the front output-tile edge sits at
 # row/column T = 324 - 31 + 1 = 294 of a >= 295-px frame; the back pass uses
 # N = 324 with T = 310.
@@ -252,7 +251,7 @@ HALO_N = 320
 
 
 def tile_halo_scene(*, seed=43, box_f=BOX_F):
-    """G-C5 combined geometry scene (frame 320; ``box_f=219`` renders the
+    """Combined tile-edge geometry scene (frame 320; ``box_f=219`` renders the
     SAME tile edge (T = 512 - 219 + 1 = 294 = TILE_EDGE) on the N = 512
     front class):
 
@@ -299,7 +298,7 @@ def corner_light_scene(dp=1.0, *, n=96, seed=47):
 
 # ---------------------------------------------------------------------------
 # the row/bin sweep: one scene exercising EVERY front row 0..F and every
-# radial bin, in ONE render (front-row coverage assertion, G-C3).
+# radial bin, in ONE render (front-row coverage assertion).
 # ---------------------------------------------------------------------------
 
 def _sweep_positions(n):
@@ -345,7 +344,7 @@ def row_sweep(*, n=96, seed=53):
 def isolated_light(dp=2.0, *, n=96, seed=59, size=9, bright=False,
                    rf=0.9, corpus_ref=None):
     """One isolated front light of side ``size`` at field radius ``rf``
-    (the 9x9-at-r-0.9 step-1 case; ``corpus_ref`` sets the scale, e.g. the
+    (the 9x9-at-r-0.9 single-light case; ``corpus_ref`` sets the scale, e.g. the
     2048-geometry leg corpus_ref = long_edge / 0.35854)."""
     tensor = make_engine_tensor(n, corpus_ref=corpus_ref)
     u8 = scene_image(n, seed=seed)
@@ -365,12 +364,12 @@ def isolated_light(dp=2.0, *, n=96, seed=59, size=9, bright=False,
 
 
 def block_scene(dp=0.6, light=21, *, n=96, seed=11, bright=False):
-    """The block scene of the B3 helper pattern (dense front block + light)."""
+    """The block scene (dense front block + light)."""
     return dense_block(dp=dp, light=light, n=n, seed=seed, bright=bright)
 
 
 # ---------------------------------------------------------------------------
-# the two ruled scene TYPES for tensor-backed legs (the real-v2 mixed-N and
+# the two scene TYPES for tensor-backed legs (the real-v2 mixed-N and
 # 2048-geometry renders): an fg_p10-type flat foreground field and a
 # front-chart (every radial bin x wedge cell lit, node dp cycling).
 # ---------------------------------------------------------------------------
@@ -386,7 +385,7 @@ def fg_p10_layer(n, *, focus, dp=1.0):
 
 def front_chart_layer(n, *, focus, dps):
     """Front test chart: a 3x3 node light at EVERY (radial bin, wedge)
-    centre — 12 x 8 cells, dp cycling through the traced node list so every
+    centre: 12 x 8 cells, dp cycling through the traced node list so every
     row and every (ri, a) unit is banked somewhere.
     Returns (image_u8, depth_m)."""
     u8 = scene_image(n, seed=73)

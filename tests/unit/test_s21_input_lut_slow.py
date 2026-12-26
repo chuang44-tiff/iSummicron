@@ -1,6 +1,6 @@
-"""Run 5 gate tests needing a real HEIC + Core Image (SLOW): G4(iii), input-lut T1 smoke.
+"""Gate tests needing a real HEIC + Core Image (SLOW): the input-lut smoke test.
 
-G4(iv) (ys.max() < 0.9 branch) is a FAST test below.
+The ys.max() < 0.9 branch is a FAST test below.
 """
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ DEMO_XY = (0.40, 0.39)
 
 
 def test_g4iv_ys_max_below_09_threshold_rule_and_bright_pixels_reported():
-    """Spec 4.3: LUT never reaching 0.9 -> thr = 1.1 * xs[-1].
+    """A LUT never reaching 0.9 -> thr = 1.1 * xs[-1].
 
-    The bright-pass is NOT guaranteed disabled (skeptic: bright_pixels_pct == 0 is
+    The bright-pass is NOT guaranteed disabled (bright_pixels_pct == 0 is
     impossible in general), so the fraction is REPORTED, not asserted zero.
     """
     xs = np.array([0.0, 0.5, 1.0, 3.0])
@@ -70,7 +70,7 @@ def test_g4iii_explicit_depth_gain_equals_auto_bit_identical(tmp_path, capsys):
 
 @pytest.mark.slow
 def test_input_lut_smoke_t1_demo(tmp_path):
-    """T1: mean over p1..p99 of |P_out - P_in| (display luma) <= 0.02 on Demo, canonical argv."""
+    """Mean over p1..p99 of |P_out - P_in| (display luma) <= 0.02 on Demo, canonical argv."""
     _need_demo()
     from summicron.render.api import RenderOptions, render_image
     from summicron.render.convolve import downres_array, load_image
@@ -88,6 +88,6 @@ def test_input_lut_smoke_t1_demo(tmp_path):
     err = np.abs(np.percentile(out @ LUMA_W, q) - np.percentile(sdr @ LUMA_W, q)).mean()
     assert out.shape == sdr.shape
     assert err <= 0.02, err
-    # R/B display ratio within 1.5% of the input (rev 3 chroma gate)
+    # R/B display ratio within 1.5% of the input (chroma gate)
     rb = lambda x: x[..., 0].mean() / x[..., 2].mean()  # noqa: E731
     assert abs(rb(out) / rb(sdr) - 1) <= 0.015

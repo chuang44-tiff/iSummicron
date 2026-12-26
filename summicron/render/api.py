@@ -1,6 +1,6 @@
 """GUI/CLI-shared backend contract for the v0 render pipeline.
 
-P1.audit Item 3: stable typed surface. The CLI shim, the GUI, and any
+Stable typed surface. The CLI shim, the GUI, and any
 in-process caller construct a :class:`RenderOptions`, hand it to
 :func:`render_image`, and read a fully-populated :class:`RenderResult`.
 
@@ -27,7 +27,7 @@ from typing import Any, Callable, Literal, Mapping
 
 import numpy as np
 
-from summicron.render._artifacts import LENS_ARTIFACTS
+from summicron.render._artifacts import LENS_ARTIFACTS, removed_lens_message
 
 # ---------------------------------------------------------------------------
 # Cancellation
@@ -56,8 +56,7 @@ class RenderOptions:
 
     The shapes mirror the existing ``convolve.py`` argparse surface; see
     that module's parser for per-flag documentation. ``tensor_path=None``
-    is reserved for the Item 7 ``default_tensor_path()`` resolver shipped
-    by Coder P0.
+    is reserved for the ``default_tensor_path()`` resolver.
     """
 
     image_path: Path
@@ -69,12 +68,12 @@ class RenderOptions:
     focus_xy: tuple[float, float] | None = None
     focus_target_m: float | None = None
     depth_scale: float = 1.0
-    depth_guided: Literal["auto", "off", "on"] = "auto"  # S1 (Run 6)
-    depth_mapping: Literal["auto", "linear", "diopter"] = "auto"  # S1 (Run 6)
-    depth_gain: float | Literal["auto"] = "auto"  # S1 (diopter only)
+    depth_guided: Literal["auto", "off", "on"] = "auto"
+    depth_mapping: Literal["auto", "linear", "diopter"] = "auto"
+    depth_gain: float | Literal["auto"] = "auto"  # diopter only
     downres: int | None = None
-    hdr_source: Literal["auto", "none", "macos"] = "auto"  # Rev 3
-    tonemap: Literal["auto", "ci", "input-lut"] = "auto"  # S1 tone fix G (Run 6)
+    hdr_source: Literal["auto", "none", "macos"] = "auto"
+    tonemap: Literal["auto", "ci", "input-lut"] = "auto"
     bright_pass_thresh: float | Literal["auto"] | None = None
     bright_pass_region_size: int = 31
     bright_pass_floor: float = 0.10
@@ -83,40 +82,39 @@ class RenderOptions:
     shadow_band_hi: float = 0.70
     shadow_match_max_gain: float = 4.0
     shadow_match_strength: float = 1.0
-    slab_batch_size: int | None = None  # R-perf-1 I1; None → module default (1)
-    occlusion_compositing: Literal["off", "on"] = "off"  # R-occlusion-layering
+    slab_batch_size: int | None = None  # None → module default (1)
+    occlusion_compositing: Literal["off", "on"] = "off"
     bright_stamp: Literal["auto", "peak", "l1"] = "auto"
     bright_stamp_gain: float | None = None  # None -> 2.0 under an l1 stamp
-    # S33: "gpu" is the opt-in MLX engine (Apple silicon, [gpu] extra); an
+    # "gpu" is the opt-in MLX engine (Apple silicon, [gpu] extra); an
     # unavailable engine is refused at render time, not here.
     engine: Literal["reference", "tiled", "gpu"] = "reference"
     return_linear: bool = False  # opt-in for LDR-mode linear array
     # API-only (no CLI flag): False skips every disk write (GUI/probe use);
     # RenderResult.output_path is then None.
     save: bool = True
-    # s35 A5 FIXED FRONT SWITCH (locked-spec-s35.md §3, RULINGS Q6): API-only
-    # (no CLI flag), default True after the REPIN flip (Q6 a). Effect only for a schema 2.0 tensor: with
+    # Front-of-focus switch: API-only
+    # (no CLI flag), default True. Effect only for a schema 2.0 tensor: with
     # a v1 tensor every render is byte-identical to today, whatever the
     # switch. ``render()`` takes the same keyword.
     front_focus: bool = True
-    # s37 B1 FIXED SWITCH (locked-spec-s37-blend.md §1, R11.4): API-only (no
+    # Back-of-focus blend switch: API-only (no
     # CLI flag). "tent" = diopter tents on both sides plus the diopter-knee
-    # identity snap; "legacy" = the 0.5.3 metre smoothsteps. Default "tent"
-    # after the s37 REPIN flip (R15.1); ``render()`` takes the same keyword
-    # and keeps "legacy" (R11.5 O-7b).
+    # identity snap; "legacy" = the 0.5.3 metre smoothsteps. Default "tent";
+    # ``render()`` takes the same keyword
+    # and keeps "legacy".
     back_blend: Literal["legacy", "tent"] = "tent"
-    # s37 B2 FIXED SWITCH (locked-spec-s37-blend.md §1, R11.4): API-only.
-    # "odd" = even zoomed sides get K = Z + 1 by one affine resample (R7) and
+    # Kernel box parity switch: API-only.
+    # "odd" = even zoomed sides get K = Z + 1 by one affine resample and
     # is_delta is true only for the focus delta node; "legacy" = the 0.5.3 box.
-    # Default "odd" after the s37 REPIN flip (R15.1); ``render()`` keeps "legacy".
+    # Default "odd"; ``render()`` keeps "legacy".
     box_parity: Literal["legacy", "odd"] = "odd"
-    # s40 (0.5.5, locked-spec-r9.md): API-only (no CLI flag).
-    # H-a per-slab source mask + H-c depth-scaled spill taper. Default "auto"
-    # after the s40 REPIN flip (user ruling 2026-12-21); "off" = the 0.5.4
-    # render byte-for-byte; "on" is strict (refused
+    # Back-of-subject halo fix (0.5.5): API-only (no CLI flag).
+    # A per-slab source mask plus a depth-scaled spill taper. Default "auto";
+    # "off" = the 0.5.4 render byte-for-byte; "on" is strict (refused
     # with occlusion compositing on or back_blend="legacy"); "auto" is off,
     # silently, under those two, and otherwise on only when the memory guard
-    # of the effective engine (reference, tiled or gpu) admits. Fold mode (A2.2): when the signed front
+    # of the effective engine (reference, tiled or gpu) admits. Fold mode: when the signed front
     # mapping is not the one that runs (front_focus False, a schema-1.0 tensor,
     # or no front mask), "auto" is off and an explicit "on" raises ValueError.
     # "auto" is also off, with a note, when the tensor blurs too strongly
@@ -124,7 +122,7 @@ class RenderOptions:
     # Where ``edge_layers`` cuts the scene, the layers replace this fix.
     # ``render()`` keeps it off.
     back_halo: Literal["off", "on", "auto"] = "auto"
-    # s42 (0.6.0): API-only (no CLI flag). Depth-ordered edge layers, in place
+    # 0.6.0, API-only (no CLI flag). Depth-ordered edge layers, in place
     # of the halo fix and the front pass. Every lens and engine; diopter
     # mapping, front focus, tent, odd, L1 stamp, no occlusion compositing, and
     # a depth step to cut at (none: today's path, halo fix included). "on" is
@@ -133,14 +131,19 @@ class RenderOptions:
     # which keeps the 0.5.5 path. Too little memory is a MemoryBudgetError
     # under both, never another look. ``render()`` keeps it off.
     edge_layers: Literal["off", "on", "auto"] = "auto"
-    # s44: API-only (no CLI flag). How the PSF turns with the field angle.
+    # 0.6.1, API-only (no CLI flag). A small background light on the
+    # subject's edge becomes the lens's disc behind the subject's outline,
+    # where many free lights surround it. "auto" acts wherever the edge layers
+    # act; "off" keeps those lights as they were. ``render()`` keeps it off.
+    edge_lights: Literal["off", "auto"] = "auto"
+    # API-only (no CLI flag). How the PSF turns with the field angle.
     # "linear" (default, 0.6.0) = 64 wedges blended per pixel; "legacy" = 8 hard
     # wedges, the 0.5.5 bytes. ``render()`` takes the same keyword and keeps
     # "legacy".
     wedge_blend: Literal["legacy", "linear"] = "linear"
 
     def __post_init__(self) -> None:
-        """CLI-1b C4: invariants formerly enforced only by ``_validate_args``.
+        """Invariants formerly enforced only by ``_validate_args``.
 
         Messages are byte-identical to the historical ``parser.error``
         strings (CLI flag spelling retained). Raises ``ValueError``.
@@ -148,20 +151,20 @@ class RenderOptions:
         :func:`_check_platform`); no filesystem checks; ``image_path`` is
         not validated.
         """
-        # s35 A5: the fixed front switch is a strict bool (non-bool rejected).
+        # the front switch is a strict bool (non-bool rejected).
         if not isinstance(self.front_focus, bool):
             raise ValueError("front_focus must be a bool")
-        # s37 B1: the back-blend switch (a non-str value is rejected too).
+        # the back-blend switch (a non-str value is rejected too).
         if not isinstance(self.back_blend, str) or self.back_blend not in (
             "legacy", "tent",
         ):
             raise ValueError("back_blend must be 'legacy' or 'tent'")
-        # s37 B2: the box-parity switch (a non-str value is rejected too).
+        # the box-parity switch (a non-str value is rejected too).
         if not isinstance(self.box_parity, str) or self.box_parity not in (
             "legacy", "odd",
         ):
             raise ValueError("box_parity must be 'legacy' or 'odd'")
-        # s40: the back-halo switch; an explicit "on" is strict.
+        # the back-halo switch; an explicit "on" is strict.
         if not isinstance(self.back_halo, str) or self.back_halo not in (
             "off", "on", "auto",
         ):
@@ -174,6 +177,8 @@ class RenderOptions:
             "off", "on", "auto",
         ):
             raise ValueError("edge_layers must be 'off', 'on' or 'auto'")
+        if not isinstance(self.edge_lights, str) or self.edge_lights not in ("off", "auto"):
+            raise ValueError("edge_lights must be 'off' or 'auto'")
         if self.edge_layers == "on":
             from summicron.render._resolve import edge_layers_refusal
 
@@ -204,14 +209,13 @@ class RenderOptions:
             math.isfinite(self.focus_target_m) and self.focus_target_m > 0
         ):
             raise ValueError("--focus-target-m must be > 0")
-        # P1.13 K11 range gates
+        # shadow-match range gates
         if not (0.0 <= self.shadow_band_hi <= 1.0):
             raise ValueError("--shadow-band-hi must be in [0.0, 1.0]")
         if not (1.0 <= self.shadow_match_max_gain <= 16.0):
             raise ValueError("--shadow-match-max-gain must be in [1.0, 16.0]")
         if not (0.0 <= self.shadow_match_strength <= 4.0):
             raise ValueError("--shadow-match-strength must be in [0.0, 4.0]")
-        # R-perf-1 I1
         if self.slab_batch_size is not None:
             try:
                 _sb = int(self.slab_batch_size)
@@ -222,7 +226,7 @@ class RenderOptions:
                 ) from None
             if _sb < 1:
                 raise ValueError("--slab-batch-size must be >= 1")
-        # CLI-1b fix round: previously-unchecked numeric params.
+        # previously-unchecked numeric params.
         if not (math.isfinite(self.depth_scale) and self.depth_scale > 0):
             raise ValueError(
                 f"--depth-scale must be finite and > 0, got {self.depth_scale!r}"
@@ -264,10 +268,9 @@ class RenderOptions:
                 f"--bright-pass-norm-pct must be in [50, 100], got "
                 f"{self.bright_pass_norm_pct!r}"
             )
-        # R-occlusion-layering
         if self.occlusion_compositing not in ("off", "on"):
             raise ValueError("--occlusion-compositing must be 'off' or 'on'")
-        # S1: depth gain (bool is an int, reject first); ints stored as float.
+        # depth gain (bool is an int, reject first); ints stored as float.
         _g = self.depth_gain
         if isinstance(_g, bool) or not (_g == "auto" if isinstance(_g, str) else isinstance(_g, (int, float))):
             raise ValueError(
@@ -280,6 +283,8 @@ class RenderOptions:
                 )
             if not isinstance(_g, float):
                 object.__setattr__(self, "depth_gain", float(_g))
+        if removed_lens_message(self.lens):
+            raise ValueError(removed_lens_message(self.lens))
         if self.lens is not None and (not isinstance(self.lens, str) or self.lens not in LENS_ARTIFACTS):
             raise ValueError(
                 f"--lens must be one of {', '.join(LENS_ARTIFACTS)}; got {self.lens!r}"
@@ -314,7 +319,7 @@ class RenderOptions:
                     "--tonemap input-lut cannot be combined with "
                     "--shadow-match-mode on"
                 )
-        # F3: early-error guard
+        # early-error guard
         if self.shadow_match_mode == "on" and self.hdr_source == "none":
             raise ValueError(
                 "--shadow-match-mode on requires --hdr-source != none "
@@ -352,7 +357,7 @@ class RenderOptions:
 
     def _effective_tonemap(self) -> str:
         """Static tonemap for validation only: ``auto`` is definitely ``ci``
-        when there is nothing to tonemap (no HDR) or K11 shadow-match is on."""
+        when there is nothing to tonemap (no HDR) or shadow-match is on."""
         if self.tonemap == "auto" and (
             self.hdr_source == "none" or self.shadow_match_mode == "on"
         ):
@@ -395,7 +400,7 @@ class RenderOptions:
         produced by ``summicron.render._render_args.add_render_arguments``
         (shared by ``convolve.build_parser`` and ``isummicron render``).
 
-        CLI-1a C3: a field loop instead of per-field literals. Namespace
+        A field loop instead of per-field literals. Namespace
         attrs are looked up by field name (or its argparse alias in
         :data:`_ARGPARSE_ALIAS`); attrs absent from the namespace (partial
         namespaces built by tests/GUI) fall back to the dataclass default.
@@ -417,7 +422,7 @@ class RenderOptions:
                 value = (float(value[0]), float(value[1]))
             kwargs[f.name] = value
         # image_path is required on the dataclass; absent/None -> Path("")
-        # (pre-CLI-1a contract for partial namespaces).
+        # (kept behaviour for partial namespaces).
         if kwargs.get("image_path") is None:
             kwargs["image_path"] = Path("")
         return cls(**kwargs)
@@ -437,7 +442,7 @@ _ENUM_FIELDS = (
 
 
 def _check_platform(hdr_source: str) -> None:
-    """macOS-HDR preflight (P1.audit Item 8). Raises ``ValueError``.
+    """macOS-HDR preflight. Raises ``ValueError``.
 
     Platform is an environment fact, not an option invariant, so it lives
     outside ``RenderOptions.__post_init__``. Reads ``sys.platform`` at call
@@ -472,14 +477,14 @@ class RenderDiagnostics:
     alpha_mean: float = 0.0
     shadow_gains_rgb: tuple[float, float, float] | None = None
     warnings: tuple[str, ...] = field(default_factory=tuple)
-    # Q-a: band metrics in the focus window (None when focus_xy is None or
+    # band metrics in the focus window (None when focus_xy is None or
     # skimage is missing). center_ssim == focus_fidelity["ssim_band"].
     # hash/compare disabled: the dict value would make the frozen dataclass
     # unhashable.
     focus_fidelity: Mapping[str, Any] | None = field(
         default=None, hash=False, compare=False
     )
-    # Run 6: resolved values of the ``auto`` modes (depth_source, depth_guided,
+    # resolved values of the ``auto`` modes (depth_source, depth_guided,
     # depth_mapping, tonemap, bright_pass_thresh); same hash/compare rule.
     resolved: Mapping[str, str] = field(
         default_factory=dict, hash=False, compare=False
@@ -517,7 +522,7 @@ def render_image(
     *,
     on_progress: Callable[[str], None] | None = None,
     cancel: threading.Event | None = None,
-    _eval_sink: dict | None = None,  # private: Q-a probe/slow-test hook
+    _eval_sink: dict | None = None,  # private: probe/slow-test hook
 ) -> RenderResult:
     """Run the v0 render pipeline against ``opts``.
 

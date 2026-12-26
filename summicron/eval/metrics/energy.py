@@ -1,7 +1,7 @@
 """M1 — Energy conservation.
 
 ratio = rendered.sum() / input.sum() on the R-channel (monochrome fixtures
-enforce R=G=B). LOCKED SPEC §3.M1.
+enforce R=G=B).
 """
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
 """CLI: ``python -m summicron.eval --input ... --rendered ... --output ...``.
 
 Thin wrapper over ``score()``. Loads input + rendered .npz pairs (each
-containing ``rgb``, ``depth_m``, ``annotation`` — the last stored as a
-0-d object array of a dict, or as separate JSON sidecar next to the .npz).
+containing ``rgb``, ``depth_m``, ``annotation`` — the last as a JSON sidecar
+next to the .npz, or as a JSON string inside it). Pickled data is never loaded.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from .score import DEFAULT_METRICS, score
 
 
 def _load_fixture(npz_path: Path) -> tuple[np.ndarray, np.ndarray, dict]:
-    data = np.load(str(npz_path), allow_pickle=True)
+    data = np.load(str(npz_path), allow_pickle=False)
     rgb = np.asarray(data["rgb"], dtype=np.float32)
     depth = np.asarray(data["depth_m"], dtype=np.float32)
     # Prefer sidecar .json; fall back to an 'annotation' key stored in the npz.
@@ -26,11 +26,15 @@ def _load_fixture(npz_path: Path) -> tuple[np.ndarray, np.ndarray, dict]:
         with sidecar.open("r") as fh:
             annotation = json.load(fh)
     elif "annotation" in data.files:
-        ann_arr = data["annotation"]
-        if ann_arr.dtype == object:
-            annotation = ann_arr.item()
-        else:
-            annotation = json.loads(str(ann_arr))
+        try:
+            ann_arr = data["annotation"]
+        except ValueError:
+            raise ValueError(
+                f"{npz_path}: 'annotation' is pickled, which is not loaded; store it "
+                f"as a JSON string or in {sidecar.name}"
+            ) from None
+        text = ann_arr.item()
+        annotation = json.loads(text.decode() if isinstance(text, bytes) else text)
     else:
         raise FileNotFoundError(
             f"No annotation sidecar {sidecar} and no 'annotation' key in {npz_path}"
@@ -41,7 +45,7 @@ def _load_fixture(npz_path: Path) -> tuple[np.ndarray, np.ndarray, dict]:
 def main(argv: list[str] | None = None) -> int:
     """Score a rendered fixture against its input + annotation.
 
-    P1.audit Item 9: signature is now ``main(argv) -> int`` so the
+    The signature is ``main(argv) -> int`` so the
     in-process CLI delegation in :mod:`summicron.cli` can propagate
     the exit code.
     """

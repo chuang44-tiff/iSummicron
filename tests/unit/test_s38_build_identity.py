@@ -1,4 +1,4 @@
-"""s38: lens identity in the PSF builder (``--lens-key`` / ``--first-build``) and the s38
+"""Lens identity in the PSF builder (``--lens-key`` / ``--first-build``) and the
 transition ceilings rule. The build script is imported with a stub ``_lens_common`` (no optiland).
 """
 from __future__ import annotations
@@ -14,15 +14,23 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.fixtures.lenses import PETZVAL_LENS, write_newlens
+
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_DIR = ROOT / "scripts" / "build_psf"
 BUILD_PY = BUILD_DIR / "build_raytrace_tensor.py"
 S38_DIR = ROOT / "scripts" / "s38"
-LENS_JSON = BUILD_DIR / "lenses" / "us2500046_fig2.json"
+LENS_JSON: Path          # an unpinned lens, written per module by _newlens_file
 if not (BUILD_DIR / "_gates.py").is_file() or not S38_DIR.is_dir():
     pytest.skip("scripts/build_psf or scripts/s38 absent (release tree)", allow_module_level=True)
 sys.path.insert(0, str(BUILD_DIR))
 import _gates as g  # noqa: E402
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _newlens_file(tmp_path_factory):
+    global LENS_JSON
+    LENS_JSON = write_newlens(tmp_path_factory.mktemp("newlens"))
 
 FRONT = "0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0"
 BACK_LIST = [0.1, 0.2, 0.3]
@@ -38,7 +46,7 @@ def pins(name):
     raise AssertionError(name)
 
 
-# These tests model the P1 state (petzval35 not yet pinned); since P3 the registry carries it.
+# The pin tables of lenses 35 and 50; "newlens" below is a lens that is not pinned.
 KP = {k: v for k, v in pins("KERNELS_SHA256").items() if k in ("35", "50")}
 FP = {k: v for k, v in pins("KERNELS_FRONT_SHA256").items() if k in ("35", "50")}
 
@@ -55,9 +63,6 @@ def brt(monkeypatch):
     spec = importlib.util.spec_from_file_location("_s38_build_raytrace_tensor", str(BUILD_PY))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    _real_pins = mod.read_artifact_pins
-    # P1 state: the builder sees the registry without the (since P3) shipped petzval35 entry
-    mod.read_artifact_pins = lambda name: {k: v for k, v in _real_pins(name).items() if k != "petzval35"}
     return mod
 
 
@@ -94,10 +99,10 @@ def refused(brt, monkeypatch, tmp_path, *extra) -> str:
     return str(e.value)
 
 
-# --------------------------------------------------------------------------- lens JSON (item 1)
+# --------------------------------------------------------------------------- lens JSON
 def test_lens_json_identity_citation_and_stop():
-    lens = json.loads(LENS_JSON.read_text())
-    assert lens["lens_id"] == "petzval35"
+    lens = json.loads((BUILD_DIR / "lenses" / f"{PETZVAL_LENS}.json").read_text())
+    assert lens["lens_id"] == PETZVAL_LENS
     assert lens["citation"] == "ray-traced from the expired US patent 2,500,046, using optiland"
     assert lens["gs_reference"] == "scan" and lens["stop_assumed"] is True
     i = next(k for k, s in enumerate(lens["surfaces"]) if s.get("stop"))
@@ -105,7 +110,7 @@ def test_lens_json_identity_citation_and_stop():
     assert lens["surfaces"][i - 1]["thickness"] + lens["surfaces"][i]["thickness"] == pytest.approx(49.3)
 
 
-# --------------------------------------------------------------------------- G-B tri-state (item 3)
+# --------------------------------------------------------------------------- back-block gate tri-state
 def delta_block(box=183, r=12):
     d = np.zeros((r, box, box), dtype=np.float32)
     d[:, box // 2, box // 2] = 1.0
@@ -113,7 +118,7 @@ def delta_block(box=183, r=12):
 
 
 def first_build_gates(block, custom=BACK_LIST):
-    return g.assemble_gb_gates(custom, True, None, "a" * 64, "0" * 64, "b" * 64, "petzval35", FP,
+    return g.assemble_gb_gates(custom, True, None, "a" * 64, "0" * 64, "b" * 64, "newlens", FP,
                                first_build=True, kernels_pins=KP, d0_block=block)
 
 
@@ -154,26 +159,26 @@ def test_first_build_refused_for_shipped_keys(key):
 
 @pytest.mark.parametrize("table", ["kernels", "front", "far"])
 def test_first_build_refused_once_any_table_holds_the_key(monkeypatch, table):
-    kp = {"petzval35": "x"} if table == "kernels" else {}
-    fp = {"petzval35": "x"} if table == "front" else {}
+    kp = {"newlens": "x"} if table == "kernels" else {}
+    fp = {"newlens": "x"} if table == "front" else {}
     if table == "far":
-        monkeypatch.setitem(g.FAR_NODE_SHA256, "petzval35", "x")
+        monkeypatch.setitem(g.FAR_NODE_SHA256, "newlens", "x")
     with pytest.raises(SystemExit, match="already pinned"):
-        g.check_lens_identity("petzval35", "petzval35", True, 2, True, kp, fp)
+        g.check_lens_identity("newlens", "newlens", True, 2, True, kp, fp)
 
 
 def test_assemble_refuses_first_build_for_a_back_pinned_key():
     with pytest.raises(SystemExit, match="first-build refused"):
         g.assemble_gb_gates(BACK_LIST, True, None, "a" * 64, g.D0_DELTA_SHA256, "b" * 64,
-                            "petzval35", FP, first_build=True, kernels_pins={"petzval35": "x"})
+                            "newlens", FP, first_build=True, kernels_pins={"newlens": "x"})
 
 
 def test_unpinned_key_without_first_build_is_a_stop_never_na():
     with pytest.raises(SystemExit, match="--first-build"):
-        g.check_lens_identity("petzval35", "petzval35", False, 2, True, KP, FP)
+        g.check_lens_identity("newlens", "newlens", False, 2, True, KP, FP)
     with pytest.raises(SystemExit, match="G-B STOP"):
         g.assemble_gb_gates(BACK_LIST, True, None, "a" * 64, g.D0_DELTA_SHA256, "b" * 64,
-                            "petzval35", FP)
+                            "newlens", FP)
 
 
 @pytest.mark.parametrize("key", ["35", "50"])
@@ -185,14 +190,14 @@ def test_shipped_key_with_a_missing_pin_hard_fails(key):
 
 
 def test_pinned_new_lens_gives_real_verdicts(monkeypatch):
-    """P3 shape: once the pins exist the same key gives real PASS/FAIL, no --first-build."""
-    monkeypatch.setitem(g.FAR_NODE_SHA256, "petzval35", "a" * 64)
-    fp = {**FP, "petzval35": "b" * 64}
+    """Once the pins exist the same key gives real PASS/FAIL, no --first-build."""
+    monkeypatch.setitem(g.FAR_NODE_SHA256, "newlens", "a" * 64)
+    fp = {**FP, "newlens": "b" * 64}
     good = g.assemble_gb_gates(BACK_LIST, True, BACK_LIST, "a" * 64, g.D0_DELTA_SHA256, "b" * 64,
-                               "petzval35", fp)
+                               "newlens", fp)
     assert good == {"G-B": True, "G-B-FAR": True, "G-B-FRONT": True}
     bad = g.assemble_gb_gates(BACK_LIST, False, BACK_LIST, "c" * 64, g.D0_DELTA_SHA256, "c" * 64,
-                              "petzval35", fp)
+                              "newlens", fp)
     assert bad == {"G-B": False, "G-B-FAR": False, "G-B-FRONT": False}
 
 
@@ -205,7 +210,7 @@ def test_no_key_resolves_by_efl(brt, efl, key):
 def test_key_resolves_by_identity_not_efl(brt):
     assert brt.gb_expected_sha(35.0, "50") == (KP["50"], "50")
     with pytest.raises(SystemExit, match="G-B STOP"):
-        brt.gb_expected_sha(35.0, "petzval35")
+        brt.gb_expected_sha(35.0, "newlens")
 
 
 def test_no_key_argument_defaults_unchanged(brt, monkeypatch, tmp_path):
@@ -217,15 +222,15 @@ def test_no_key_argument_defaults_unchanged(brt, monkeypatch, tmp_path):
     assert (a.patent_lens, a.lens) == ("p.json", "p.json")
 
 
-# --------------------------------------------------------------------------- main() wiring (item 2)
+# --------------------------------------------------------------------------- main() wiring
 def test_key_makes_patent_lens_follow_lens(brt, monkeypatch, tmp_path):
     a = run_main(brt, monkeypatch, tmp_path, "--lens", str(LENS_JSON),
-                 "--lens-key", "petzval35", "--first-build")
+                 "--lens-key", "newlens", "--first-build")
     assert a.patent_lens == a.lens == str(LENS_JSON)
 
 
 def test_key_refuses_a_different_patent_lens(brt, monkeypatch, tmp_path):
-    msg = refused(brt, monkeypatch, tmp_path, "--lens", str(LENS_JSON), "--lens-key", "petzval35",
+    msg = refused(brt, monkeypatch, tmp_path, "--lens", str(LENS_JSON), "--lens-key", "newlens",
                   "--first-build", "--patent-lens", str(BUILD_DIR / "lenses" / "us3006249_ex2.json"))
     assert "--patent-lens" in msg
 
@@ -247,7 +252,7 @@ def test_main_refuses_first_build_for_shipped_keys(brt, monkeypatch, tmp_path, k
 @pytest.mark.parametrize("env", [31.7, 14.28, 14.0])
 def test_half_field_env_must_match_the_json(brt, monkeypatch, tmp_path, env):
     brt.lc.HALF_FIELD_DEG = env
-    msg = refused(brt, monkeypatch, tmp_path, "--lens", str(LENS_JSON), "--lens-key", "petzval35",
+    msg = refused(brt, monkeypatch, tmp_path, "--lens", str(LENS_JSON), "--lens-key", "newlens",
                   "--first-build")
     assert "half_field_deg" in msg
 
@@ -255,9 +260,9 @@ def test_half_field_env_must_match_the_json(brt, monkeypatch, tmp_path, env):
 @pytest.mark.parametrize("hf", [None, "14.2775"])
 def test_half_field_missing_or_non_numeric_is_a_fail(brt, monkeypatch, tmp_path, hf):
     lj = tmp_path / "l.json"
-    lj.write_text(json.dumps({"lens_id": "petzval35", "half_field_deg": hf}))
+    lj.write_text(json.dumps({"lens_id": "newlens", "half_field_deg": hf}))
     assert "half_field_deg" in refused(brt, monkeypatch, tmp_path, "--lens", str(lj),
-                                       "--lens-key", "petzval35", "--first-build")
+                                       "--lens-key", "newlens", "--first-build")
 
 
 def test_shipped_lens_jsons_declare_their_build_half_field():
@@ -269,7 +274,7 @@ def test_first_build_needs_a_key(brt, monkeypatch, tmp_path):
     assert "--lens-key" in refused(brt, monkeypatch, tmp_path, "--first-build")
 
 
-# --------------------------------------------------------------------------- ceilings (item 5)
+# --------------------------------------------------------------------------- ceilings
 @pytest.fixture
 def probe(monkeypatch):
     if not (ROOT / "scripts" / "s37" / "_s37common.py").is_file() or \
@@ -294,7 +299,7 @@ RULED = {
 
 
 def passing_rec():
-    """A record that sits exactly on every ruled ceiling (passes), all gated scenes measured."""
+    """A record that sits exactly on every ceiling (passes), all gated scenes measured."""
     return {"scenes": {f"{b}_lpetzval35": {"metrics": {k[:-4]: v for k, v in ceil.items()}}
                        for b, ceil in RULED.items()}}
 
@@ -408,7 +413,7 @@ def test_judge_gates_only_when_approved(probe):
     assert "zero-rows-checked" in probe.judge(rec, {"status": "APPROVED", "ceilings": {}})[1]
 
 
-@pytest.mark.parametrize("key", ["petzval35", "35", "50", "a", "mm_85"])
+@pytest.mark.parametrize("key", ["newlens", "35", "50", "a", "mm_85"])
 def test_good_keys_are_accepted(key):
     g.check_lens_key(key, KP, FP)
 

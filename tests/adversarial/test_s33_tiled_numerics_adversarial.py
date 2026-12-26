@@ -1,10 +1,11 @@
-"""S33 Tier B adversarial (numerics lens): try to break the tiled engine's
+"""Adversarial numerics tests: try to break the tiled engine's
 tolerance contract against the in-tree reference gather.
 
-Self-contained: no ``runs/``, no goldens, no IMG_6915, no other checkout. The
+
+Self-contained: no ``runs/``, no goldens, no bench photo, no other checkout. The
 oracle is ``convolve._layered_gather_diffuse`` (the reference) run in-test,
 judged by the test-local copy of the frozen metric
-(``tests/fixtures/tolerance.py``, Tier B ceilings, full frame AND field-edge
+(``tests/fixtures/tolerance.py``, tiled-engine ceilings, full frame AND field-edge
 annulus). Ceilings are never loosened here.
 
 Attack surface: tile seams (lights on tile corners/edges, single-pixel slab
@@ -15,12 +16,12 @@ sub-threshold slabs, convolution-vs-correlation polarity on asymmetric
 kernels (rotated and is_delta branches), chunk / batch / tile-size
 invariance, and the no-silent-fallback rule of the engine switch.
 
-Ruling R-B2 (revised, 2026-11-13): the hard Tier B ceilings apply to real
+The hard tiled-engine ceilings apply to real
 scenes and the standard charts at L1 gain <= 4. The STRESS family (dense 16x
 HDR light fields at gain 2, 50x / 100x HDR lights, ...) is gated by the hard
 ratio (tiled error vs float64 truth) / (reference error vs the same truth)
 <= 1.5 on max e and p99.9, full frame and annulus
-(``tests/fixtures/truth.py``); the raw Tier B numbers are printed.
+(``tests/fixtures/truth.py``); the raw tiled-metric numbers are printed.
 """
 from __future__ import annotations
 
@@ -244,16 +245,16 @@ def test_both_lenses_both_orientations_non_multiple_tiles(lens, hw, amp, gain):
 @pytest.mark.parametrize("lens", ["35", "50"])
 @pytest.mark.parametrize("hw", [(130, 110), (110, 130)])
 def test_hdr16_default_gain_dense_light_field_stress_ratio(lens, hw):
-    """Stress family (R-B2 revised): ten 3x3 16x lights on a 130x110 noise frame
+    """Stress family: ten 3x3 16x lights on a 130x110 noise frame
     at the default L1 gain 2 sit on the float32 round-off floor for BOTH engines
-    (raw Tier B p99.9 1.1e-6 .. 1.25e-6 > 1e-6). Hard gate: the tiled engine is
+    (raw p99.9 1.1e-6 .. 1.25e-6 > 1e-6). Hard gate: the tiled engine is
     no worse than 1.5x the reference's own error against a float64 truth."""
     kw = _lights_scene(lens, hw, 16.0, 2.0)
     assert_stress(kw, _ref(kw), _tiled(kw, _tile_n=43), f"hdr16 dense lens {lens} {hw}")
 
 
 def test_tile_size_changes_stay_within_tolerance_of_each_other():
-    """Different tilings (T = 2, 8, 23, 308) must all sit inside Tier B of the
+    """Different tilings (T = 2, 8, 23, 308) must all sit inside the tiled ceilings of the
     reference and therefore cannot drift apart."""
     H, W = 60, 52
     img = _noise(H, W, 13)
@@ -270,7 +271,7 @@ def test_chunk_and_spectrum_batch_sizes_do_not_change_the_result(monkeypatch):
     rfft2) only regroup independent transforms: the 5-tuple is unchanged.
 
     Bit-identity holds on the dev machine but not across FFT backends: the
-    CI runner's pocketfft rounds a batched transform differently from a
+    CI's pocketfft rounds a batched transform differently from a
     single one in the last float32 bit. The public promise is float rounding
     scale (same tolerance as test_over_scatter_fused.py), far below any real
     regrouping bug."""
@@ -297,11 +298,11 @@ def test_chunk_and_spectrum_batch_sizes_do_not_change_the_result(monkeypatch):
 
 @pytest.mark.parametrize("amp", [1e3, 1e5])
 def test_extreme_highlights_keep_exact_invariants(amp):
-    """Far beyond the ruled stress family (50x / 100x): exact invariants only
+    """Far beyond the stress family (50x / 100x): exact invariants only
     (finite, weights/alpha bit-equal, no NaN spread). The ratio vs a float64
     truth is printed; it is gated for 1e3 (measured 0.84 .. 1.0) but only
-    reported for 1e5 (p99.9 ratio 1.8: float32 round-off of a 1e5 light, not
-    inside any ruled range)."""
+    reported for 1e5 (p99.9 ratio 1.8: float32 round-off of a 1e5 light, outside
+    the gated range)."""
     from tests.fixtures.truth import format_ratio, stress_ratio
 
     H, W = 90, 80
@@ -320,7 +321,7 @@ def test_extreme_highlights_keep_exact_invariants(amp):
 
 
 def test_extreme_highlight_1e3_absolute_max():
-    """Final stress rule (user ruling, final round): only the p99.9 ratio is hard; the
+    """Final stress rule: only the p99.9 ratio is hard; the
     absolute max (measured 4.16e-05 tiled vs 4.96e-05 reference) is printed."""
     H, W = 90, 80
     img = _noise(H, W, 1, 0.0, 0.5)
@@ -368,7 +369,7 @@ def test_flat_white_and_flat_hdr_frames(val, gain):
 
 @pytest.mark.parametrize("K", [17, 67])
 def test_d0_delta_slab_only_is_identity(K):
-    """All pixels in focus: slab 0 holds the S2 delta (is_delta branch,
+    """All pixels in focus: slab 0 holds the focus delta (is_delta branch,
     img_padded input, no bright inverse). Output is the input."""
     H, W = 80, 70
     img = _noise(H, W, 9)
@@ -538,12 +539,11 @@ def test_tiled_off_never_touches_the_reference_gather(monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# 8. stdout identity (G-B4) at a rounding boundary
+# 8. stdout identity at a rounding boundary
 # --------------------------------------------------------------------------
 
 def test_bright_energy_ratio_digit_may_differ_by_one_at_rounding_boundary(monkeypatch):
-    """DOCUMENTED EXPECTED BEHAVIOUR (user ruling, 2026-11-13: accept and
-    document). The ``bright-pass:`` stdout line prints sum(output_bright) /
+    """DOCUMENTED EXPECTED BEHAVIOUR (accepted). The ``bright-pass:`` stdout line prints sum(output_bright) /
     sum(img_lin) to 4 digits. The tiled engine is a tolerance engine: its bright
     sum differs from the reference's by float32 round-off, so when the ratio sits
     exactly on a ``.xxxx5`` rounding boundary the 4th digit can differ by 1.

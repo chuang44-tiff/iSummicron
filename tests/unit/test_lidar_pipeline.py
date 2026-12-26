@@ -1,4 +1,4 @@
-"""Unit tests for P1.4 LiDAR depth wiring in convolve.py CLI main().
+"""Unit tests for LiDAR depth wiring in convolve.py CLI main().
 
 Tests verify:
 - LiDAR path passes depth_m (not defocus_map) to render()
@@ -130,7 +130,7 @@ def test_focus_target_m_defaults_from_tensor(tmp_path: Path) -> None:
     """When --focus-target-m is not set, it should default to tensor's
     focus_distance_m value.
 
-    P1.10.2 Cut 5: --depth-source=none was removed; pass --depth-source=lidar
+    --depth-source=none was removed; pass --depth-source=lidar
     explicitly with a mocked extract_lidar_depth so the depth-pipeline runs
     without needing a real HEIC.
     """
@@ -173,7 +173,7 @@ def test_focus_target_m_defaults_from_tensor_direct(tmp_path: Path) -> None:
     """Directly verify that args.focus_target_m == tensor focus_distance_m after
     main() processes it.
 
-    P1.10.2 Cut 5: --depth-source=none was removed; pass --depth-source=lidar
+    --depth-source=none was removed; pass --depth-source=lidar
     explicitly with a mocked extract_lidar_depth.
     """
     img_path = _make_image(tmp_path / "test.jpg")
@@ -203,7 +203,7 @@ def test_focus_target_m_defaults_from_tensor_direct(tmp_path: Path) -> None:
         tensor = load_tensor(tensor_path)
         assert tensor["focus_distance_m"] == 1.5
 
-        # Now run main and verify it doesn't crash — the fact that it loaded
+        # Now run main and verify it doesn't crash: the fact that it loaded
         # focus_distance_m=1.5 is verified by the tensor load above.
         main()
 
@@ -216,7 +216,7 @@ def test_focus_target_m_mismatch_warns(tmp_path: Path, capsys) -> None:
     """Setting --focus-target-m to a value different from tensor's
     focus_distance_m should print a warning.
 
-    P1.10.2 Cut 5: --depth-source=none was removed; pass --depth-source=lidar
+    --depth-source=none was removed; pass --depth-source=lidar
     explicitly with a mocked extract_lidar_depth.
     """
     img_path = _make_image(tmp_path / "test.jpg")
@@ -257,7 +257,7 @@ def test_focus_target_m_mismatch_warns(tmp_path: Path, capsys) -> None:
 
 def test_depth_scale_multiplies_depth_m_with_lidar(tmp_path: Path) -> None:
     """When --depth-source=lidar + --depth-scale=2.0, depth is multiplied by
-    depth_scale BEFORE apply_tap_focus_shift — so the tap anchor lands on the
+    depth_scale BEFORE apply_tap_focus_shift, so the tap anchor lands on the
     tensor's focus_target_m slice post-shift instead of at focus_target_m *
     depth_scale. See convolve.py::main: depth_m_scaled = depth_m * depth_scale
     is passed into apply_tap_focus_shift; the return is depth_m_arr directly."""
@@ -305,6 +305,6 @@ def test_depth_scale_multiplies_depth_m_with_lidar(tmp_path: Path) -> None:
         )
 
 
-# P1.10.2 Cut 5: test_radial_mode_unchanged removed; --depth-source=none
+# test_radial_mode_unchanged removed; --depth-source=none
 # choice deleted from CLI (build_defocus_map body kept for Python API +
 # --focus-target-m/DoF code paths).

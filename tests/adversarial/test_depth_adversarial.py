@@ -1,10 +1,10 @@
-"""Adversarial tests for Day 6 depth estimation and defocus mapping.
+"""Adversarial tests for depth estimation and defocus mapping.
 
 Attack vectors: polarity inversion, degenerate inputs (all-zero, all-one,
 NaN/Inf), single-hot-pixel anchor latch, shape mismatches in render(),
 out-of-range defocus values, and energy conservation under depth-based maps.
 
-Xfail markers indicate genuine bugs found; Coder will fix in a later round.
+Xfail markers indicate genuine bugs found; to be fixed later.
 """
 from __future__ import annotations
 
@@ -46,11 +46,11 @@ def _make_tensor_stub(ksize: int = 15) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 1. Wrong-polarity depth map (MANDATORY per Post-mortem 1)
+# 1. Wrong-polarity depth map (MANDATORY)
 # ---------------------------------------------------------------------------
 
 class TestWrongPolarity:
-    """The spec says 0=near, 1=far. What if a user passes inverted depth?"""
+    """The convention is 0=near, 1=far. What if a user passes inverted depth?"""
 
     def test_inverted_polarity_gives_different_defocus(self):
         """An inverted depth map (0=far, 1=near) must produce a materially
@@ -314,7 +314,7 @@ class TestDefocusOutOfRange:
             assert not np.any(np.isnan(out_lin)), "NaN from out-of-range defocus"
             assert not np.any(np.isinf(out_lin)), "Inf from out-of-range defocus"
         except (AssertionError, ValueError, RuntimeError) as exc:
-            # Gate failure (P1.audit Item 5: energy gates raise RuntimeError;
+            # Gate failure (energy gates raise RuntimeError;
             # CLI shim translates to exit 2) or validation error is acceptable.
             pass
 
@@ -331,7 +331,7 @@ class TestDefocusOutOfRange:
             out_u8, out_lin = render_with_defocus(image, tensor, dmap=defocus)
             assert not np.any(np.isnan(out_lin))
         except (AssertionError, ValueError, RuntimeError):
-            # P1.audit Item 5: energy gates assert→RuntimeError.
+            # energy gates raise RuntimeError, not assert.
             pass
 
 
@@ -494,11 +494,11 @@ class TestFlatSceneEdgeCases:
 
 
 # ---------------------------------------------------------------------------
-# 12. Negative depth values (out of spec [0,1])
+# 12. Negative depth values (outside [0,1])
 # ---------------------------------------------------------------------------
 
 class TestNegativeDepthValues:
-    """Depth map with negative values — out of spec but should not crash."""
+    """Depth map with negative values: out of range but should not crash."""
 
     def test_negative_depth_no_crash(self):
         depth = np.full((30, 30), -0.5, dtype=np.float32)

@@ -1,4 +1,4 @@
-"""P1.11 R1 bright-pass unit tests. Gates G5 (bit-identity) + G6 (is_delta skip)."""
+"""Bright-pass unit tests: bit-identity and the is_delta skip."""
 from __future__ import annotations
 import numpy as np
 from tests.fixtures.defocus import render_with_defocus
@@ -18,7 +18,7 @@ def _blur_tensor(k=33):
     return {"kernels": kern, "radial_edges": _RE.copy(), "defocus_ratios": _DR.copy()}
 
 def test_bright_thresh_disabled_is_bit_identical_L1():
-    """G5: thresh=1e9 matches no-flag call within 1e-5/channel on LDR."""
+    """thresh=1e9 matches no-flag call within 1e-5/channel on LDR."""
     img = np.random.default_rng(7).uniform(0, 0.9, (96, 96, 3)).astype(np.float32)
     dm = np.full((96, 96), 0.6, dtype=np.float32); t = _blur_tensor()
     _a, la = render_with_defocus(img, t, dmap=dm)
@@ -26,7 +26,7 @@ def test_bright_thresh_disabled_is_bit_identical_L1():
     assert np.max(np.abs(la - lb)) < 1e-5
 
 def test_bright_thresh_disabled_is_bit_identical_HDR():
-    """G5 for HDR-scale input via hdr_source='macos'."""
+    """The same for HDR-scale input via hdr_source='macos'."""
     img = np.random.default_rng(11).uniform(0, 3.0, (80, 80, 3)).astype(np.float32)
     dm = np.full((80, 80), 0.5, dtype=np.float32); t = _blur_tensor()
     _a, la = render_with_defocus(img, t, dmap=dm, hdr_source="macos")
@@ -34,7 +34,7 @@ def test_bright_thresh_disabled_is_bit_identical_HDR():
     assert np.max(np.abs(la - lb)) < 1e-5
 
 def test_bright_pass_gated_on_not_is_delta():
-    """G6: all-delta tensor + thresh=0.5 on max=1.0 image must stay bit-identical
+    """All-delta tensor + thresh=0.5 on max=1.0 image must stay bit-identical
     to disabled (proves delta path skipped bright convolution)."""
     k = 33
     kern = np.zeros((6, 4, k, k), dtype=np.float32); kern[:, :, k // 2, k // 2] = 1.0

@@ -1,4 +1,4 @@
-"""S33 Tier C WP3: the --engine gpu switch (locked-spec-S33-gpu 3.2, 3.3).
+"""The --engine gpu switch.
 
 Runs in both envs. Tests that need a usable gpu engine skip when mlx or Metal
 is absent; the absent-mlx cases simulate it with ``sys.modules`` so they mean

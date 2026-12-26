@@ -1,9 +1,9 @@
-"""P1.audit Item 3 — on_progress callback emits per-slab status.
+"""The on_progress callback emits per-slab status.
 
 Verifies (a) the renderer calls ``on_progress`` at least D_gate times
 inside the slab loop, and (b) when ``on_progress is None`` the renderer
 keeps the per-slab message OFF stdout (preserves CLI bit-id; the
-canonical bench md5 ``38c75dd2…`` is the gate).
+canonical bench md5 is the check).
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""s41 R-HO: ``back_halo="auto"`` is off for a lens that blurs too strongly (``_halo.AUTO_MAX_SLOPE``).
+"""``back_halo="auto"`` is off for a lens that blurs too strongly (``_halo.AUTO_MAX_SLOPE``).
 
 The rule reads the tensor (``_halo.lsf_slope``), not the lens key. An explicit ``"on"`` still works.
 """
@@ -19,7 +19,7 @@ from summicron.render._artifacts import LENS_ARTIFACTS
 from summicron.render._resolve import BACK_HALO_NOTE_ON, BACK_HALO_NOTE_STRONG
 from tests.fixtures import halo_truth as ht
 
-WEAK = ("35", "50", "petzval35")
+WEAK = ("35", "50")
 STRONG = ("petzval85",)
 
 
@@ -104,10 +104,10 @@ def test_gui_estimate_for_petzval85_equals_the_renderers_guard_at_2048():
     d = int(t["kernels"].shape[1])
     off = cv._estimate_peak_bytes(h, w, d, **kw)
     assert off != cv._estimate_peak_bytes(h, w, d, back_halo=True, **kw)   # the check can tell them apart
-    # s42: edge layers act on this lens, so the GUI takes the larger of the two guards
+    # edge layers act on this lens, so the GUI takes the larger of the two guards
     kw.pop("front_slabs")
     layers = cv._estimate_peak_bytes(h, w, d, edge_layers=True, **kw)
-    # s44: the default blended PSF angles add the guard's layer term
+    # the default blended PSF angles add the guard's layer term
     assert _core.estimate_peak_bytes(h, w, "petzval85") == max(off, layers + cv._EDGE_LAYERS_BLEND)
 
 

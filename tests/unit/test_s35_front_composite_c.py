@@ -1,4 +1,4 @@
-"""s35 B3 front-composite tests, part 3 (mutants vs truth; split from test_s35_front_composite.py).
+"""Front-composite tests, part 3 (mutants vs truth; split from test_s35_front_composite.py).
 """
 from __future__ import annotations
 
@@ -32,10 +32,9 @@ def _live_modules():
 
 
 def test_mutant_mask_polarity_swapped_fails():
-    """G-B8 'mask polarity swapped (front pixels treated as back)' (§B3
-    proof list): flipping m inside the composite must be CAUGHT — either a
-    §2.6 gate raises, or the output moves by more than the structural
-    detail of the fixture."""
+    """Mutant 'mask polarity swapped (front pixels treated as back)': flipping
+    m inside the composite must be CAUGHT: either a gate raises, or the
+    output moves by more than the structural detail of the fixture."""
     tensor, u8, depth, mask = block_scene(0.6, light=21, seed=59)
     real = front_mod.front_composite
 
@@ -63,8 +62,8 @@ def test_mutant_mask_polarity_swapped_fails():
 
 
 def test_mutant_coverage_gathered_at_output_fails():
-    """G-B8 'coverage gathered at the output instead of scattered' (§B3
-    proof list): the gather model weights the coverage by omega AT THE
+    """Mutant 'coverage gathered at the output instead of scattered': the
+    gather model weights the coverage by omega AT THE
     OUTPUT pixel, so BACK pixels beside the front block are never covered
     (A_gat = 0 off the mask). On the full-contrast edge fixture the gather
     composite then misses the A_F * 1.0 spill correction on the ring — the
@@ -92,7 +91,7 @@ def test_mutant_coverage_gathered_at_output_fails():
 
 @pytest.mark.slow
 def test_mutant_wedge_shifted_fails(monkeypatch):
-    """G-B8 'wedge shifted' (§317 mutant list): the wedge a pixel draws its
+    """Mutant 'wedge shifted': the wedge a pixel draws its
     rotated kernel from is perturbed by one sector (mod 8); the disc must
     be caught against the independent truth (the hand-built kernels are
     asymmetric per rotation angle, so a shifted assignment is wrong)."""
@@ -116,7 +115,7 @@ def test_mutant_wedge_shifted_fails(monkeypatch):
         with contextlib.redirect_stdout(io.StringIO()):
             _, lin = render_it(good, u8, depth, mask)
     except RuntimeError as exc:
-        # B4: a §2.6 gate raised by the mutant render is a catch as well
+        # a gate raised by the mutant render is a catch as well
         assert "Gate FAIL" in str(exc), exc
         return
     err = float(ft.e_metric(lin, truth)[S].max())
@@ -125,28 +124,23 @@ def test_mutant_wedge_shifted_fails(monkeypatch):
 
 @pytest.mark.slow
 def test_depth_ramp_through_focus_matches_truth():
-    """G-B4 fixture list: the DEPTH-RAMP-THROUGH-FOCUS case (P-B0 item 3;
-    it was never measured — recorded DEVIATION). A diopter-linear ramp
-    from -0.3 D (defocused back) through focus to +1.0 D (the nearest front
-    node, no beyond pixels). Gated on S against the independent float64
-    scatter + composite; the BEHIND input of the composite truth is the
-    render's own back_out (captured) — the back pass is Tier A territory
-    gated elsewhere, the front math stays independent (recorded DEVIATION).
-    No thin/epsilon regime exists here: every front pixel has front
-    neighbours as sources, so A_F is O(1) and the B3 gate applies.
+    """The DEPTH-RAMP-THROUGH-FOCUS case (it had never been measured). A
+    diopter-linear ramp from -0.3 D (defocused back) through focus to +1.0 D
+    (the nearest front node, no beyond pixels). Gated on S against the
+    independent float64 scatter + composite; the BEHIND input of the composite
+    truth is the render's own back_out (captured): the back pass is gated
+    elsewhere and the front math stays independent. No thin/epsilon regime
+    exists here: every front pixel has front neighbours as sources, so A_F is
+    O(1) and the gate applies.
 
-    FIX-1 (composite audit r3, B4 test contract RULINGS 2026-11-20 'tests
-    that assert the V2 form are re-derived to V2c'): the truth is the
-    SHIPPED V2c form — ft.composite(..., v2c=True, B_i=B_i, cov_i=cov_i)
-    with (B_i, cov_i) from the independent ft.inpaint (OB-1 option ii,
-    OB-10 ramp), mirroring truth_v2c on this hand tensor except that the
-    behind image is the captured back_out (the recorded DEVIATION above).
-    The r3 audit measured the product against THIS truth at max e
-    8.071e-10 / p99.9 5.401e-10 (under the thin ceilings); against the
-    stale V2 truth it was 1.628e-05 / 1.220e-05 — the OB-15 effect (the
-    ruled continuous V2c mask), not a product error. The ruled thin
-    ceilings 1.8157e-08 / 8.903e-09 stay unchanged, and _V2C_ENABLED is
-    never disabled here."""
+    The truth is the SHIPPED form: ft.composite(..., v2c=True, B_i=B_i,
+    cov_i=cov_i) with (B_i, cov_i) from the independent ft.inpaint (with
+    ramp), mirroring truth_v2c on this hand tensor except that the behind
+    image is the captured back_out. Against THIS truth the product measures
+    max e 8.071e-10 / p99.9 5.401e-10 (under the thin ceilings); against the
+    older truth it was 1.628e-05 / 1.220e-05, because of the continuous
+    behind mask, not a product error. The thin ceilings 1.8157e-08 /
+    8.903e-09 stay unchanged, and _V2C_ENABLED is never disabled here."""
     good = make_tensor_dict()
     u8 = scene(seed=27)
     depth = np.empty((N, N), dtype=np.float32)
@@ -170,10 +164,9 @@ def test_depth_ramp_through_focus_matches_truth():
     assert len(captured) == 1
     C_F, A_F, img_lin, w_f, a_f = truth_layers(good, u8, depth, mask)
     S = support_of(mask)
-    # FIX-1 (audit r3): V2c truth (B4 test contract). B_i and cov_i come
-    # from the independent ft.inpaint exactly as truth_v2c builds them
-    # (front-kernel OB-1 ii inpaint at the pixel's own front node), with
-    # a_f / w_f from truth_layers' 4th and 5th outputs.
+    # B_i and cov_i come from the independent ft.inpaint exactly as
+    # truth_v2c builds them (front-kernel inpaint at the pixel's own front
+    # node), with a_f / w_f from truth_layers' 4th and 5th outputs.
     om = ft.source_omegas(mask, a_f.astype(np.float64),
                           w_f.astype(np.float64))
     radial, wedge, _ = fx.radial_and_wedge(*img_lin.shape[:2])
@@ -184,9 +177,9 @@ def test_depth_ramp_through_focus_matches_truth():
         radial_frac_map=radial, r_centers=rc, wedge_idx=wedge)
     truth = ft.composite(captured[0].astype(np.float64), C_F, A_F, mask, S,
                          v2c=True, B_i=B_i, cov_i=cov_i)
-    # FIX-1 (STOP-2 ruling): DEPTH-RAMP is a thin-family fixture — assert the
-    # ruled G-B4 ceilings (max 1.8157e-08 AND p99.9 8.903e-09) over S, not
-    # the §317 disc-identity rtol 1e-6. A miss is a STOP.
+    # DEPTH-RAMP is a thin-family fixture: assert the ceilings (max
+    # 1.8157e-08 AND p99.9 8.903e-09) over S, not the disc-identity
+    # rtol 1e-6.
     eS = ft.e_metric(lin, truth)[S]
     err = float(eS.max())
     err999 = float(np.percentile(eS, 99.9))
@@ -200,7 +193,7 @@ def test_depth_ramp_through_focus_matches_truth():
 
 @pytest.mark.slow
 def test_mutant_snap_at_output_fails():
-    """§2.2 source-side snap: an output-side snap model must be
+    """Source-side snap: an output-side snap model must be
     distinguishable from the product at the front block."""
     # dp chosen so the snap alpha is ~0.5 (dmap 0.05 on this coarse back
     # grid): the source-side snap then genuinely redistributes weight
@@ -232,8 +225,8 @@ def test_mutant_snap_at_output_fails():
 
 
 def test_mutant_omega_at_output_fails():
-    """G-B8 "omega applied at the output instead of at the source" — the
-    Tier A gather model: conv(img, K) * omega_j(y). It puts NO spill on the
+    """Mutant "omega applied at the output instead of at the source": the
+    reference-style gather model: conv(img, K) * omega_j(y). It puts NO spill on the
     back pixels beside an isolated light; the product must."""
     tensor, u8, depth, mask = block_scene(0.6, yx=(48, 48), light=3, seed=43)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -248,7 +241,7 @@ def test_mutant_omega_at_output_fails():
 
 
 def test_mutant_field_at_source_fails():
-    """Ruling 11.5 (output-side field weights): the source-side mutant must
+    """Output-side field weights: the source-side mutant must
     be distinguishable from the product on the disc."""
     tensor, u8, depth, mask = block_scene(0.6, light=21, seed=47)
     S = support_of(mask)
@@ -272,7 +265,7 @@ def test_mutant_field_at_source_fails():
 
 
 def test_support_ring_and_pad_relation_detected():
-    """G-B8 "S too small by 1 px" / "pads swapped in S": the outermost ring
+    """Mutants "S too small by 1 px" / "pads swapped in S": the outermost ring
     of S is COMPUTED (bytes differ from the copy-B render), and pixels
     outside the back band but inside the front reach change too — shrinking
     S to max(pb,pb)+1 or pb+1 would be caught."""

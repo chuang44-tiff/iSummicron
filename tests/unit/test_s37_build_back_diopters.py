@@ -1,4 +1,4 @@
-"""s37 A1: builder hardening for ``--back-diopters`` (pure helpers in ``scripts/build_psf/_gates.py``).
+"""Builder hardening for ``--back-diopters`` (pure helpers in ``scripts/build_psf/_gates.py``).
 
 Runs in env ``isummicron`` without optiland: ``_gates`` is numpy-only. The build script itself
 needs optiland, so its wiring is checked by source inspection only (no trace is run).
@@ -136,7 +136,7 @@ def test_parser_uses_given_focus_and_far():
     assert g.back_axes_from_diopters(ok, 1.0, 20.0)[-1] == 20.0
 
 
-# ------------------------------------------------------------------ G-B tri-state
+# ------------------------------------------------------------------ back-block check tri-state
 def test_gb_status():
     r1 = [float(v) for v in R1.split(",")[:-1]] + [1.0 / 0.7 - 1.0 / 20.0]
     assert g.gb_status(None, True, None) is True
@@ -159,7 +159,7 @@ def test_gates_pass_excludes_na_and_never_passes_it():
     assert g.gate_label("N/A") == "N/A" and g.gate_label(True) == "PASS" and g.gate_label(False) == "FAIL"
 
 
-# ------------------------------------------------------------------ G-B-FAR / G-B-FRONT (synthetic)
+# ------------------------------------------------------------------ far / front checks (synthetic)
 def _synthetic(lens="35"):
     """A tiny stand-in with the right far/d0 bytes is impossible, so planted faults are checked
     against the digests: build digests and flip one input at a time."""
@@ -210,7 +210,7 @@ def test_cache_context():
 
 
 # ------------------------------------------------------------------ real files
-# s37 REPIN: the shipped file is now the v3 retrace, so _artifacts.KERNELS_SHA256 is the v3 back-block sha;
+# The shipped file is the v3 retrace, so _artifacts.KERNELS_SHA256 is the v3 back-block sha;
 # the 0.5.3 (v1/v2) back block these tests compare against is pinned here as a literal.
 V1_KERNELS_SHA256 = {
     "35": "827a4473fa5858ac98051c88e050a797601a35a530decd9472187d5fd2b89629",
@@ -257,7 +257,7 @@ def test_real_v3_back_grid_and_gb_na(lens):
     # the v3 back block is not the v1 block: a custom list is N/A against the shipped (no back_diopters) file
     assert sha(z["kernels"]) != V1_KERNELS_SHA256[lens]
     assert g.gb_status(bd, False, None) == "N/A"
-    # after REPIN the shipped file would store back_diopters = bd and the pin = this sha: real comparison
+    # now the shipped file would store back_diopters = bd and the pin = this sha: real comparison
     assert g.gb_status(bd, True, bd) is True
 
 

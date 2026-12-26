@@ -1,4 +1,4 @@
-"""TL11: strict per-key lens_id check (helper + F5), with mutation proofs."""
+"""Strict per-key lens_id check (helper + the F5 check), with mutation proofs."""
 from __future__ import annotations
 
 import json
@@ -28,9 +28,7 @@ def _paths(d: Path):
 
 def test_real_tree_passes():
     assert {"35", "50"} <= set(LENS_ARTIFACTS)
-    # the Petzval json (lens_id "petzval35") is not shipped yet, so it is not a registry key: the one allowed stray
-    paths = [p for p in _paths(LENSES) if json.loads(p.read_text()).get("lens_id") != "petzval35" or "petzval35" in LENS_ARTIFACTS]
-    assert rc.lens_id_problems(list(LENS_ARTIFACTS), paths) == []
+    assert rc.lens_id_problems(list(LENS_ARTIFACTS), _paths(LENSES)) == []
 
 
 def test_mutation_dummy_key_reusing_citation_fails(tmp_path):

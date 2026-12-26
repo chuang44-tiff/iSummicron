@@ -1,4 +1,4 @@
-"""P1.9.1 α-blend adversarial tests.
+"""α-blend adversarial tests.
 
 Attacks the per-pixel α(defocus) blend on dtype robustness, HDR headroom
 preservation, D_KNEE_LAYERED edge cases, and peak-mode placement invariants.

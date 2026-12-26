@@ -1,4 +1,4 @@
-"""P1.audit Item 3 — cooperative cancellation token plumbing.
+"""Cooperative cancellation token plumbing.
 
 Verifies that ``render_image()`` polls ``cancel.is_set()`` between
 expensive stages and raises :class:`CancelledError` cleanly.

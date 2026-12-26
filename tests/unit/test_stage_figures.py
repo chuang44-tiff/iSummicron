@@ -92,14 +92,16 @@ tree_4up.jpg tree_lenses_35_50_petzval35.jpg xmas_35_plain_disc.jpg xmas_35_real
 xmas_zoom_input_35_50.jpg xmas_zoom_input_disc_35.jpg report054_crop_lens50.png report054_crop_lens35.png
 report054_detail_vs_distance.png
 """.split()]
+# 0.6.1: the 85 mm replaces the 35 mm Petzval in the lens comparison
+FIGS_061 = [n.replace("petzval35", "petzval85") for n in FIGS_06]
 KITCHEN = ["Demo_input.HEIC", "Demo_portraitmode.HEIC", "Demo_input_before.jpg", "Demo_input_after.jpg",
            "Demo_input_before_edge.jpg", "Demo_input_after_edge.jpg"]
 TREE = ["Demo_tree_input.HEIC", "Demo_tree_portraitmode.HEIC", "Demo_tree_input_before.jpg",
         "Demo_tree_input_after.jpg", "Demo_tree_input_before_edge.jpg", "Demo_tree_input_after_edge.jpg"]
 
 
-def _expected(v: str, photo: list[str], figs: list[str], pages=("isummicron_pipeline.html",)) -> list[str]:
-    extras = [*figs, *pages] if figs else []
+def _expected(v: str, photo: list[str], figs: list[str], pages=("isummicron_pipeline.html",), app=()) -> list[str]:
+    extras = [*figs, *pages, *app] if figs else []
     return [f"isummicron-{v}-py3-none-any.whl", f"isummicron-{v}.tar.gz", *photo, *extras, "SHA256SUMS"]
 
 
@@ -113,9 +115,28 @@ def test_asset_list_05x_is_unchanged(v):
     assert rn.assets(v) == _expected(v, KITCHEN, FIGS_05)
 
 
-@pytest.mark.parametrize("v", ["0.6.0", "{{VERSION}}"])   # the docs' placeholder is the release being prepared
-def test_asset_list_060(v):
-    assert rn.assets(v) == _expected(v, TREE, FIGS_06, ("isummicron_pipeline.html", "isummicron_layers.html"))
+def test_asset_list_060():
+    assert rn.assets("0.6.0") == _expected("0.6.0", TREE, FIGS_06, ("isummicron_pipeline.html", "isummicron_layers.html"))
+
+
+@pytest.mark.parametrize("v", ["0.6.1", "{{VERSION}}"])   # the docs' placeholder is the release being prepared
+def test_asset_list_061(v):
+    app = [f"BokehLab-{v}-arm64.dmg", f"BokehLab-{v}-sources.zip"]
+    assert rn.assets(v) == _expected(v, TREE, FIGS_061, ("isummicron_pipeline.html", "isummicron_layers.html"), app)
+
+
+@pytest.mark.parametrize("v", ["0.6.1", "{{VERSION}}"])
+def test_app_files_are_assets_but_not_figures_or_pages(v):
+    for flag in ("--list-figures", "--list-pages"):
+        out = subprocess.run([sys.executable, str(REL / "render_notes.py"), flag, v], capture_output=True, text=True)
+        assert "BokehLab" not in out.stdout and out.returncode == 0
+    out = subprocess.run([sys.executable, str(REL / "render_notes.py"), "--list-app", v], capture_output=True, text=True)
+    assert out.stdout.split() == [f"BokehLab-{v}-arm64.dmg", f"BokehLab-{v}-sources.zip"]
+
+
+@pytest.mark.parametrize("v", ["0.4.9", "0.5.5", "0.6.0", "0.6.0.1", "0.6.1.dev0"])
+def test_no_app_files_before_061(v):
+    assert rn.app_files(v) == [] and not [n for n in rn.assets(v) if "BokehLab" in n]
 
 
 def test_asset_list_is_version_gated():
@@ -212,8 +233,8 @@ def test_publish_helper_runs_the_verify_step():
 def test_pin_file_is_the_reviewed_page_hash_and_verify_rechecks_it(tmp_path, figdir, page):
     real = (REL / "page.sha256").read_text().splitlines()
     assert [ln for ln in real if ln.strip() and not ln.startswith("#")] == [
-        f"702f0abc1aa8dc6421cc137b3e2af94aeb9cb802847d7873737db7accdd255fc  {PAGE}",
-        f"51914fbbf93f54e65eedff879fcd5e95939645905ce756beb41f694f52b61db5  {LAYERS}",
+        f"463c9a2c0ef68b2ca35f651e9c9e9cc4bb2ae183f152cac3b1e5c942c9b1abec  {PAGE}",
+        f"297d2c0b8f94ec84c7625bc9f20d0061dec6f0c6fd04ac7c5bc382292ed77ea7  {LAYERS}",
     ]
     p, sha = page
     out = tmp_path / "assets"

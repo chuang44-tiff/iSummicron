@@ -1,4 +1,4 @@
-"""s36 W: RenderPool with a fake job_fn (no renders). Real spawn children, event waits, generous timeouts."""
+"""RenderPool with a fake job_fn (no renders). Real spawn children, event waits, generous timeouts."""
 from __future__ import annotations
 
 import os

@@ -3,7 +3,8 @@
 Apply ray-traced 35 mm f/2 point-spread functions (US patent 3,006,249,
 Example II, via optiland) to any input photo. Center stays sharp; edges and
 corners pick up the blur character of the traced lens. `--lens 50` selects the
-50 mm f/2 double-Gauss instead.
+50 mm f/2 double-Gauss, `--lens petzval85` the 85 mm Petzval (US patent
+2,500,046, Fig. 2; only up to 2713 px long edge).
 
 ## Quick start
 
@@ -24,10 +25,13 @@ Output lands in `runs/render/` as both JPEG (q95) and PNG.
    a defocus map from `depth_m` in meters (LiDAR or the depth model),
    partitions the image into 11 back defocus slots (1 in focus plus 10
    blurred, plus 12 front slots since 0.5.3) x
-   12 radial slabs x 8 angular wedges, FFT-convolves each partition with a
-   rotated kernel (P1.0), composites via cos^2 slab taper with partition-of-unity
-   normalization (P1.1), and applies mask weights after convolution to avoid
-   ghost-copy artifacts on extended objects (P1.3).
+   12 radial bins x 64 blended angles (each pixel mixes the two nearest),
+   FFT-convolves each partition with a rotated kernel, blends radially with
+   linear partition-of-unity weights, and applies the weights after convolution
+   to avoid ghost copies of extended objects. At clear depth steps it also
+   renders near and far as separate layers (`edge_layers`). The older 8 hard
+   wedges remain as `wedge_blend="legacy"`, which is still the default of the
+   low-level `render()`.
 
 ### Engines (0.5.2)
 
@@ -78,14 +82,8 @@ opts = RenderOptions.canonical_bench("IMG_6915.HEIC", (0.40, 0.45),
 result = render_image(opts)   # result.output_linear / result.output_u8
 ```
 
-Since Run 6 the canonical bench is the new default look (guided LiDAR depth,
-diopter mapping, input-lut tone). `old_look=True` builds the pre-flip look
-(`CANONICAL_FLAGS_OLD`: linear depth x10, Core Image tone):
-
-```python
-opts = RenderOptions.canonical_bench("IMG_6915.HEIC", (0.40, 0.45),
-                                     old_look=True, return_linear=True, save=False)
-```
+The canonical bench is the default look (guided LiDAR depth, diopter mapping,
+input-lut tone).
 
 `RenderResult.diagnostics.resolved` reports what the `auto` modes resolved to.
 
@@ -93,18 +91,18 @@ When `--out-dir` is omitted, output goes to `./runs/render` under the
 current working directory.
 
 The renderer works in linear light internally (sRGB decode on input, re-encode
-on output) and uses `scipy.signal.fftconvolve` per depth slab.
+on output) and convolves with FFTs (`scipy.fft`) per depth slab.
 
 ## What the output looks like
 
-- **Center** stays sharp -- the defocus map is 0 at image center, so the
-  kernel there is a near-delta (identity).
+- **The focus plane** (the tapped or nearest subject) stays sharp: its kernel
+  is a single-pixel delta at every field radius.
 - **Edges and corners** pick up progressive blur shaped by the ray-traced PSF kernels
   (optiland). The blur is not a
   uniform Gaussian; it carries the asymmetric coma character of the traced lens,
   with tails pointing radially outward (P1.0 kernel rotation).
 - Transitions are smooth thanks to triangular-weight blending across the defocus
-  slots (11 back, plus 12 front since 0.5.3) combined with cos^2 slab taper across 12 radial slabs (P1.1), both with
+  slots (11 back, plus 12 front since 0.5.3) combined with linear blending across 12 radial bins, both with
   partition-of-unity normalization.
 
 ## Tensor evolution
@@ -153,7 +151,7 @@ fraction.
 
 **Note:** an earlier measured-PSF tensor `(6, 4, 129, 129)` came from the
 removed measured-PSF pipeline (recoverable from tag `shelved-corpus-pipeline-v1`).
-The live tensors are the two optiland ones in `_artifacts/`.
+The live tensors are the three optiland ones in `_artifacts/`.
 
 **Future — multi-focus-distance bank (P1.6):** 5 tensors at different
 focus distances (0.7 m, 1.5 m, 3 m, 5 m, infinity). Tap-to-focus picks the
@@ -171,7 +169,7 @@ The 4D tensor stores `corpus_ref_long_edge`. The live tensors use
 5712 (iPhone long edge); the legacy corpus tensor used 5976 (M10 long edge).
 At render time, `pix_scale = max(H, W) / corpus_ref_long_edge` shrinks the
 183x183 (shipped) or 129x129 (legacy) kernels to the correct size for the working
-image (e.g. ~44x44 at 2048px). The fallback default of 5976 fires a `load_tensor`
+image (e.g. 67x67 at 2048px). The fallback default of 5976 fires a `load_tensor`
 warning when the tensor lacks the `corpus_ref_long_edge` key. The FFT pad size
 is derived dynamically from the scaled kernel rather than hardcoded.
 
@@ -182,18 +180,13 @@ is derived dynamically from the scaled kernel rather than hardcoded.
 - **No LoCA (longitudinal chromatic aberration).** The same grayscale kernel
   is applied to R, G, and B identically. The green/magenta fringing
   Summicron shows at wide apertures is not modeled.
-- **Per-pixel kernel rotation (P1.0, shipped 2026-04-15).** Each radial slab is
-  partitioned into N_ANG=8 angular wedges (45° each). The kernel for each wedge
-  is rotated by `-(theta + 90°)` from the tensor's native UP direction to follow
-  the pixel's azimuth. Delta kernels (peak > 0.5 of L1) skip
-  rotation; all 8 angular masks collapse into one FFT (angular merge, P1.1).
-  Render time vs. pre-rotation: ~6× at 5712 px (334s vs 55s); working res
-  (~2000×3000) is ~28s.
-- **Slab-boundary ring artifact (fixed P1.1, shipped 2026-04-15).** Hard
-  binary slab masks produced brightness/sharpness steps at each radial boundary.
-  Replaced with cos^2 taper (half-width 0.5 slab-widths) with partition-of-unity
-  normalization. A small residual seam (~38× 2nd-deriv vs median, pre-existing)
-  remains at slab edges; tracked for P2 per-pixel interpolation.
+- **Kernel rotation.** The kernel is rotated by `-(theta + 90°)` from the
+  tensor's native UP direction to follow the pixel's azimuth, in 64 angles with
+  each pixel blending the two nearest (`wedge_blend="linear"`). This is a blend,
+  not an exact per-pixel rotation. `wedge_blend="legacy"` keeps 8 hard 45°
+  wedges. The in-focus delta node needs no rotation.
+- **Radial bins.** The 12 traced radii are blended with linear
+  partition-of-unity weights.
 - **Convolve-then-blend order (fixed P1.3, shipped 2026-04-16).** Prior
   architecture multiplied the mask into the image before FFT, cutting extended
   objects along slab/wedge boundaries and producing ghost copies ("double oval"
@@ -204,8 +197,9 @@ is derived dynamically from the scaled kernel rather than hardcoded.
   center. These are now selected for off-axis pixels on flat-defocus fixtures
   after P0.2. A `RuntimeWarning` fires when a flat-zero defocus map is
   detected. Fix tracked as P0.1 follow-up F1.
-- **Memory guard.** Images above 36 MP (6000x6000) are rejected to keep
-  RAM usage reasonable on the reference NumPy path.
+- **Largest size.** 24 MP (5712 x 4284) is the largest supported size: the
+  kernels are never enlarged, so a longer edge than about 6012 px is refused
+  (use `--downres 5712`). A memory budget guard also applies.
 
 ## Tensor export contract
 

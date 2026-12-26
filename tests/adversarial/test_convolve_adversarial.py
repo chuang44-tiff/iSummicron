@@ -149,7 +149,7 @@ class TestUnnormalizedKernel:
         sz = 64
         img = np.full((sz, sz, 3), 0.5, dtype=np.float32)
         tensor = _make_unnormalized_tensor(scale=2.0)
-        # P1.audit Item 5: energy gate assert→RuntimeError.
+        # energy gate raises RuntimeError, not assert.
         with pytest.raises((AssertionError, RuntimeError), match="energy ratio"):
             render_with_defocus(img, tensor)
 
@@ -315,7 +315,7 @@ class TestBilinearWeightsBoundary:
 
 
 # ===================================================================
-# Day 5 Adversarial: Bilinear interpolation attack vectors
+# Adversarial: Bilinear interpolation attack vectors
 # ===================================================================
 
 from summicron.render.convolve import _bilinear_weights
@@ -345,7 +345,7 @@ def _make_smooth_blur_tensor(ksize: int = 129) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# AV1: Bilinear weight edge cases
+# Bilinear weight edge cases
 # ---------------------------------------------------------------------------
 
 class TestBilinearWeightEdgeCases:
@@ -378,7 +378,7 @@ class TestBilinearWeightEdgeCases:
         assert abs(sum(weights) - 1.0) < 1e-6
 
     def test_weights_d_val_zero_returns_four_corners(self):
-        """Post v2 OTF-norm (spec §6), d_val=0.0 returns all 4 bilinear
+        """Post v2 OTF-norm, d_val=0.0 returns all 4 bilinear
         corners; the former delta-kernel guard has been removed because
         ``kernels[0, 0]`` is now an exact delta by construction.
         """
@@ -401,7 +401,7 @@ class TestBilinearWeightEdgeCases:
 
 
 # ---------------------------------------------------------------------------
-# AV2: Kernel blending with zero-energy bin
+# Kernel blending with zero-energy bin
 # ---------------------------------------------------------------------------
 
 class TestKernelBlendZeroEnergy:
@@ -419,7 +419,7 @@ class TestKernelBlendZeroEnergy:
             _out_u8, out_lin = render_with_defocus(img, tensor)
             assert not np.any(np.isnan(out_lin)), "NaN from zero-kernel bin blend"
         except (AssertionError, RuntimeError) as e:
-            # P1.audit Item 5: energy/NaN gates assert→RuntimeError.
+            # energy/NaN gates raise RuntimeError, not assert.
             if "energy ratio" in str(e) or "NaN" in str(e):
                 pass  # Expected: zero kernels break conservation OR trip NaN gate
             else:
@@ -427,7 +427,7 @@ class TestKernelBlendZeroEnergy:
 
 
 # ---------------------------------------------------------------------------
-# AV3: MANDATORY wrong-polarity fixtures
+# MANDATORY wrong-polarity fixtures
 # ---------------------------------------------------------------------------
 
 class TestWrongPolarityBrightOnDim:
@@ -507,7 +507,7 @@ class TestWrongPolarityDimOnBright:
 
 
 # ---------------------------------------------------------------------------
-# AV4: Defocus map extremes (flat zero / flat 1.0)
+# Defocus map extremes (flat zero / flat 1.0)
 # ---------------------------------------------------------------------------
 
 class TestDefocusMapExtremes:
@@ -539,7 +539,7 @@ class TestDefocusMapExtremes:
 
 
 # ---------------------------------------------------------------------------
-# AV5: Single-bin tensor (R=1, D=1)
+# Single-bin tensor (R=1, D=1)
 # ---------------------------------------------------------------------------
 
 class TestSingleBinTensor:
@@ -588,7 +588,7 @@ class TestSingleBinTensor:
 
 
 # ---------------------------------------------------------------------------
-# AV6: Non-square tall narrow image with bilinear
+# Non-square tall narrow image with bilinear
 # ---------------------------------------------------------------------------
 
 class TestTallNarrowImageBilinear:

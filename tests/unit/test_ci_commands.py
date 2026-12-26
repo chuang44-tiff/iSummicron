@@ -26,6 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Privacy check
+        run: python tests/privacy_check.py
+
       # Editable install.
       - name: Install
         run: python -m pip install -e ".[heic,dev]"
@@ -42,6 +45,7 @@ jobs:
 
 
 def test_extracts_install_fast_and_env():
+    assert cc.step_run(SAMPLE, "Privacy check") == "python tests/privacy_check.py"
     assert cc.step_run(SAMPLE, "Install") == 'python -m pip install -e ".[heic,dev]"'
     assert cc.step_run(SAMPLE, "FAST suite") == 'python -m pytest tests/ -m "not slow" -n auto --dist loadfile -q -rs'
     assert cc.step_run(SAMPLE, "Provenance") == 'python -c "import summicron"'
@@ -90,15 +94,28 @@ def test_uncovered_run_step_fails_closed(extra):
 
 @pytest.mark.parametrize("rel", [".github/workflows/ci.yml", "release/public-overlay/.github/workflows/ci.yml"])
 def test_repo_ci_yml_is_covered(rel):
-    txt = (Path(__file__).resolve().parents[2] / rel).read_text()
-    for name in cc.STEP_NAMES.values():
+    path = Path(__file__).resolve().parents[2] / rel
+    txt = path.read_text()
+    names = list(cc.STEP_NAMES.values())
+    # The public workflow is release/public-overlay/ in dev. The dev workflow has no privacy step
+    # (the dev tree is private and is not meant to pass it).
+    if not rel.startswith("release/"):
+        names.remove("Privacy check")
+        assert "Privacy check" not in txt
+    for name in names:
         assert cc.step_run(txt, name)
     assert "pip install" in cc.step_run(txt, "Install")
     assert "pytest" in cc.step_run(txt, "FAST suite")
     cc.check_covered(txt)
 
 
-@pytest.mark.parametrize("failing", [None, "Provenance", "Lint"])
+def test_public_privacy_step_runs_between_setup_python_and_install():
+    txt = (Path(__file__).resolve().parents[2] / "release/public-overlay/.github/workflows/ci.yml").read_text()
+    assert cc.step_run(txt, "Privacy check") == "python tests/privacy_check.py"
+    assert txt.index("actions/setup-python") < txt.index("- name: Privacy check") < txt.index("- name: Install")
+
+
+@pytest.mark.parametrize("failing", [None, "Privacy check", "Provenance", "Lint"])
 def test_ci_local_runs_steps_in_order_and_stops_on_failure(tmp_path, failing):
     """Real ci_local.sh on a tiny stage: the steps are `echo`s and the venv is faked, nothing is installed."""
     stage = tmp_path / "stage"
@@ -116,10 +133,11 @@ def test_ci_local_runs_steps_in_order_and_stops_on_failure(tmp_path, failing):
     ran = [ln[4:] for ln in r.stdout.splitlines() if ln.startswith("ran-")]
     if failing is None:
         assert r.returncode == 0, r.stderr
-        assert ran == ["install", "provenance", "lint", "fast"]
+        assert ran == ["privacy", "install", "provenance", "lint", "fast"]
         assert "== ci_local: PASSED" in r.stdout
     else:
         assert r.returncode == 1
         assert f"ci_local: {failing} step failed" in r.stderr
-        assert ran == {"Provenance": ["install"], "Lint": ["install", "provenance"]}[failing]
+        assert ran == {"Privacy check": [], "Provenance": ["privacy", "install"],
+                       "Lint": ["privacy", "install", "provenance"]}[failing]
         assert "== ci_local: fast:" not in r.stdout

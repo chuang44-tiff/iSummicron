@@ -1,7 +1,7 @@
-"""Adversarial probes of the s36 progress redesign (RULINGS 2026-12-05), page logic run in JavaScriptCore.
+"""Adversarial probes of the GUI progress redesign, page logic run in JavaScriptCore.
 
-Tests named ``test_F1_*`` are regression guards for findings the Adversarial round raised and the fix round fixed
-(F1: an instant or sub-second finish must not become the expected time, and "longer than usual" never says 0 s).
+Tests named ``test_F1_*`` are regression guards for a bug that was fixed:
+an instant or sub-second finish must not become the expected time, and "longer than usual" never says 0 s.
 The rest guard edges the unit tests do not cover (strings both ways, the text fence on the new
 sentences, time-left monotonicity, learning hygiene).
 """
@@ -60,7 +60,7 @@ def test_time_left_never_increases_as_time_passes(js):
 
 
 def test_F1_longer_than_usual_never_says_0_s(js):
-    """Finding F1 symptom. A learned expected time under 1 s (an instant held export, a cached result) makes the first tick read
+    """Symptom of that bug. A learned expected time under 1 s (an instant held export, a cached result) makes the first tick read
     'longer than usual, 0 s'. The 'never 0' rule covers 'left' only; floor(elapsed) gives 0 here."""
     t = js("PROG.timeLeft(0.05, 0.3)")
     assert not (t["id"] == "longer" and t["n"] == 0), _sentence(js, t)
@@ -86,7 +86,7 @@ def test_learn_is_per_key_no_leak_across_kinds_or_sizes(js):
 
 
 def test_F1_a_sub_second_finish_does_not_become_the_expected_time(js):
-    """Finding F1 (wiring, not a prescribed fix): onDone learns runSecs(run) for every finished run. The bridge answers an export from a held result with
+    """The same bug (wiring, not a prescribed fix): onDone learns runSecs(run) for every finished run. The bridge answers an export from a held result with
     elapsedS 0.0 (bridge.py _finish_instant), so wall time is the bridge round trip (~0.1 s). learn() accepts it, and
     the next real export starts at 92 % and 'longer than usual'. Window probe 'instant' shows it end to end."""
     v = js("(() => { const st = {}; PROG.learn(st, 'export:full', 0.08); return PROG.expectedFor(st, 'export:full'); })()")
@@ -94,7 +94,7 @@ def test_F1_a_sub_second_finish_does_not_become_the_expected_time(js):
 
 
 def test_extreme_elapsed_is_not_learned(js):
-    """F4: a run that took 10 h (the machine slept) leaves the previous value or the seed (preview stays 9 s)."""
+    """A run that took 10 h (the machine slept) leaves the previous value or the seed (preview stays 9 s)."""
     t = js("(() => { const st = {}; PROG.learn(st, 'preview', 36000); return PROG.timeLeft(PROG.expectedFor(st, 'preview'), 0); })()")
     assert t == {"id": "left", "n": 9}
     v = js("(() => { const st = {preview: 4.2}; PROG.learn(st, 'preview', 36000); return PROG.expectedFor(st, 'preview'); })()")

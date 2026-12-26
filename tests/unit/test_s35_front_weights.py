@@ -1,4 +1,4 @@
-"""s35 A4: front slab weights (c = -z partition, no hidden clamp)."""
+"""Front slab weights (c = -z partition, no hidden clamp)."""
 from __future__ import annotations
 
 import numpy as np

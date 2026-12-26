@@ -1,9 +1,9 @@
-"""Adversarial tests for Item B (tap-to-focus + wrap-around) — EXTENDED.
+"""Adversarial tests for tap-to-focus + wrap-around, extended.
 
-Targets edge cases the Coder's happy-path file (test_tap_to_focus_adversarial)
+Targets edge cases the happy-path file (test_tap_to_focus_adversarial)
 does NOT cover:
 
-  - MANDATORY wrong-polarity fixture (Day-1 post-mortem rule)
+  - MANDATORY wrong-polarity fixture
   - Wrap-around invariant on extreme synthetic ranges (0.01m to 1000m)
   - Wrap math correctness with hand-computed expected values
   - Corner taps (0,0), (1,1)
@@ -32,7 +32,7 @@ FOCUS_M = 0.7
 
 
 # ---------------------------------------------------------------------------
-# MANDATORY: wrong-polarity fixture (Day-1 post-mortem #1)
+# MANDATORY: wrong-polarity fixture
 # ---------------------------------------------------------------------------
 
 @pytest.mark.xfail(
@@ -65,7 +65,7 @@ def test_wrong_polarity_depth_should_warn():
 # ---------------------------------------------------------------------------
 
 def test_wrap_invariant_extreme_range():
-    """Synthetic depth from 0.01m to 1000m — after shift, ALL pixels >= focus."""
+    """Synthetic depth from 0.01m to 1000m: after shift, ALL pixels >= focus."""
     rng = np.random.default_rng(seed=1)
     # Log-spaced extreme range
     depth_m = np.exp(rng.uniform(np.log(0.01), np.log(1000.0), size=(50, 50))).astype(np.float32)
@@ -111,7 +111,7 @@ def test_wrap_math_hand_computed():
 
 
 # ---------------------------------------------------------------------------
-# Corner taps: (0,0) and (1,1) — 3x3 patch must handle borders
+# Corner taps: (0,0) and (1,1): 3x3 patch must handle borders
 # ---------------------------------------------------------------------------
 
 def test_tap_corner_top_left():
@@ -192,8 +192,8 @@ def test_all_nan_depth_returns_flat_focus():
 
 # ---------------------------------------------------------------------------
 # Closest-pixel-tap reproducibility vs. None-fallback
-# Spec: "with --focus-xy omitted (closest-subject fallback), output should
-#  match what probe-round-4 reports". So: tap=None should equal tap @ p2 location.
+# Expected: "with --focus-xy omitted (closest-subject fallback), output should
+#  match the earlier probe result". So: tap=None should equal tap @ p2 location.
 # ---------------------------------------------------------------------------
 
 def test_none_tap_matches_p2_anchor_value():
@@ -215,7 +215,7 @@ def test_none_tap_matches_p2_anchor_value():
 
 # ---------------------------------------------------------------------------
 # Library-API drift sentinel: scipy.ndimage.median_filter signature pinned
-# (production currently uses np.median, not median_filter, but spec mentions it.)
+# (production currently uses np.median, not median_filter.)
 # ---------------------------------------------------------------------------
 
 def test_scipy_median_filter_signature_stable():
@@ -223,7 +223,7 @@ def test_scipy_median_filter_signature_stable():
     import scipy.ndimage as ndi
     sig = inspect.signature(ndi.median_filter)
     params = list(sig.parameters.keys())
-    # Required+common kwargs that the codebase or spec might rely on:
+    # Required+common kwargs that the codebase might rely on:
     for required in ("input", "size", "footprint", "mode"):
         assert required in params, (
             f"scipy.ndimage.median_filter dropped {required!r}; signature now: {params}"

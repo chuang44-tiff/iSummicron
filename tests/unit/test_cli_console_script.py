@@ -1,4 +1,4 @@
-"""CLI console-script surface (P1.audit Item 2 + Item 9 exit propagation).
+"""CLI console-script surface (entry points and exit-code propagation).
 
 In-process tests against ``summicron.cli.build_parser()`` and ``main()``;
 one slow subprocess test exercises the installed entry point's ``--help``
@@ -26,7 +26,7 @@ def test_eval_help_succeeds() -> None:
     """``isummicron eval --help`` exits 0."""
     from summicron.cli import main
 
-    # P1.audit Item 2 fix-round (F1): main() intercepts eval BEFORE
+    # main() intercepts eval BEFORE
     # parse_args because argparse.REMAINDER does not capture flag-like
     # tokens before a positional. The intercept routes argv[1:] to
     # eval.__main__.main, whose own argparse handles --help (sys.exit(0)).
@@ -38,8 +38,8 @@ def test_eval_help_succeeds() -> None:
 def test_eval_passthrough_natural_form(monkeypatch) -> None:
     """``isummicron eval --input X --rendered Y --output Z`` reaches eval.__main__.main.
 
-    Adversarial F1 (BLOCKING): the spec § Item 2 acceptance criterion
-    cites this exact natural form as working. argparse.REMAINDER does
+    This exact natural form must work.
+    argparse.REMAINDER does
     NOT capture flag-like tokens before a positional, so the previous
     REMAINDER-based plumbing failed at the parent parser. main() now
     intercepts argv[0] == "eval" before parse_args.
@@ -81,7 +81,7 @@ def test_eval_error_returns_2(monkeypatch) -> None:
 
 
 def test_subcommands_are_render_and_eval_only() -> None:
-    """SHIP-3: the shelved subcommands are gone; only render/eval remain (plus s36's gui)."""
+    """The shelved subcommands are gone; only render/eval remain (plus gui)."""
     import argparse
 
     from summicron.cli import build_parser

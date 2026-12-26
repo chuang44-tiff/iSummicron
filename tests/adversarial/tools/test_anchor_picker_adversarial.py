@@ -1,8 +1,8 @@
-"""Adversarial tests for the GUI anchor picker (P1.10).
+"""Adversarial tests for the GUI anchor picker.
 
-Targets the Coder's own "weak spots" report + additional angles surfaced by
-probing the actual code. Per Day-1 post-mortem: ships at least one wrong-polarity
-fixture for the co-planar depth probe gate.
+Targets known weak spots plus additional angles surfaced by probing the
+actual code. Ships at least one wrong-polarity fixture for the co-planar
+depth probe gate.
 
 All tests here poke the pure-compute helpers (``probe_depth``,
 ``emit_canonical_command``, ``_normalize_click``, ``_read_exif_orientation``).
@@ -10,7 +10,7 @@ GUI interaction (matplotlib event synthesis) is exercised where feasible.
 
 Test naming convention:
     test_*  -> negative-space probe: verifies current behavior is correct.
-    xfail   -> genuine bug; Coder fix-round needs to repair.
+    xfail   -> genuine bug that needs repair.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from summicron.tools.anchor_picker import (
 
 
 # ---------------------------------------------------------------------------
-# MANDATORY wrong-polarity / asymmetry fixture (Day-1 post-mortem requirement)
+# MANDATORY wrong-polarity / asymmetry fixture
 # ---------------------------------------------------------------------------
 
 def _make_depth(center_val: float, ring_val: float, h: int = 256, w: int = 256,
@@ -44,11 +44,11 @@ def _make_depth(center_val: float, ring_val: float, h: int = 256, w: int = 256,
 
 
 def test_coplanar_warn_polarity_invariant_symmetric_case():
-    """MANDATORY per Day-1 post-mortem: co-planar warn must fire for BOTH
+    """MANDATORY: co-planar warn must fire for BOTH
     center<annulus AND center>annulus when |delta|<0.05.
 
-    Spec says the threshold is on |center - annulus|, so both polarities are
-    equivalent. This test catches the bug where the Coder writes
+    The threshold is on |center - annulus|, so both polarities are
+    equivalent. This test catches the bug where the code writes
     ``(center - annulus) < 0.05`` (signed) instead of ``abs(...) < 0.05``.
     """
     # Case A: subject (center) darker/closer than surround
@@ -69,7 +69,7 @@ def test_coplanar_warn_polarity_equal_case():
 
 
 # ---------------------------------------------------------------------------
-# Threshold boundary (Coder weak-spot #2): strict `<` 0.05 and float32 drift
+# Threshold boundary: strict `<` 0.05 and float32 drift
 # ---------------------------------------------------------------------------
 
 @pytest.mark.xfail(
@@ -105,7 +105,7 @@ def test_coplanar_threshold_clearly_outside_window_silent():
 
 
 # ---------------------------------------------------------------------------
-# Coder weak-spot #5: LiDAR clip floor (extract_lidar_depth clips to [0.1, 1e3])
+# LiDAR clip floor (extract_lidar_depth clips to [0.1, 1e3])
 # ---------------------------------------------------------------------------
 
 @pytest.mark.xfail(
@@ -135,7 +135,7 @@ def test_coplanar_does_not_warn_at_zero_depth_sentinel():
 
 
 # ---------------------------------------------------------------------------
-# Coder weak-spot #1: edge / corner clicks
+# Edge / corner clicks
 # ---------------------------------------------------------------------------
 
 def test_corner_click_at_0_0_returns_finite_report():
@@ -187,7 +187,7 @@ def test_image_smaller_than_annulus_outer_radius():
 
 
 # ---------------------------------------------------------------------------
-# Coder weak-spot: dict contract (keys + types)
+# Dict contract (keys + types)
 # ---------------------------------------------------------------------------
 
 def test_probe_depth_dict_contract():
@@ -204,7 +204,7 @@ def test_probe_depth_dict_contract():
 
 
 # ---------------------------------------------------------------------------
-# Coder weak-spot #3: perf floor on annulus ogrid allocation (information only)
+# Perf floor on annulus ogrid allocation (information only)
 # ---------------------------------------------------------------------------
 
 def test_probe_depth_perf_floor_on_realistic_image():
@@ -289,7 +289,7 @@ def test_emit_canonical_handles_path_with_spaces_does_not_crash():
 def test_emit_canonical_output_line_count_stable():
     """The template is 5 lines joined by \\\\\\n. Count must stay stable."""
     cmd = emit_canonical_command("p.HEIC", 0.5, 0.75)
-    # HYG-0 item 2: --tensor dropped, flags on one line -> 5 logical lines.
+    # --tensor is not emitted and flags sit on one line -> 5 logical lines.
     assert cmd.count("\\\n") == 4  # 4 continuations between 5 logical lines
 
 
@@ -312,7 +312,7 @@ def test_normalize_click_is_identity_on_fraction():
 
 
 # ---------------------------------------------------------------------------
-# EXIF reader robustness (weak-spot: corrupt / missing EXIF)
+# EXIF reader robustness (corrupt / missing EXIF)
 # ---------------------------------------------------------------------------
 
 def test_exif_reader_missing_file_returns_one():
@@ -334,7 +334,7 @@ def test_exif_reader_jpeg_with_orientation_6():
     """JPEG with explicit EXIF Orientation=6 reads back as 6.
 
     This is the first test linking the _orientation.py table to on-disk bits.
-    Coder weak-spot #4 was that the 8-way roundtrip is self-consistent only.
+    The 8-way roundtrip alone is only self-consistent.
     """
     from PIL import Image
     with tempfile.TemporaryDirectory() as td:
@@ -375,8 +375,8 @@ def test_exif_reader_empty_bytes_returns_one():
 def test_orientation_forward_table_matches_pil_exif_transpose():
     """Forward test: for each EXIF orientation 1..8, apply PIL.ImageOps
     exif_transpose and verify the display->storage map agrees with the pixel
-    layout change. This catches the dead-code weak-spot: previously the
-    orientation table was only verified self-consistently via roundtrip.
+    layout change. This catches a dead-code weak spot: the orientation table
+    must not be verified only self-consistently via roundtrip.
 
     Setup: a 6x4 storage image with a bright pixel at (row=0, col=3). After
     EXIF transpose, a click on the display pixel containing that bright
@@ -428,7 +428,7 @@ def test_orientation_forward_table_matches_pil_exif_transpose():
 
 def test_canonical_template_has_all_required_flags():
     """Regression: the template must carry every flag from runs/vibe_bench/README.md."""
-    # HYG-0 item 2: --tensor intentionally absent (default wheel tensor).
+    # --tensor intentionally absent (default wheel tensor).
     required = ("--image", "--depth-source",
                 "--downres", "--focus-xy", "--hdr-source",
                 "--output")
@@ -437,7 +437,7 @@ def test_canonical_template_has_all_required_flags():
 
 
 def test_canonical_template_follows_canonical_flags():
-    """Run 6: the template is built from CANONICAL_FLAGS (no --depth-scale 10)."""
+    """The template is built from CANONICAL_FLAGS (no --depth-scale 10)."""
     from summicron.render._bench import CANONICAL_FLAGS
     assert " ".join(CANONICAL_FLAGS) in CANONICAL_TEMPLATE
     assert "--depth-scale" not in CANONICAL_TEMPLATE
@@ -449,7 +449,7 @@ def test_canonical_template_has_no_psf_norm():
 
 
 # ---------------------------------------------------------------------------
-# Subprocess smoke test (weak-spot #6: missing importorskip)
+# Subprocess smoke test (missing importorskip)
 # ---------------------------------------------------------------------------
 
 def test_no_show_smoke_has_pillow_heif_guard():
@@ -532,8 +532,8 @@ def test_on_click_guards_none_xdata():
 
 
 # ---------------------------------------------------------------------------
-# Co-planar warn text UX (flagged in task brief)
-# ---------------------------------------------------------------------------
+# Co-planar warn text UX
+# Co-planar warn text UX
 
 @pytest.mark.xfail(
     strict=True,
@@ -548,12 +548,12 @@ def test_coplanar_warn_text_distinguishes_uniform_surface():
     the warning text should identify this as 'uniform surface', not 'subject
     may not isolate'.
 
-    Today the spec only carries one warn string. This xfail documents the
-    UX improvement for the next round.
+    Today there is only one warn string. This xfail documents the
+    UX improvement.
     """
     # We can't read the main()'s stdout without spawning a subprocess, so
     # we probe the intent by asserting the warning payload in probe_depth's
-    # output carries a distinguishing flag. The Coder would need to add a
+    # output carries a distinguishing flag. That would need a
     # key like 'uniform_surface_warn' to the dict.
     depth = np.full((256, 256), 0.46, dtype=np.float32)
     out = probe_depth(depth, px=128, py=128)

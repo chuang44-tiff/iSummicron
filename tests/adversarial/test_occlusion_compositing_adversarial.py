@@ -1,14 +1,13 @@
-"""R-occlusion-layering (HALO-ONLY) — ADVERSARIAL hardening tests.
+"""Occlusion compositing (halo only): ADVERSARIAL hardening tests.
 
-These tests attack the surfaces the Coder's ``test_occlusion_compositing.py``
-suite does NOT cover. They target the premultiplied-OVER compositor in
-``summicron.render._layered_composite`` (the entire ON branch):
+These tests attack the surfaces ``test_occlusion_compositing.py``
+does NOT cover. They target the premultiplied-OVER compositor in
 
-  * wrong-polarity matte (MANDATORY per Day-1 post-mortem) — the inverted-
+  * wrong-polarity matte (MANDATORY): the inverted-
     opacity bug class;
   * selector behaviour on noisy / in-focus depth (the load-bearing real-LiDAR
     correctness risk);
-  * connected hair-region near-zero-α (beyond the Coder's single-pixel probe);
+  * connected hair-region near-zero-α (beyond the single-pixel probe);
   * OVER fold ordering proven via a swap fixture (not order-blind);
   * EDT disocclusion degeneracy (empty / full / single-valid mattes);
   * 3-slab junction coverage partition;
@@ -17,7 +16,7 @@ suite does NOT cover. They target the premultiplied-OVER compositor in
 
 Genuine bugs are marked ``@pytest.mark.xfail(reason="BUG: ...")``.
 
-ALL tests run against the dev tree — verified to import
+ALL tests run against the dev tree: verified to import
 ``summicron.render._layered_composite`` (the NEW module). Run with:
 ``PYTHONPATH=<repo> conda run -n isummicron pytest <this file> -p no:xdist``.
 """
@@ -82,7 +81,7 @@ def _over_unpremult(layers):
     """Replicate the helper's back-to-front premult OVER + Kosloff-Barsky
     un-premult on a list of ``(alpha (H,W), color (H,W,3))`` ordered near→far.
 
-    Mirrors `_layered_composite` lines 430-439 EXACTLY:
+    Mirrors `_layered_composite` EXACTLY:
         one_minus_acc = (1 - acc_a)[..., None]
         acc_c += one_minus_acc * (alpha * color)   # premultiplied layer
         acc_a += (1 - acc_a) * alpha
@@ -100,7 +99,7 @@ def _over_unpremult(layers):
 
 
 # ===========================================================================
-# SURFACE 1 (MANDATORY) — wrong-polarity matte
+# SURFACE 1 (MANDATORY): wrong-polarity matte
 # ===========================================================================
 
 
@@ -121,14 +120,13 @@ class TestWrongPolarityMatte:
         assert np.allclose(acc_a, 1.0)
 
     def test_matte_partition_guard_fires_on_flipped_sense(self, monkeypatch):
-        """R-occlusion round-2 (xfail removed — now GUARDED): the compositor
+        """Now GUARDED: the compositor
         gained an explicit matte-polarity/partition guard. ``_layered_composite``
         raises ``RuntimeError`` when the hard nearest-slab interior matte fails
-        to partition the frame (Σ_d H_d ≢ 1) — exactly what a flipped matte
+        to partition the frame (Σ_d H_d ≢ 1), exactly what a flipped matte
         sense (``argmin`` for ``argmax``, ``1 − H_d``, wrong polarity) produces.
         So a future refactor that inverts the matte fails LOUDLY instead of
-        silently bleeding background through the subject (the Day-1 post-mortem
-        bug class). We simulate the flip by corrupting the module's ``argmax``
+        silently bleeding background through the subject. We simulate the flip by corrupting the module's ``argmax``
         to a degenerate out-of-range map (Σ_d H_d collapses to 0) and assert
         the guard fires."""
         img = _img(96, 96, seed=3)
@@ -165,14 +163,14 @@ class TestWrongPolarityMatte:
 
 
 # ===========================================================================
-# SURFACE 2 — selector on noisy / in-focus depth (real-LiDAR risk)
+# SURFACE 2: selector on noisy / in-focus depth (real-LiDAR risk)
 # ===========================================================================
 
 
 class TestSelectorNoisyDepth:
     def test_far_noisy_flat_not_silhouette(self):
         """A FAR flat surface (~3 m) with LiDAR-grade noise must NOT read as a
-        silhouette — depth_ref normalisation keeps the ratio small. (Holds.)"""
+        silhouette; depth_ref normalisation keeps the ratio small. (Holds.)"""
         rng = np.random.default_rng(0)
         h, w = 96, 96
         depth = np.full((h, w), 3.0, np.float32) + rng.normal(0, 0.05, (h, w)).astype(np.float32)
@@ -187,22 +185,21 @@ class TestSelectorNoisyDepth:
         """A FLAT in-focus 0.5 m subject with REALISTIC LiDAR noise must stay
         regime-a (s≈0).
 
-        round-2 RE-SCOPE (xfail removed): the round-1 version of this test used
-        ``rng.normal(0, 0.05)`` — 5 % pixel-to-pixel depth noise on a 0.5 m
-        subject, ~10× higher than real iPhone LiDAR. The real-data probe
-        (probe-round-1.md) measured the selector on the ACTUAL scaled LiDAR
-        depth ``render()`` uses and found regime-b at 0.33 % / 0.0077 % — the
+        The first version of this test used
+        ``rng.normal(0, 0.05)``: 5 % pixel-to-pixel depth noise on a 0.5 m
+        subject, ~10× higher than real iPhone LiDAR. A real-data probe
+        measured the selector on the ACTUAL scaled LiDAR
+        depth ``render()`` uses and found regime-b at 0.33 % / 0.0077 %: the
         selector does NOT over-fire on real depth. The 35 % over-fire was a
         synthetic-fixture artifact of the inflated noise σ (the ratio
         |∇depth|/depth_ref is scale-invariant, so ``depth_scale`` does not
-        change it — the driver is the unrealistic relative noise). The locked
-        spec's SECONDARY-2 instruction was explicit: do NOT retune the selector
-        (real-data behaviour is correct); rewrite the fixture to realistic
-        scale. With LiDAR-grade σ≈0.5 % the selector correctly stays quiet."""
+        change it; the driver is the unrealistic relative noise). So do NOT
+        retune the selector (real-data behaviour is correct); the fixture uses
+        a realistic scale. With LiDAR-grade σ≈0.5 % the selector correctly stays quiet."""
         rng = np.random.default_rng(7)
         h, w = 96, 96
-        # σ = 0.0025 m (0.5 % of 0.5 m) — representative iPhone LiDAR noise,
-        # vs the round-1 0.05 m (10×-inflated) synthetic artifact.
+        # σ = 0.0025 m (0.5 % of 0.5 m), representative iPhone LiDAR noise,
+        # vs the first version's 0.05 m (10×-inflated) synthetic artifact.
         depth = np.full((h, w), 0.5, np.float32) + rng.normal(0, 0.0025, (h, w)).astype(np.float32)
         dmap = np.full((h, w), 0.02, np.float32)  # essentially in focus
         s = _LC.compute_edge_selector(depth, dmap, pad=16)
@@ -226,7 +223,7 @@ class TestSelectorNoisyDepth:
 
 
 # ===========================================================================
-# SURFACE 3 — connected hair-region near-zero-α (beyond single pixel)
+# SURFACE 3: connected hair-region near-zero-α (beyond single pixel)
 # ===========================================================================
 
 
@@ -264,7 +261,7 @@ class TestConnectedHairAlpha:
 
 
 # ===========================================================================
-# SURFACE 4 — OVER fold ordering (swap fixture proves not order-blind)
+# SURFACE 4: OVER fold ordering (swap fixture proves not order-blind)
 # ===========================================================================
 
 
@@ -284,7 +281,7 @@ class TestOverFoldOrdering:
 
     def test_swap_order_changes_result(self):
         """Swap fixture: if the order is reversed (far in front), the result
-        MUST differ — proves the OVER test above is not order-blind. A test
+        MUST differ: proves the OVER test above is not order-blind. A test
         that passed under arbitrary pixel rearrangement would be worthless."""
         h, w = 16, 16
         a = np.zeros((h, w, 3), np.float32); a[..., 1] = 1.0
@@ -304,7 +301,7 @@ class TestOverFoldOrdering:
 
 
 # ===========================================================================
-# SURFACE 5 — EDT disocclusion degeneracy
+# SURFACE 5: EDT disocclusion degeneracy
 # ===========================================================================
 
 
@@ -337,7 +334,7 @@ class TestEdtDisocclusionDegeneracy:
 
 
 # ===========================================================================
-# SURFACE 6 — 3-slab junction coverage partition
+# SURFACE 6: 3-slab junction coverage partition
 # ===========================================================================
 
 
@@ -372,7 +369,7 @@ class TestThreeSlabJunction:
 
 
 # ===========================================================================
-# SURFACE 7 — validator / cross-flag edges
+# SURFACE 7: validator / cross-flag edges
 # ===========================================================================
 
 
@@ -400,7 +397,7 @@ class TestValidatorEdges:
         _CV._validate_args(_ns(occlusion_compositing="on"), p)  # no raise
 
     def test_render_invalid_mode_raises_valueerror(self):
-        """render() itself (not just argparse) rejects an invalid mode —
+        """render() itself (not just argparse) rejects an invalid mode:
         direct API callers can't slip past argparse choices."""
         img = _img()
         depth = np.broadcast_to(
@@ -411,7 +408,7 @@ class TestValidatorEdges:
                    occlusion_compositing="ON")  # case-sensitive: not a choice
 
     def test_shadow_match_requirement_still_fires_with_occlusion_on(self):
-        """occlusion=on must not mask the K11 shadow-match-mode/hdr invariant."""
+        """occlusion=on must not mask the shadow-match-mode/hdr invariant."""
         p = argparse.ArgumentParser()
         with pytest.raises(SystemExit):
             _CV._validate_args(
@@ -421,7 +418,7 @@ class TestValidatorEdges:
 
 
 # ===========================================================================
-# SURFACE 8 — OFF bit-id robustness under unrelated flag toggles
+# SURFACE 8: OFF bit-id robustness under unrelated flag toggles
 # ===========================================================================
 
 
@@ -456,7 +453,7 @@ class TestOffBitIdRobustness:
 
 
 # ===========================================================================
-# SURFACE 9 — fixture self-checks (would a pixel-shuffler still pass?)
+# SURFACE 9: fixture self-checks (would a pixel-shuffler still pass?)
 # ===========================================================================
 
 

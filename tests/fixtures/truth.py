@@ -1,6 +1,6 @@
-"""Float64 truth and the ruled stress ratio (S33 Tier B, user ruling R-B2 revised).
+"""Float64 truth and the stress ratio.
 
-The hard Tier B ceilings apply to real scenes and the standard charts at L1
+The hard TIERS["B"] ceilings apply to real scenes and the standard charts at L1
 gain <= 4. The STRESS family (L1 gain >= 8, HDR 16x on dense light fields,
 50x / 100x HDR lights, the peak stamp on HDR, LDR peak with large patches, lens
 50 LDR peak on dense small frames) is gated by
@@ -8,11 +8,11 @@ gain <= 4. The STRESS family (L1 gain >= 8, HDR 16x on dense light fields,
     (tiled error vs float64 truth) / (reference error vs the same truth) <= 1.5
 
 on p99.9 of e, over the full frame AND the field-edge annulus. Only this p99.9
-ratio is hard (final rule, ruling 2026-11-13 r3). The per-pixel absolute max and
+ratio is hard. The per-pixel absolute max and
 the single-pixel max ratio are printed, not gated; the ``abs_max=True`` gate is
 opt-in only and unused by the committed stress tests.
-(same ``e = |d| / max(truth, 1)`` arithmetic as the Tier B metric). The raw Tier B
-numbers (tiled vs reference) are printed alongside. The ratio is hard.
+(same ``e = |d| / max(truth, 1)`` arithmetic as the TIERS["B"] metric). The raw
+TIERS["B"] numbers (tiled vs reference) are printed alongside. The ratio is hard.
 """
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ def format_ratio(res):
 
 
 def assert_stress(kw, ref5, got5, what, abs_max=False):
-    """The hard stress gate. Also prints the raw Tier B numbers. The exact
+    """The hard stress gate. Also prints the raw TIERS["B"] numbers. The exact
     accumulators (weight_sum, delta_weight_sum, acc_alpha) must be bit-equal."""
     for i, name in ((2, "weight_sum"), (3, "delta_weight_sum"), (4, "acc_alpha")):
         assert np.array_equal(ref5[i], got5[i]), f"{what}: {name} differs"
@@ -132,7 +132,7 @@ def assert_stress(kw, ref5, got5, what, abs_max=False):
     res = stress_ratio(kw, ref5, got5)
     print(f"[stress] {what}\n  raw Tier B: {tb}\n  vs truth: {format_ratio(res)}")
     for reg, v in res.items():
-        # HARD (user ruling, 2026-11-13 r3, final): ONLY the p99.9 ratio <= 1.5.
+        # HARD: ONLY the p99.9 ratio <= 1.5.
         # The per-pixel max (absolute e and max ratio) is printed above, not
         # asserted. abs_max=True is opt-in for callers that want the old gate.
         assert v["ratio"][1] <= RATIO_CEILING, (
@@ -145,10 +145,9 @@ def assert_stress(kw, ref5, got5, what, abs_max=False):
 
 
 # ---------------------------------------------------------------------------
-# s37 (R20): tent + odd-box truth. ``kw["slab_w"]`` already carries the tent
+# tent + odd-box truth. ``kw["slab_w"]`` already carries the tent
 # weights (the caller builds them); what is new is the box parity: the kernel
-# is built with ``box_parity="odd"`` and ``is_delta`` is the s37 B2 definition
-# (only the focus node 0 whose raw kernel is a strict centred delta).
+# is built with ``box_parity="odd"`` and ``is_delta`` is the odd-box definition
 # ---------------------------------------------------------------------------
 
 def truth_gather_odd(kw):

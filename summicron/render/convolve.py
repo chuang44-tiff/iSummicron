@@ -6,6 +6,7 @@ No OpenCV. Float32 throughout. Bilinear kernel interpolation across radial/defoc
 from __future__ import annotations
 
 import argparse
+import contextlib
 import contextvars
 import gc
 import hashlib
@@ -35,7 +36,7 @@ from summicron.render import _scale_guard
 
 
 # ---------------------------------------------------------------------------
-# Typed errors (P1.audit Item 4)
+# Typed errors
 # ---------------------------------------------------------------------------
 
 
@@ -47,17 +48,15 @@ class TensorValidationError(ValueError):
     """
 
 
-# P1.audit Item 4: schema_version compatibility. Bumped when the on-disk
-# tensor layout changes incompatibly. Older tensors without a
-# `schema_version` key load with a one-time warning to preserve back-compat
-# for pre-0.5 tensors (no key).
-# s35 A1 (locked-spec-s35.md §2, layout L-sep): "2.0" adds a separate front
-# block with its own box beside the byte-identical v1 keys; the v1 branch
-# below stays byte-for-byte.
+# schema_version compatibility. Bumped when the on-disk tensor layout changes
+# incompatibly. Older tensors without a `schema_version` key load with a
+# one-time warning to preserve back-compat for pre-0.5 tensors (no key).
+# Schema "2.0" adds a separate front block, with its own kernel box, beside
+# the unchanged 1.0 keys; the 1.0 loading branch below stays byte-for-byte.
 _SUPPORTED_TENSOR_SCHEMAS = ("1.0", "2.0")
 
-# P1.audit Item 3: progress callback type alias. Bound at module level so
-# the slab-loop checkpoints can typecheck without re-importing the API.
+# Progress callback type alias. Bound at module level so the slab-loop
+# checkpoints can typecheck without re-importing the API.
 _OnProgress = Callable[[str], None] | None
 
 
@@ -67,7 +66,7 @@ def _emit(on_progress: _OnProgress, msg: str) -> None:
 
     ``on_progress=None`` is the CLI default; in that mode this helper is
     a thin wrapper over the existing ``print()`` calls so stdout stays
-    byte-identical to the pre-P1.audit-Item-3 CLI.
+    byte-identical to the CLI's plain ``print()`` output.
     """
     if on_progress is None:
         print(msg)
@@ -76,36 +75,32 @@ def _emit(on_progress: _OnProgress, msg: str) -> None:
 
 _logger = logging.getLogger(__name__)
 
-# P1.12 R2: depth-layered gather module state. Layered gather is the SOLE
-# rendering path (CLI-1a: legacy fallback + vestigial kwargs deleted).
+# Depth-layered gather module state. The layered gather is the SOLE rendering
+# path.
 _MAX_ACTIVE_SLABS = 8
 _EMPTY_SKIP_THRESH = 0.01
 
-# R-perf-1 I1: slab-batching driver. The depth-layered gather loop processes
-# slabs in serial batches of `_SLAB_BATCH_SIZE` to bound RAM. Per-batch
-# working set (per_slab_alpha + per_slab_outputs_d/b) is freed at the batch
-# boundary; running running argmin buffers carry the holes-fill state across
-# batches. R-native-mem item 1 (doc/plan/phase2/section17_native-memory/
-# locked-spec-mem.md): default 4 -> 1. Batching was introduced for RAM, not
-# speed (section1_perf-research/probe-round-1.md:68); at the gather peak every
-# retained slab beyond the first holds 7 planes (alpha + two (H,W,3) outputs),
-# about 2 GB at native with batch 4. The output is bit-identical for every
-# batch size; N > 1 only costs memory. User-tunable via `--slab-batch-size N`
-# (CLI) or `slab_batch_size=` kwarg on render().
+# Slab batching. The depth-layered gather loop processes slabs in serial
+# batches of `_SLAB_BATCH_SIZE` to bound RAM. Per-batch working set
+# (per_slab_alpha + per_slab_outputs_d/b) is freed at the batch boundary;
+# running argmin buffers carry the holes-fill state across batches.
+# The default is 1: batching was introduced for RAM, not speed, and at the
+# gather peak every retained slab beyond the first holds 7 planes (alpha + two
+# (H,W,3) outputs), about 2 GB at native with batch 4. The output is
+# bit-identical for every batch size; N > 1 only costs memory. User-tunable
+# via `--slab-batch-size N` (CLI) or `slab_batch_size=` kwarg on render().
 _SLAB_BATCH_SIZE = 1
 
-# P1.10.2 Cut 3: bright-pass smoothstep knee half-width. Was a CLI flag
-# (--bright-pass-knee) and render() kwarg (bright_knee); demoted to a
-# module constant after `project_bright_knee_midtone_crush.md` SUPERSEDED
-# established that K is empirically inert at the canonical T=1e9 sentinel.
+# Bright-pass smoothstep knee half-width. A module constant, not a flag: the
+# value has no visible effect at the canonical threshold T=1e9 (a sentinel).
 _BRIGHT_KNEE = 0.20
 
 # Alpha-blend identity-snap knee for the layered-gather path: pixels with
 # defocus ratio below this snap to the in-focus (identity) kernel.
 D_KNEE_LAYERED = 0.10
-# s37 B1 (R11.5 / O-4b): the identity-snap knee in diopters under
-# ``back_blend="tent"`` for a tensor that does not store ``back_diopters``
-# (v1, v2, hand-built dicts). A v3 file's knee is its first traced node.
+# The identity-snap knee in diopters under ``back_blend="tent"`` for a tensor
+# that does not store ``back_diopters`` (older files and hand-built dicts).
+# With ``back_diopters`` the knee is the first traced node.
 D_KNEE_DIOPTERS_V12 = 0.10
 
 
@@ -118,8 +113,8 @@ def _make_delta(size: int) -> np.ndarray:
 
 
 def _bright_stamp(rotated, gain):
-    """Bright-pass stamp kernel. ``gain is None`` = peak stamp (today's
-    arithmetic, verbatim: the divide, NOT a reciprocal multiply). A float
+    """Bright-pass stamp kernel. ``gain is None`` = peak stamp (keep it a
+    divide, NOT a reciprocal multiply, for identical bytes). A float
     ``gain`` = L1 stamp: the L1-normalised kernel times ``gain`` (energy
     conserving; ``rotated`` is L1 = 1)."""
     if gain is None:
@@ -136,7 +131,7 @@ def downres_array(image: np.ndarray, target_long_edge: int) -> np.ndarray:
     """Downsample *image* so its long edge equals *target_long_edge*.
 
     Never upscales: if the image is already <= target, it is returned unchanged.
-    LDR path uses PIL Lanczos (bit-identical to pre-fix for LDR input).
+    LDR path uses PIL Lanczos.
     HDR path (``image.max() > 1.001``) uses ``scipy.ndimage.zoom`` bilinear so
     values above 1.0 survive the resize (the PIL path clips to uint8).
     Accepts and returns float32 HxWxC arrays.
@@ -157,9 +152,9 @@ def downres_array(image: np.ndarray, target_long_edge: int) -> np.ndarray:
             and np.isfinite(_mx)
             and np.isfinite(image.min())
         ):
-            # S33 WP5 (byte-exact): the channel zoom factor is exactly 1.0, so
-            # each channel is an independent 2-D bilinear zoom; run them on
-            # threads (scipy releases the GIL). Finite data only: with an Inf the
+            # The channel zoom factor is exactly 1.0, so each channel is an
+            # independent 2-D bilinear zoom; run them on threads (scipy
+            # releases the GIL), byte-exact. Finite data only: with an Inf the
             # 3-D form's zero-weight neighbour term could yield NaN.
             from concurrent.futures import ThreadPoolExecutor
 
@@ -174,7 +169,7 @@ def downres_array(image: np.ndarray, target_long_edge: int) -> np.ndarray:
                 ))
             return np.stack(chans, axis=-1).astype(np.float32)
         return ndimage_zoom(image, zoom_factors, order=1).astype(np.float32)
-    # LDR path: unchanged (bit-identical to pre-fix for LDR input).
+    # LDR path.
     from PIL import Image as _PILImage
     pil = _PILImage.fromarray(
         np.clip(image * 255.0, 0, 255).astype(np.uint8), mode="RGB"
@@ -203,7 +198,7 @@ def linear_to_srgb(linear: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# P1.13 K11 — LDR-anchored per-channel band-gated shadow match
+# LDR-anchored per-channel band-gated shadow match
 # ---------------------------------------------------------------------------
 
 def _ldr_shadow_match_gain(
@@ -214,7 +209,7 @@ def _ldr_shadow_match_gain(
     max_gain: float = 4.0,
     strength: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """K11: per-channel band-gated ratio gain to lift render shadows toward
+    """Shadow match: per-channel band-gated ratio gain to lift render shadows toward
     LDR-primary per-channel shadow means. Fixes brightness AND color temp /
     chromaticity in a single step.
 
@@ -242,8 +237,8 @@ def _ldr_shadow_match_gain(
         with values in [1.0, max_gain]; gains_rgb is (3,) float32 - the
         post-strength, post-clamp per-channel gains for diagnostics.
     """
-    # F1: ndim/channel guard — helper is now a public-ish API consumed by
-    # tests; reject 2D grayscale or non-RGB inputs gracefully.
+    # ndim/channel guard: tests call this helper directly, so reject 2D
+    # grayscale or non-RGB inputs gracefully.
     if render_linear.ndim != 3 or render_linear.shape[-1] != 3:
         H, W = render_linear.shape[:2] if render_linear.ndim >= 2 else (0, 0)
         return (
@@ -285,7 +280,7 @@ def _ldr_shadow_match_gain(
         rnd_c_mean = float(np.clip(
             render_linear[..., c][shadow_mask_bool].mean(), 1e-6, None
         ))
-        # F2: NaN/Inf guard — defense-in-depth (caller's render() already
+        # NaN/Inf guard: defense-in-depth (the caller's render() already
         # asserts no-NaN, but the helper shouldn't propagate garbage if
         # that ever weakens).
         if not np.isfinite(rnd_c_mean) or rnd_c_mean <= 1e-5:
@@ -328,22 +323,21 @@ def load_image(path: str | Path) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Memory guard (P1.audit Item 6; R-native-mem items 6-7)
+# Memory guard
 # ---------------------------------------------------------------------------
 #
-# R-native-mem (doc/plan/phase2/section17_native-memory/locked-spec-mem.md):
-# the guard is now an HONEST structural plane-sum estimate (never below the
-# measured phys_footprint on the checked scene x size x mode x batch grid) and
-# a fixed 12.5 GiB cap. The pixel-only ``MAX_PIXELS`` envelope stays a fast-path
-# early gate (``_pixel_guard``, called at the same call site as before so error
-# order and "no allocation before rejection" are unchanged); the byte budget
-# (``_memory_guard``) runs just after ``scaled_ksize`` is known, before
-# ``np.pad`` and every large allocation.
+# The guard is a structural plane-sum estimate of the peak (never below the
+# measured memory footprint on the checked scene x size x mode x batch grid)
+# and a fixed 12.5 GiB cap. The pixel-only ``MAX_PIXELS`` envelope stays a
+# fast-path early gate (``_pixel_guard``, called first so that nothing is
+# allocated before a rejection); the byte budget (``_memory_guard``) runs just
+# after ``scaled_ksize`` is known, before ``np.pad`` and every large
+# allocation.
 #
 # The on-entry "Memory budget" line goes ONLY to ``on_progress`` so CLI stdout
-# stays byte-identical (canonical-bench G1 pins).
+# stays byte-identical (the canonical bench pins it).
 
-MAX_PIXELS = 36_000_000  # 6000 x 6000 — fast-path early gate
+MAX_PIXELS = 36_000_000  # 6000 x 6000, fast-path early gate
 MAX_BYTES = 25 * 1024**3 // 2  # 12.5 GiB fixed cap (a deterministic constant; CI-safe)
 _GIB = 1024**3
 
@@ -351,48 +345,52 @@ _GIB = 1024**3
 # PIL/objc import footprint + allocator slack. The ONLY free constant of the
 # back-phase estimator (no fitted per-pixel coefficient there; the front phase
 # adds the two fitted _FRONT_UNMODELLED_* constants below). Measured render-entry footprint:
-# 0.85 GB at 1024 (Researcher B) and 1.06 GB at native (Researcher A).
+# 0.85 GB at long edge 1024 and 1.06 GB at native.
 PLATFORM_BASE = 1 * _GIB
 # Small-array allowance (ys_r/xs_r vectors, per-bin kernels, kernel spectra
 # bookkeeping): measured < 0.4 MB at 2048; a flat 1 MiB, NOT per pixel.
 _SMALL_ALLOC = 1 << 20
 
-# C6 / OB-9 rework (RULINGS 2026-11-22, OC-1), RE-FIT after C7b (RULINGS
-# 2026-11-26 STOP-2/STOP-5): unmodelled resident-set allowance for the FRONT
-# phase only, ``_FRONT_UNMODELLED_PLANES * P + _FRONT_UNMODELLED_BASE``.
+# Unmodelled resident-set allowance for the FRONT phase only,
+# ``_FRONT_UNMODELLED_PLANES * P + _FRONT_UNMODELLED_BASE``.
 # The constants are FITTED TO MEASURED peak RSS (/usr/bin/time -l maximum
-# resident set size, switch-ON renders, final C7b tree, front phase only):
-# fit sizes 2048, 3072 and native 5712x4284 (lens 35 and lens 50 native),
-# held-out size 4096 (lens 35 and lens 50, not used in the fit). Worst engine
-# per row (reference): 2.834, 4.571, 11.379 / 11.645, held-out 6.313 / 6.524
-# GiB; tiled and gpu are lower on every row (probe-ob9.md "C6R" and "C7b").
+# resident set size, switch-ON renders, front phase only): fit sizes 2048,
+# 3072 and native 5712x4284 (lens 35 and lens 50 native), held-out size 4096
+# (lens 35 and lens 50, not used in the fit). Worst engine per row
+# (reference): 2.834, 4.571, 11.379 / 11.645, held-out 6.313 / 6.524 GiB;
+# tiled and gpu are lower on every row.
 # The structural term already carried the fit (estimate / worst measured
 # RSS: 2048 1.009, 3072 0.981, native 1.002, held-out 1.07 / 1.04 before the
-# raise), so the re-fit is a RAISE only: the base from 0.55 to 0.65 GiB (the
-# 3072 row had 0.981, under the allocator's ~0.5 GiB run-to-run variation),
-# giving estimate / measured 1.04, 1.003, 1.01 and 1.09 / 1.05 on the same
-# rows, every one >= 0.98, and a native estimate (11.77 GiB) under the
-# 12 GiB cap of the time. Never lowered below a measurement. They never
-# apply with front_slabs = 0 (the front-free dict and every protected pin
-# stay exactly as before). If a later tree measures any engine above MAX_BYTES
-# at native, that is a user STOP under RULINGS.md, not a constant to tune.
+# raise), so the re-fit is a RAISE only: the base went from 0.55 to 0.65 GiB
+# (the 3072 row had 0.981, under the allocator's ~0.5 GiB run-to-run
+# variation), giving estimate / measured 1.04, 1.003, 1.01 and 1.09 / 1.05 on
+# the same rows, every one >= 0.98, and a native estimate (11.77 GiB) under
+# the 12 GiB cap of the time. Never lowered below a measurement. They never
+# apply with front_slabs = 0 (no front pixels: nothing changes there). If a
+# later version measures any engine above MAX_BYTES at native, stop and decide
+# what to do; do not just tune this constant.
 _FRONT_UNMODELLED_PLANES = 6
 _FRONT_UNMODELLED_BASE = int(0.65 * _GIB)
-# s40 T2 (item 5): tiled ``back_halo`` terms, fitted to measured tiled peak RSS at native
-# (scripts/s40/mem_phases.py, runs/s40/t2A, kitchen and kitchen_front x lenses 35 / 50 / petzval35):
-#   * gather: halo on minus off measured +0.20..+0.34 GiB RSS at back_done and +0.44 GiB peak at
-#     v2b_done; the term is 3 Pp (the float32 padded source offsets + the float64 transient) plus
-#     ``_HALO_TILED_BASE`` = 0.25 GiB of per-thread masked-spectra scratch, ~0.56 GiB >= 1.10 x 0.44;
-#   * taper (H-c): RSS right after the taper is 7.66..7.89 GiB in all six rows (the back / front
-#     residue is still resident); the taper phase carries ``_HALO_TILED_TAPER_PLANES`` = 60 P
-#     (5.5 GiB at native) of that residue next to its own planes, so pipeline + phase + base =
-#     8.8 GiB >= 1.10 x 7.89 at native (checked at 2048 and 3072 too, runs/s40/t2A).
+# tiled ``back_halo`` terms, fitted to measured tiled peak RSS at native
+# (the kitchen photo at two focus taps x the 35, 50 and petzval35 lenses):
+#   * gather: halo on minus off measured +0.20..+0.34 GiB RSS at the
+#     "back_done" marker and +0.44 GiB peak at "v2b_done" (after the masked
+#     behind pass); the term is 3 Pp (the float32 padded source
+#     offsets + the float64 transient) plus ``_HALO_TILED_BASE`` = 0.25 GiB of
+#     per-thread masked-spectra scratch, ~0.56 GiB >= 1.10 x 0.44;
+#   * taper (after the back / front passes): RSS right after the taper is
+#     7.66..7.89 GiB in all six rows (the back / front residue is still
+#     resident); the taper phase carries ``_HALO_TILED_TAPER_PLANES`` = 60 P
+#     (5.5 GiB at native) of that residue next to its own planes, so pipeline +
+#     phase + base = 8.8 GiB >= 1.10 x 7.89 at native (checked at 2048 and 3072
+#     too).
 # Never lowered below a measurement; they did not move the cap.
 _HALO_TILED_BASE = int(0.25 * _GIB)
 _HALO_TILED_TAPER_PLANES = 60
-# s42: edge layers on the tiled engine, ``PLANES * P + PADDED * Pp(front box) + BASE``,
-# fitted to measured peak RSS of whole "on" renders (2026-12-22, kitchen HEIC with its
-# native decode residue, lenses 35 / 50 / petzval35 / petzval85, busy synthetic lower):
+# Edge layers on the tiled engine, ``PLANES * P + PADDED * Pp(front box) + BASE``,
+# fitted to measured peak RSS of whole "on" renders (kitchen HEIC with its
+# native decode residue, lenses 35 / 50 / petzval35 / petzval85, busy
+# synthetic lower):
 #   long edge     2048   2713   4032   5712
 #   measured GiB  3.14   4.03   6.24   9.94
 #   estimate GiB  3.66   4.52   6.96  11.42   (>= 1.11 x the largest measurement)
@@ -411,7 +409,7 @@ _EDGE_LAYERS_PLANES = 85
 _EDGE_LAYERS_PADDED = 8
 _EDGE_LAYERS_BASE = int(1.5 * _GIB)
 _EDGE_LAYERS_REF_SPECTRA = 4
-# s44 (wedge_blend="linear", tiled and gpu): a slab's kernel bank holds up to
+# wedge_blend="linear" (tiled and gpu): a slab's kernel bank holds up to
 # 8x the spectra and the gpu weight planes are float32. Measured peak of "on"
 # kitchen renders at 5712 px, four tensors of the three full-size lenses:
 # tiled <= 10.71 GiB, gpu <= 10.93 GiB (estimate 11.92, >= 1.09 x).
@@ -423,6 +421,13 @@ _FRONT_BLEND_REF = int(0.4 * _GIB)
 # 5712 px): max RSS 12.18 GiB (13,076,447,232 bytes) against 11.87 without
 # this term; estimate 12.37 (>= 1.01 x), under the 12.5 GiB cap.
 _EDGE_LAYERS_BLEND_REF = int(0.5 * _GIB)
+# Edge lights (spot masks, a second depth plane, the kept light mask), gpu
+# only. Measured on a test photo at 5712 px (lens 35): gpu peak RSS 12.10 GiB with
+# the lights, over the 11.92 estimate. Tiled peaked at 11.75 GiB at most (that
+# photo and the kitchen), inside that estimate, so it has no term; with one, the GUI
+# would drop a 24 MP photo from full size on a 24 GB Mac. The reference engine
+# was not measured at full size and has none.
+_EDGE_LIGHTS = int(0.5 * _GIB)
 # The gpu back pass without edge layers, one depth filling a 5712 px frame (a
 # full kernel bank): unified peak 10.6 GiB against 9.93 without this term
 # (tiled stays under it, 8.8 GiB).
@@ -434,7 +439,7 @@ class MemoryBudgetError(RuntimeError):
 
     ``suggested_downres`` is the largest long edge (multiple of 64, >= 256)
     whose estimate fits the budget at the same aspect ratio and parameters
-    (``kernel_size`` held fixed — conservative), or ``None`` if none fits.
+    (``kernel_size`` held fixed: conservative), or ``None`` if none fits.
     """
 
     def __init__(self, message: str, *, estimated_bytes: int,
@@ -503,18 +508,17 @@ def _estimate_peak_breakdown(
 ) -> dict:
     """Structural plane-sum projection of the render's peak working set.
 
-    s40 (0.5.5): ``engine`` names the engine the estimate is for. Every
-    constant here is the REFERENCE engine's and stays untouched. ``back_halo``
-    adds the ``back_halo`` term of the named engine: reference = the per-slab
-    masked buffer set + its spectra inside the back gather and both V2b
-    gathers, plus the H-c taper phase; tiled and gpu = their own measured fit
-    (``_HALO_TILED_*``, see the comment there; gpu: runs/s40/t2B/gpu_mem_halo_{a,c}.json). With ``back_halo=False`` every number
-    is exactly as before.
+    ``engine`` names the engine the estimate is for. Every constant here is the
+    REFERENCE engine's. ``back_halo`` adds the ``back_halo`` term of the named
+    engine: reference = the per-slab masked buffer set + its spectra inside the
+    back gather and both masked behind gathers, plus the taper
+    phase; tiled and gpu = their own measured fit (``_HALO_TILED_*``, see the
+    comment there). With ``back_halo=False`` every number is exactly as before.
 
     Units: ``P`` = one unpadded float32 plane (``H*W*4`` B), ``Pp`` = one
     padded plane, ``S`` = one complex64 rfft2 spectrum (``fshape0 *
     (fshape1//2+1) * 8`` B; also bounds one real ``fshape`` plane). Every term
-    cites the ``convolve.py`` / ``_layered_composite.py`` line family it models
+    names the line family of ``convolve.py`` / ``_layered_composite.py`` it models
     and counts only buffers live at that line. WORST CASE: all ``d`` slabs and
     all ``n_radial`` bins active. The back phases carry no fitted coefficient
     (the one free constant there is ``PLATFORM_BASE``); the FRONT phase adds
@@ -545,107 +549,109 @@ def _estimate_peak_breakdown(
     batch = max(1, min(int(slab_batch_size or _SLAB_BATCH_SIZE), d))
 
     # Caller-held planes: img_lin (3P) and depth_m (P). ``dmap`` (P, built by
-    # np.interp inside render(), :1603) lives through every phase, so it is
-    # added to each phase below (keeps ``tracemalloc delta <= max(phases)``
-    # exact; the total is the same 5P as counting it here).
+    # np.interp inside render()) lives through every phase, so it is added to
+    # each phase below (keeps ``tracemalloc delta <= max(phases)`` exact; the
+    # total is the same 5P as counting it here).
     pipeline = 3 * P + P
 
-    # --- prep (render() :1686-1760) -------------------------------------
-    # Live through prep: radial_frac_map P (:1641), wedge_idx int32 P (:1670),
-    # img_padded 3Pp (:1686).
+    # --- prep (render()) -------------------------------------------------
+    # Live through prep: radial_frac_map P, wedge_idx int32 P,
+    # img_padded 3Pp.
     r_pre = 2 * P + 3 * Pp
-    # bright split (:1702-1727): lum Pp, region-aware bright weight (~5 Pp
+    # bright split: lum Pp, region-aware bright weight (~5 Pp
     # temporaries inside), bright_mask Pp, img_bright_padded + img_diffuse_padded.
     prep_bright = r_pre + 6 * Pp + 5 * Pp
-    # fft_build (:1734, _build_image_fft_state): 3 padded buffers done; img_F
+    # fft_build (_build_image_fft_state): 3 padded buffers done; img_F
     # and img_diffuse_F spectra (3S each) done while img_bright_F builds
     # (3S list + 3S np.stack) + 1S pocketfft zero-pad/scratch.
     r_pad = 2 * P + 9 * Pp
     prep_fft = r_pad + 6 * S + 6 * S + S
-    # compute_slab_weights (:802-863): spectra built; slab_w (D,H,W) + per-slab
+    # compute_slab_weights: spectra built; slab_w (D,H,W) + per-slab
     # temporaries (~6P) in the loop, or slab_w + quotient + wsum at the end
     # (the rebinding frees the input before ``astype``).
     prep_slab_w = r_pad + 9 * S + max(d * P + 6 * P, 2 * d * P + 4 * P)
     prep = max(prep_bright, prep_fft, prep_slab_w) + P + _SMALL_ALLOC  # + dmap
 
-    # --- gather (_layered_gather_diffuse :1216-1405; OFF and ON regime-a) ---
+    # --- gather (_layered_gather_diffuse; occlusion compositing off, and regime a when on) ---
     # Resident: radial P, wedge P, 9 padded planes, 9 spectra, slab_w (D,H,W).
     r_g = 2 * P + 9 * Pp + 9 * S + d * P
-    accum = 9 * P  # output 3P, output_bright 3P, weight_sum, delta_weight_sum, acc_alpha (:1248-1254)
+    accum = 9 * P  # output 3P, output_bright 3P, weight_sum, delta_weight_sum, acc_alpha
     # entry: np.argmax(slab_w, axis=0) copies the (D,H,W) array and returns
-    # int64 (2P) before the int32 cast (P) (:1266).
+    # int64 (2P) before the int32 cast (P).
     gather_entry = r_g + accum + d * P + 3 * P
     # steady state through the loop: argmax_d_full P + best_d_dist P +
-    # best_d_color_d/b 6P (:1266-1271).
+    # best_d_color_d/b 6P.
     r_loop = r_g + accum + 8 * P
-    # per active slab: out_d 3P + out_b_d 3P + wsum_d P + delta_wsum_d P (:1313-1316)
+    # per active slab: out_d 3P + out_b_d 3P + wsum_d P + delta_wsum_d P
     # + alpha_d P; stale loop locals of the previous slab stay bound until
     # rebound (wsum_d_safe P, dist_d_for_this P, dist_masked_d P, validity_d +
-    # better P/2: ~3.5P, :1338/:1365-1369); the other (batch-1) slabs of the
-    # batch are retained at 7P each (:1352-1355).
+    # better P/2: ~3.5P); the other (batch-1) slabs of the batch are retained
+    # at 7P each.
     slab_cur = 9 * P + 7 * P // 2 + (batch - 1) * 7 * P
-    # _scatter_one_slab_fixed_d_basis (:1170-1213): dense basis_w (Nr,H,W)
-    # (:1194) lives for the whole scatter.
-    # (i) its build (:773-793): peak transient ~12P beyond basis_w itself
+    # _scatter_one_slab_fixed_d_basis: dense basis_w (Nr,H,W) lives for the
+    # whole scatter.
+    # (i) its build: peak transient ~12P beyond basis_w itself
     #     (measured by tracemalloc: ri_lo/ri_hi, rc_lo/rc_hi/span/t, yy/xx,
     #     fancy-index copies).
     basis_build = nr * P + 12 * P
-    # (ii) per-(ri,a) FFT step (_apply_kernel :1128-1166): w P, angular_mask P,
+    # (ii) per-(ri,a) FFT step (_apply_kernel): w P, angular_mask P,
     #     w_ang P, two kernel spectra 2S, product S + irfft2 out S + 1S pocketfft
-    #     internals (:1155-1166), crop astype P + w_ang*crop P.
+    #     internals, crop astype P + w_ang*crop P.
     fft_step = nr * P + 5 * P + 5 * S
-    # s40 H-a (reference term): one masked buffer set (9 Pp) + the mask and
+    # back_halo (reference term): one masked buffer set (9 Pp) + the mask and
     # padded dsrc (2 Pp) + its 9 spectra + the held masked outputs and the
-    # coverage / fallback results (28 P after the T1 refit) sit on top of the slab step.
+    # coverage / fallback results (28 P) sit on top of the slab step.
     halo_on = bool(back_halo) and engine in ("reference", "tiled", "gpu")
     if bool(back_halo) and engine in ("tiled", "gpu"):
-        # T2 tiled / gpu term, a MEASURED fit (item 5). tiled: runs/s40/t2A. gpu: runs/s40/t2B/
-        # gpu_mem_halo_{a,c}.json (native and 2048, 3 lenses x kitchen / kitchen_front): unified
-        # peak 10.0-10.26 GiB with halo on == off (front phase, estimate 11.77), back_main RSS
-        # <= 7.90 GiB, v2b <= 8.14 GiB, taper <= 7.62 GiB (CPU), MLX +0.06 GiB; the fit gives 9.93 GiB
-        # front-free (>= 1.10 x the 8.14 GiB back phase) and 11.77 with the front phase.
-        # Per-tile masked spectra live per worker thread, so the full-frame cost is the padded source offsets (float32 dsrc_pad + the float64 dsrc
-        # transient, 3 Pp) plus ``_HALO_TILED_BASE`` of thread scratch (fitted to measured tiled
-        # RSS, see the constants' comment).
+        # tiled / gpu halo term, a MEASURED fit. gpu (native and 2048, 3 lenses x
+        # the kitchen photo at two focus taps): unified peak 10.0-10.26 GiB with
+        # halo on == off (front phase, estimate 11.77), RSS at "back_done"
+        # <= 7.90 GiB, at "v2b_done" (masked behind pass) <= 8.14
+        # GiB, taper <= 7.62 GiB (CPU), MLX +0.06 GiB; the fit gives 9.93 GiB
+        # front-free (>= 1.10 x the 8.14 GiB back phase) and 11.77 with the front
+        # phase. Per-tile masked spectra live per worker thread, so the full-frame
+        # cost is the padded source offsets (float32 dsrc_pad + the float64 dsrc
+        # transient, 3 Pp) plus ``_HALO_TILED_BASE`` of thread scratch (fitted to
+        # measured tiled RSS, see the constants' comment).
         halo_slab = 3 * Pp + _HALO_TILED_BASE
     elif halo_on:
-        # engine == "reference" (T1 fit).
-        # T1 fix-round refit: +16 P so est delta >= measured 0.535 GiB (front-free 2048).
+        # engine == "reference" (measured fit; the +16 P in it keeps the estimate
+        # delta >= the measured 0.535 GiB on a front-free 2048 render).
         halo_slab = 11 * Pp + 9 * S + 28 * P
     else:
         halo_slab = 0
     gather_slab = r_loop + slab_cur + max(basis_build, fft_step) + halo_slab
-    # batch-boundary streaming holes-fill (:1357-1378): all batch slabs held
+    # batch-boundary streaming holes-fill: all batch slabs held
     # (7P each) + per-slab int32 temporaries (~5P) + np.where colour copies 3P.
     gather_fill = r_loop + 9 * P + batch * 7 * P + 9 * P
-    # render() tail after the gather (:1826-1921): accumulators 9P, output =
+    # render() tail after the gather: accumulators 9P, output =
     # output + output_bright 3P, alpha P, blend products 3P+3P+3P,
     # output_linear copy 3P, (slab_w and, for OFF, the spectra still bound).
     tail_res = r_pad + d * P + (0 if occlusion else 9 * S)
     gather_tail = tail_res + accum + 3 * P + P + 9 * P + 3 * P
     gather = max(gather_entry, gather_slab, gather_fill, gather_tail) + P + _SMALL_ALLOC  # + dmap
 
-    # --- over (ON, regime-b; _layered_composite :297-577) -----------------
+    # --- over (occlusion compositing on, regime b; _layered_composite) ----
     over = 0
     if occlusion:
         # Resident: radial P, wedge P, 9 padded planes, slab_w; the 9
-        # spectra are DROPPED (S5, :381); gather returns 9P of accumulators.
+        # spectra are DROPPED; gather returns 9P of accumulators.
         r_o = 2 * P + 9 * Pp + d * P + accum
-        # entry: s_full P (+ ~9P selector temporaries, :106-143), s_active
-        # P/4, np.argmax(slab_w) copy D*P + int64 2P (:397).
+        # entry: s_full P (+ ~9P selector temporaries), s_active
+        # P/4, np.argmax(slab_w) copy D*P + int64 2P.
         over_entry = r_o + P + P // 4 + max(9 * P, d * P + 3 * P)
         # held across the OVER loop: s_full P, argmax_d P, coc_px P,
         # _interior_cover P, edge/boundary_band/s_reach 3 x P/4, acc_c 3P,
-        # acc_a P (:397-452).
+        # acc_a P.
         hold = 9 * P
-        # dense OVER basis_w (:459) + its build transients.
+        # dense OVER basis_w + its build transients.
         over_basis = r_o + hold + nr * P + 12 * P
-        # per-slab (:461-547): H_d P (+2P where/maximum temporaries),
+        # per-slab: H_d P (+2P where/maximum temporaries),
         # premult 3P, premult_pad 3Pp (+ the previous slab's 3Pp until
-        # rebound), matte_pad Pp, conv_c 3P, conv_a P (:474-519); fused OVER
-        # scatter (_over_scatter_slab :238-255): prem_F 3S + matte_F S + buf S
-        # + ker_F S + irfft2 out S + 1S pocketfft (:238-251), w P, w_ang P,
-        # crop astype P + product P (:264-279, :252).
+        # rebound), matte_pad Pp, conv_c 3P, conv_a P; fused OVER
+        # scatter (_over_scatter_slab): prem_F 3S + matte_F S + buf S
+        # + ker_F S + irfft2 out S + 1S pocketfft, w P, w_ang P,
+        # crop astype P + product P.
         # The previous slab's conv_c 3P / conv_a P / one_minus_acc P stay bound
         # (layer_premult_c, layer_alpha, one_minus_acc) until rebound: +5P.
         stale_o = 5 * P
@@ -656,48 +662,46 @@ def _estimate_peak_breakdown(
             r_o + hold + nr * P + stale_o + P + 3 * P + 3 * Pp + Pp + 3 * P + P
             + 8 * S + 4 * P
         )
-        # OVER fold temporaries (:545-547): 3P product + 3P new acc_c, 2P acc_a.
+        # OVER fold temporaries: 3P product + 3P new acc_c, 2P acc_a.
         over_fold = (
             r_o + hold + nr * P + stale_o + 3 * P + 3 * Pp + Pp + 4 * P + 8 * P
         )
         over_loop = max(over_setup, over_fft, over_fold)
-        # tail (:566-575): out_over 3P (+ divide/clip/astype temporaries ~4P),
+        # tail: out_over 3P (+ divide/clip/astype temporaries ~4P),
         # s*out_over 3P, (1-s)*off 3P + P, sum 3P, astype 3P.
         over_tail = r_o + hold + 13 * P + 3 * P
         over = max(over_entry, over_basis, over_loop, over_tail) + P + _SMALL_ALLOC  # + dmap
 
-    # --- front (s35 B3, §2.8; C7-restructured phase; 0 unless the second
-    # guard call asks for it) ---------------------------------------------
-    # The Tier B front-over composite (_front.front_composite + the V2b
-    # band gathers, locked-spec-s35-composite.md §2.1/§2.8), counted for the
-    # C7 code (RULINGS 2026-11-26 STOP-2): free back-phase buffers first,
-    # stream per slab / per buffer, accumulate in place, hoist the V2c
-    # image spectra once and free the padded sources. The phase is the MAX
+    # --- front (0 unless the second guard call asks for it) ------------------
+    # The front-over composite (_front.front_composite + the masked
+    # behind gathers), counted for this code: free the
+    # back-phase buffers first, stream per slab / per buffer, accumulate in
+    # place, hoist the inpaint image spectra once and free the padded sources.
+    # The phase is the MAX
     # of its sequential sub-moments (a transient counts only alongside what
     # is live at that line):
-    #   * V2b (_v2b_behind): the back padded planes (9 Pp) + their 9 back
-    #     spectra + slab_w (d*P) + the post-snap planes stay alive across
-    #     it (§0 fact 11); C7 builds ONE masked buffer set at a time — the
+    #   * the masked behind pass (_v2b_behind): the back padded planes
+    #     (9 Pp) + their 9 back spectra + slab_w (d*P) + the post-snap planes
+    #     stay alive across it; ONE masked buffer set is built at a time: the
     #     colour set (9 Pp + its 9 hoisted S) is freed before the coverage
     #     set (6 Pp + its 9 S) exists, the colour results (6 P) still held;
-    #   * the front_slab_weights temporaries (FIX-4, as measured: two
-    #     sequential calls, each peaking at ~4*fs*P + ~6P on the post-snap
-    #     resident set);
+    #   * the front_slab_weights temporaries (as measured: two sequential
+    #     calls, each peaking at ~4*fs*P + ~6P on the post-snap resident set);
     #   * the row loop of front_composite: the resident set is the plan
-    #     (omega fs*P + w_f fs*P — FIX-4, both pinned by the §2.1
-    #     by-identity contract; img_padded 3 Pp_f; the cached bright split
+    #     (omega fs*P + w_f fs*P, both held because every executor receives the
+    #     same plan; img_padded 3 Pp_f; the cached bright split
     #     weight 1 Pp_f; u / a_f / b / m_f 4 P; kf_all) + the survivors
     #     (back_out 3P, B_m 3P, the in-place accumulators C_F 3P / A_F P /
     #     col_i 3P / cov_i P, alpha / dmap / radial / wedge 4P, the bool
     #     masks ~P) + ONE per-row moment: colour = the masked buffers
     #     (om_pad + 3 colour sets = 10 Pp_f) with their 9 image spectra and
     #     the kernel-FFT step (5 S_f + weights ~10 P); coverage = 7 Pp_f +
-    #     14 S_f + 13 P; steady V2c rows carry the TWO hoisted inpaint
+    #     14 S_f + 13 P; steady inpaint rows carry the TWO hoisted inpaint
     #     spectra states (18 S_f) plus the step (5 S_f) + 18 P outputs;
     #     row 1 pays the five inpaint padded buffers (16 Pp_f with the
-    #     padded u) while it hoists them. The pre-C7 split planes
+    #     padded u) while it hoists them. The split planes
     #     (img_bright/img_diffuse, 6 Pp_f) and inpaint buffers (15 Pp_f)
-    #     are NOT resident any more (C7 lazy: built on read only where a
+    #     are NOT held (lazy: built only where a
     #     reader touches them, freed with the caller's local reference);
     #   * the composite tail: B_prime 3P, r/mrc/bc 3P, B_i 3P + quotient,
     #     numerator/out/where ~9P on the resident set.
@@ -712,21 +716,22 @@ def _estimate_peak_breakdown(
         Pp_f = hp_f * wp_f * 4
         S_f = f0_f * f1_f * 8
         # Front kernel bank kf_all = (R, F+1, Hf, Hf) float32 (the plan);
-        # back kernel bank (R, D, k, k) float32, held across V2b.
+        # back kernel bank (R, D, k, k) float32, held across the
+        # masked behind pass.
         kf_f = nr * fs * int(front_kernel_size) ** 2 * 4
         kf_b = nr * d * int(kernel_size) ** 2 * 4
-        # V2b (C7 streamed): one masked set + its spectra at a time.
+        # Masked behind pass (streamed): one masked set + its spectra at a time.
         hold_b = 3 * P + P + d * P + 9 * Pp + 9 * S  # + dmap below
         loop_b = 9 * P + 8 * P + (9 * P + 7 * P // 2)
         v2b_colour = hold_b + kf_b + 9 * Pp + 9 * S + loop_b
         v2b_cov = hold_b + kf_b + 6 * Pp + 9 * S + loop_b + 6 * P
         v2b = max(v2b_colour, v2b_cov) + halo_slab
-        # FIX-4 (RULINGS 2026-11-20, STOP-4): the front_slab_weights
+        # The front_slab_weights
         # temporaries, counted as rendered (two sequential calls; max is
         # one call's peak on the post-snap resident set, before any padded
         # front buffer exists).
         slabw = (3 * P + P + d * P) + 4 * fs * P + 6 * P
-        # Row loop (worst single moment, C7 resident set).
+        # Row loop (worst single moment).
         plan_core = 2 * fs * P + 4 * Pp_f + 4 * P + kf_f
         surv = 19 * P
         row_colour = 10 * Pp_f + 14 * S_f + 10 * P
@@ -741,11 +746,11 @@ def _estimate_peak_breakdown(
             max(v2b, slabw, rows, tail) + P + _SMALL_ALLOC  # + dmap
             # measured-RSS allowance for the unmodelled front resident set
             # (thread scratch, allocator slack): fitted to measured peak RSS
-            # of the C7b tree, see the _FRONT_UNMODELLED_* comment above.
+            # of this code, see the _FRONT_UNMODELLED_* comment above.
             + _FRONT_UNMODELLED_PLANES * P + _FRONT_UNMODELLED_BASE
         )
 
-    # s40 H-c (all engines; tiled / gpu add a term): after the back / front passes, on the final
+    # back_halo taper (all engines; tiled / gpu add a term): after the back / front passes, on the final
     # linear output: ``out`` 3P + its float32 copy 3P + dmap P + the taper
     # temporaries (k == 1: float64 depth/filters/EDT planes ~30 P; k > 1:
     # native float32 maps and masks ~14 P).
@@ -756,7 +761,7 @@ def _estimate_peak_breakdown(
         if engine in ("tiled", "gpu"):
             halo_taper += _HALO_TILED_TAPER_PLANES * P
 
-    # s42: the edge-layer path replaces the prep / gather / front phases
+    # The edge-layer path replaces the prep / gather / front phases
     # (all engines; a fit to measured peak RSS, see ``_EDGE_LAYERS_*``).
     layers = 0
     if edge_layers:
@@ -811,6 +816,28 @@ def _estimate_peak_bytes(
     )["total"])
 
 
+# The largest --downres a guard may name. Set only while render() guards a tensor
+# on the shipped reference; a direct guard call knows no lens and has no limit.
+_HINT_LIMIT: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "isummicron_hint_limit", default=None)
+
+
+@contextlib.contextmanager
+def _hint_limit(tensor):
+    ref = tensor.get("corpus_ref_long_edge")
+    limit = _scale_guard.SUPPORTED_LONG_EDGE
+    token = _HINT_LIMIT.set(limit if ref == limit else None)
+    try:
+        yield
+    finally:
+        _HINT_LIMIT.reset(token)
+
+
+def _limit_hint(sug: int) -> int:
+    limit = _HINT_LIMIT.get()
+    return sug if limit is None else min(sug, limit)
+
+
 def _pixel_guard(h: int, w: int, d: int | None = None, **kw) -> None:
     """Fast-path early gate: reject > ``MAX_PIXELS`` before any allocation.
 
@@ -824,6 +851,7 @@ def _pixel_guard(h: int, w: int, d: int | None = None, **kw) -> None:
             mem = _suggest_downres(h, w, d, _budget_bytes(), **kw)
             if mem is not None:
                 sug = min(sug, mem)
+        sug = _limit_hint(sug)
         raise RuntimeError(
             f"Image too large: {h}x{w} = {h * w} pixels > {MAX_PIXELS}; "
             f"pass --downres {sug} to reduce."
@@ -868,7 +896,7 @@ def _suggest_downres(h: int, w: int, d: int, budget: int, **kw) -> int | None:
 def _blend_term(wedge_blend: bool, *, edge_layers: bool = False,
                 front_slabs: int = 0, engine: str = "reference") -> int:
     """The fixed blended-angle term ``_memory_guard`` adds to the estimate, by path."""
-    # s44: the blend terms, per path (the reference layers were first taken to
+    # The blended-angle terms, per path (the reference layers were first taken to
     # need none; a 5712 px measurement showed they do)
     if wedge_blend and edge_layers and engine != "reference":
         return _EDGE_LAYERS_BLEND
@@ -894,6 +922,7 @@ def _memory_guard(
     back_halo: bool = False,
     edge_layers: bool = False,
     wedge_blend: bool = False,
+    edge_lights: bool = False,
 ) -> None:
     """Reject renders projected to exceed the byte budget.
 
@@ -902,7 +931,7 @@ def _memory_guard(
     :func:`_budget_bytes`. Raises :class:`MemoryBudgetError` (a
     ``RuntimeError``; the CLI exits 2) with a ``--downres`` suggestion.
 
-    s35 A5 (E7): the SECOND guard call — the signed front pass — passes
+    The SECOND guard call, for the signed front pass, passes
     ``front_slabs > 0`` (front rows including the focus row) and the front
     box as ``front_kernel_size``; the estimator then adds the ``front``
     phase and the raised error names the front pass. The first call keeps
@@ -918,8 +947,10 @@ def _memory_guard(
     budget = _budget_bytes()
     extra = _blend_term(wedge_blend, edge_layers=edge_layers,
                         front_slabs=front_slabs, engine=engine)
+    if edge_layers and edge_lights and engine == "gpu":
+        extra += _EDGE_LIGHTS
     peak_bytes = _estimate_peak_bytes(h, w, d, **kw) + extra
-    # G1 bit-id: only emit the budget diagnostic when a caller registered
+    # Only emit the budget diagnostic when a caller registered
     # a progress sink (CLI path keeps canonical-bench stdout byte-identical).
     if on_progress is not None:
         on_progress(
@@ -929,13 +960,15 @@ def _memory_guard(
     if peak_bytes > budget:
         sug = _suggest_downres(h, w, d, budget - extra, **kw)
         if sug is not None:
+            sug = _limit_hint(sug)
+        if sug is not None:
             hint = f"pass --downres {sug}"
         elif budget < PLATFORM_BASE:
             hint = ("budget below the fixed platform overhead; "
                     "raise ISUMMICRON_MAX_BYTES")
         else:
             hint = "pass --downres N (smaller than 256)"
-        # s44: a reference render with a blend term of its own names the other engines
+        # A reference render with a blend term of its own names the other engines
         other = ("" if engine != "reference" or not extra or sug is None
                  else ", or use --engine tiled or --engine gpu")
         raise MemoryBudgetError(
@@ -950,7 +983,7 @@ def _memory_guard(
 
 
 # ---------------------------------------------------------------------------
-# P1.10: region-aware bright-pass weight (morphological top-hat × smoothstep)
+# Region-aware bright-pass weight (morphological top-hat × smoothstep)
 # ---------------------------------------------------------------------------
 
 def _compute_region_aware_bright_weight(
@@ -959,6 +992,7 @@ def _compute_region_aware_bright_weight(
     region_size: int,
     region_floor: float,
     region_norm_pct: float,
+    stats: dict | None = None,
 ) -> np.ndarray:
     """Region-aware bright-pass weight.
 
@@ -967,18 +1001,17 @@ def _compute_region_aware_bright_weight(
     ``region_norm_pct``-th percentile and floor-blended for safety on large
     uniform highlights. Returns ``(H, W)`` float32 in ``[0, 1]``.
 
-    ``region_size <= 0`` is the kill-switch — returns the smoothstep alone,
-    bit-identical to the pre-P1.10 inline path. See
-    ``doc/plan/phase1/section16/locked-spec-P1_10.md`` § 4.
+    ``region_size <= 0`` is the kill-switch: it returns the smoothstep alone,
+    bit-identical to the plain inline path.
 
-    P1.10.2 Cut 3: bright-pass-knee parameter dropped; reads module constant
-    ``_BRIGHT_KNEE = 0.20`` directly.
+    The knee is the module constant
+    ``_BRIGHT_KNEE = 0.20``.
     """
     K = _BRIGHT_KNEE
     bw_lum = np.clip(
         (lum - (bright_thresh - K)) / (2.0 * K + 1e-12), 0.0, 1.0
     )
-    bw_lum = bw_lum * bw_lum * (3.0 - 2.0 * bw_lum)  # smoothstep — UNCHANGED
+    bw_lum = bw_lum * bw_lum * (3.0 - 2.0 * bw_lum)  # smoothstep
     if region_size <= 0:
         return bw_lum.astype(np.float32)             # KILL-SWITCH
     from scipy.ndimage import grey_opening
@@ -996,11 +1029,13 @@ def _compute_region_aware_bright_weight(
     else:
         pmap(_open, strips(len(lum)))
     th = np.maximum(lum - opened, 0.0)
-    # T8: use nanpercentile so a stray NaN/Inf in `lum` does not poison the
-    # global anchor (spec § 7 NaN/Inf safety). Falls back to 1e-6 floor if
-    # the entire input is non-finite.
+    # Use nanpercentile so a stray NaN/Inf in `lum` does not poison the
+    # global anchor. Falls back to 1e-6 floor if the entire input is
+    # non-finite.
     p = float(np.nanpercentile(th, region_norm_pct))
     th_anchor = max(p if np.isfinite(p) else 0.0, 1e-6)
+    if stats is not None:
+        stats["anchor"] = th_anchor
     th_norm = np.clip(th / th_anchor, 0.0, 1.0)
     th_clipped = region_floor + (1.0 - region_floor) * th_norm
     return (bw_lum * th_clipped).astype(np.float32)
@@ -1014,9 +1049,9 @@ class _OnceNpz:
     """Read-only view of an open NpzFile that inflates each member at most once.
 
     ``np.load`` re-reads and re-inflates a zip member on every access, so the
-    v2 branch of :func:`load_tensor` used to decompress ``kernels`` and
+    v2 branch of :func:`load_tensor` would otherwise decompress ``kernels`` and
     ``kernels_front`` twice (once in ``validate_v2``, once when assembling
-    the result — review-A1 fix 5). This view materialises one owned array per
+    the result). This view materialises one owned array per
     member and hands it to every reader. Members that no rule asks for are
     never inflated (an unknown or oversized junk member costs nothing).
     ``_ascii_scalar`` lives in ``ray_kernel`` (the single shared helper).
@@ -1081,7 +1116,7 @@ def _sanitise_name(raw) -> str:
 
 
 def _check_tensor_scale(facts: dict, name: str) -> None:
-    """R4/R4-M: refuse a ``--tensor`` file whose stored scale is inconsistent."""
+    """Refuse a ``--tensor`` file whose stored scale is inconsistent."""
     pre = f"tensor '{name}' "
     if "corpus_ref_long_edge" not in facts:
         raise ValueError(f"{pre}has no corpus_ref_long_edge; a --tensor file must store it {_HINT}")
@@ -1128,12 +1163,12 @@ def _shipped_id(opts, tensor_path) -> str | None:
 def load_tensor(path: str | Path) -> dict:
     """Load .npz with keys: kernels(R,D,H,W), radial_edges(R+1), defocus_ratios(D).
 
-    P1.9.3: ``R`` and ``D`` are shape-derived from ``kernels.shape[:2]``
+    ``R`` and ``D`` are shape-derived from ``kernels.shape[:2]``
     and exposed in the return dict as ``"R"``/``"D"`` int keys. The
     ``radial_edges`` and ``object_distances_m`` lengths are validated
     against the derived ``(R, D)``; mismatch raises ``ValueError``.
 
-    P1.audit Item 4 hardening:
+    Hardening:
     - ``allow_pickle=False`` (rejects pickled-object payloads from
       untrusted GUI/user sources).
     - Required-keys check up-front with a typed
@@ -1146,16 +1181,17 @@ def load_tensor(path: str | Path) -> dict:
     - Focus-distance compare uses ``math.isclose(rel_tol=1e-6)`` rather
       than strict ``==`` (regenerator-precision robustness).
 
-    s35 A1 (schema v2, layout L-sep): a ``schema_version='2.0'`` file runs
-    :func:`summicron.psf_model.ray_kernel.validate_v2` (every locked-spec-s35
-    §2 table rule, the E10 byte-level non-copy check and every v1 rule on the
-    v1 keys) and returns today's keys with today's meaning (the back view)
+    Schema v2: a ``schema_version='2.0'`` file runs
+    :func:`summicron.psf_model.ray_kernel.validate_v2` (every schema 2.0
+    table rule, a byte-level check that front kernels are not copies of back
+    ones, and every v1 rule on the
+    v1 keys) and returns the v1 keys with their v1 meaning (the back view)
     plus ``schema_version``, ``front={kernels, signed_diopters,
     object_distances_m, labels, box}`` and ``signed={signed_diopters,
     focus_index, kernels_sha256, kernels_front_sha256}``. A v2 load emits no
-    warning and no stdout. A v1 file returns exactly today's dict.
+    warning and no stdout. A v1 file returns exactly the v1 dict.
     """
-    # P1.audit Item 4: reject pickled object arrays from untrusted sources.
+    # Reject pickled object arrays from untrusted sources.
     try:
         data = np.load(str(path), allow_pickle=False)
     except (EOFError, zipfile.BadZipFile) as e:
@@ -1164,10 +1200,10 @@ def load_tensor(path: str | Path) -> dict:
             f"({type(e).__name__}: {e}); the file is empty or truncated"
         ) from e
 
-    # Required keys gate (P1.audit Item 4). Surface ALL missing keys at once
+    # Required keys gate. Surface ALL missing keys at once
     # so the user sees a complete rebuild list in a single error.
     # NOTE: object_distances_m, focus_distance_m, corpus_ref_long_edge are
-    # OPTIONAL on read with sensible defaults — many in-tree test fixtures
+    # OPTIONAL on read with sensible defaults: many in-tree test fixtures
     # and intermediate (pre-downscale) tensors omit them, and the existing
     # code paths have established back-compat semantics (covered by the
     # missing-corpus-ref back-compat test). When PRESENT,
@@ -1203,23 +1239,21 @@ def load_tensor(path: str | Path) -> dict:
             stacklevel=2,
         )
 
-    # s35 A1 (locked-spec-s35.md §2, layout L-sep): schema 2.0 = the v1 keys
-    # (byte-identical back block, all v1 rules below still run) plus a
-    # separate front block with its own box. validate_v2 enforces every §2
-    # table rule, the E10 byte-level non-copy check and every v1 rule on the
-    # v1 keys; a valid v2 load emits no warning and no stdout. The v1 branch
-    # is untouched.
+    # Schema 2.0 = the v1 keys (same back block, all v1 rules below still run)
+    # plus a separate front block with its own box. validate_v2 enforces every
+    # table rule, the byte-level check that front kernels are not copies of
+    # back ones, and every v1 rule on the v1 keys; a valid v2 load emits no
+    # warning and no stdout. The v1 branch is untouched.
     is_v2 = sv_str == "2.0"
     if is_v2:
         from summicron.psf_model.ray_kernel import _ascii_scalar, validate_v2
 
-        # A1F (review-A1 fix 5): route every member read below through a
-        # view that inflates each NpzFile member at most once — NpzFile
-        # re-inflates on every access, so validate_v2 plus the result
-        # assembly used to decompress kernels/kernels_front twice. _OnceNpz
-        # exposes the same .files / [key] surface, so the shared v1 lines
-        # keep their exact original `data[...]` form (spec §2: the v1 branch
-        # stays byte-for-byte).
+        # Route every member read below through a view that inflates each
+        # NpzFile member at most once (NpzFile re-inflates on every access, so
+        # validate_v2 plus the result assembly would decompress
+        # kernels/kernels_front twice). _OnceNpz exposes the same .files /
+        # [key] surface, so the shared v1 lines keep their exact original
+        # `data[...]` form: the v1 branch stays byte-for-byte.
         data = _OnceNpz(data)
         try:
             validate_v2(data)
@@ -1237,7 +1271,7 @@ def load_tensor(path: str | Path) -> dict:
     R, D = int(kernels.shape[0]), int(kernels.shape[1])
     kH, kW = int(kernels.shape[2]), int(kernels.shape[3])
 
-    # P1.9.4 L11 — kernel-array validation hardening (4 P1.9.3 xfails flip).
+    # Kernel-array validation hardening.
     # Zero-dim gate: clear ValueError before any indexing; otherwise the
     # downstream _bilinear_weights raises a cryptic IndexError("axis 0 with
     # size 0").
@@ -1245,7 +1279,7 @@ def load_tensor(path: str | Path) -> dict:
         raise TensorValidationError(
             f"kernels has zero-size R or D axis: shape={kernels.shape}"
         )
-    # P1.audit Item 4: square check is a hard schema requirement (every
+    # Square check is a hard schema requirement (every
     # downstream path indexes kernels[r, d] as a square spatial slab).
     if kH != kW:
         raise TensorValidationError(
@@ -1274,7 +1308,7 @@ def load_tensor(path: str | Path) -> dict:
             f"kernels contains non-finite values (NaN/Inf); first at index {bad}"
         )
     # Negative-value gate: PSFs are physically non-negative. Tolerance is
-    # -1e-6 (NOT strict < 0) per locked spec L11 — cubic-zoom + np.clip(0)
+    # -1e-6 (NOT strict < 0): cubic-zoom + np.clip(0)
     # legitimately leaves ULP noise at ~1e-7 in valid post-interp tensors.
     if np.any(kernels < -1e-6):
         raise TensorValidationError(
@@ -1301,7 +1335,7 @@ def load_tensor(path: str | Path) -> dict:
             "defocus_ratios must be strictly increasing"
         )
 
-    # P1.audit Item 4 (NARROWED): corpus_ref_long_edge is OPTIONAL on read
+    # corpus_ref_long_edge is OPTIONAL on read
     # with the established 5976 default (back-compat with the legacy
     # tensor schema). When PRESENT it is still validated for int + positive.
     if "corpus_ref_long_edge" in data.files:
@@ -1319,7 +1353,7 @@ def load_tensor(path: str | Path) -> dict:
     else:
         corpus_ref = 5976  # Established default for legacy tensors w/o key.
 
-    # s41: a coarse-pitch build stores pitch_mult (int >= 1); absent on every
+    # A coarse-pitch build stores pitch_mult (int >= 1); absent on every
     # full-pitch file. A coarse file must also carry its own corpus_ref.
     pitch_mult = None
     if "pitch_mult" in data.files:
@@ -1333,8 +1367,8 @@ def load_tensor(path: str | Path) -> dict:
                 f"pitch_mult={pitch_mult} requires corpus_ref_long_edge in the file"
             )
 
-    # P1.10.2 Cut 2: OTF-norm path removed in P1.9; the otf_norm_applied flag
-    # is no longer read here. delta_guard_applied is the only safeguard.
+    # There is no OTF normalisation, so the otf_norm_applied flag
+    # is not read here. delta_guard_applied is the only safeguard.
     delta_guard_applied = (
         bool(data["delta_guard_applied"]) if "delta_guard_applied" in data.files else False
     )
@@ -1347,7 +1381,7 @@ def load_tensor(path: str | Path) -> dict:
             stacklevel=2,
         )
 
-    # P1.audit Item 4 (NARROWED): object_distances_m / focus_distance_m
+    # object_distances_m / focus_distance_m
     # are OPTIONAL on read with sensible defaults (None). When PRESENT
     # they are still validated for shape + finite + positive + monotonic +
     # focus-consistency. Tests + intermediate pre-downscale tensors
@@ -1380,7 +1414,7 @@ def load_tensor(path: str | Path) -> dict:
             raise TensorValidationError(
                 f"focus_distance_m must be positive finite; got {focus_distance_m}"
             )
-        # P1.audit Item 4: was `assert object_distances_m[0] == focus_distance_m`;
+        # Was a strict `object_distances_m[0] == focus_distance_m` assert;
         # math.isclose tolerates ~ULP regenerator drift (a strict `==` over
         # float-cast metadata trips on bit-rotted but semantically-equal tensors).
         # Only checked when BOTH metadata pieces are present.
@@ -1411,7 +1445,7 @@ def load_tensor(path: str | Path) -> dict:
         if array_sha256(kernels) != str(data["kernels_sha256"]):
             raise TensorValidationError("kernels_sha256 does not match the stored kernels")
     if is_v2:
-        # s35 A1 (locked-spec-s35.md §2): today's keys keep today's meaning
+        # The v1 keys keep their meaning
         # (the back view); the front block and the signed view arrive only
         # for a schema 2.0 file. Consumers test ``t.get("front") is not
         # None``. A v1 file never sees these keys (the key-set lock in
@@ -1430,16 +1464,16 @@ def load_tensor(path: str | Path) -> dict:
             "kernels_sha256": _ascii_scalar(data["kernels_sha256"]),
             "kernels_front_sha256": _ascii_scalar(data["kernels_front_sha256"]),
         }
-        # s37 B1 (DEP-2): a v3 file (retraced back grid) stores back_diopters;
-        # surfacing it is the v3 test for the tent knee rule. v2 files store
-        # none, so their ``signed`` key set is unchanged.
+        # A file with a retraced back grid stores back_diopters; its presence
+        # selects the tent knee rule. Other v2 files store none, so their
+        # ``signed`` key set is unchanged.
         if "back_diopters" in data.files:
             result["signed"]["back_diopters"] = data["back_diopters"].astype(np.float64)
     return result
 
 
 # ---------------------------------------------------------------------------
-# Bilinear kernel interpolation (S1, S2)
+# Bilinear kernel interpolation
 # ---------------------------------------------------------------------------
 
 def _bilinear_weights(
@@ -1453,11 +1487,10 @@ def _bilinear_weights(
     Returns 4 (r_idx, d_idx) tuples and 4 corresponding weights that sum to 1.
     Indices are clamped to [0, N-2] on both axes so the 4 corners always exist.
 
-    Post-OTF-normalization (v2 spec §6), ``kernels[0, 0]`` is an exact
-    single-pixel delta by construction and the four-corner blend is
-    numerically well-behaved with the delta corner participating. The
-    former S2 delta-kernel guard (nearest-non-delta fallback when
-    ``d_idx == 0``) has been removed.
+    ``kernels[0, 0]`` is an exact single-pixel delta by construction (the
+    focus delta guard), so the four-corner blend is numerically well-behaved
+    with the delta corner participating, and ``d_idx == 0`` needs no special
+    case here.
     """
     # Radial axis: use bin centers
     r_centers = 0.5 * (radial_edges[:-1] + radial_edges[1:])
@@ -1500,7 +1533,7 @@ def _bilinear_weights(
 
 
 # ---------------------------------------------------------------------------
-# P1.10.1: per-pixel radial-basis weight tensor
+# Per-pixel radial-basis weight tensor
 # ---------------------------------------------------------------------------
 
 def _radial_basis_weights(
@@ -1519,10 +1552,10 @@ def _radial_basis_weights(
     Boundary clamp: at ``radial_frac < r_centers[0]``, full weight on
     ``ri=0``; at ``radial_frac > r_centers[-1]``, full weight on ``ri=Nr-1``.
 
-    This is the vectorized r-axis half of ``_bilinear_weights:343-349``.
-    Returns shape ``(Nr, H, W)`` float32 — **scalar collapse is a critical
-    bug** (see locked-spec-P1_10_1.md § S8.3); without per-pixel dependence
-    the basis blend reduces to legacy slab structure with NO ring fix.
+    This is the vectorized r-axis half of ``_bilinear_weights``.
+    Returns shape ``(Nr, H, W)`` float32. **Collapsing it to a scalar is a
+    critical bug**: without per-pixel dependence the basis blend reduces to
+    the plain slab structure and the ring artefacts stay.
 
     Parameters
     ----------
@@ -1572,7 +1605,7 @@ def _radial_basis_weights(
 
 
 def _radial_basis_setup(radial_frac_map, r_centers):
-    """C7b: the shared front half of :func:`_radial_basis_weights`: the lower
+    """The shared front half of :func:`_radial_basis_weights`: the lower
     bracket index and the interpolation fraction per pixel, with the same
     expressions as before, so a single plane can be formed without the dense
     (Nr, H, W) stack. Returns ``(ri_lo, t, Nr, H, W)``; ``ri_lo`` and ``t``
@@ -1606,7 +1639,7 @@ def _radial_basis_setup(radial_frac_map, r_centers):
 
 
 def _radial_basis_plane(ri_lo, t, ri):
-    """C7b: plane ``ri`` of :func:`_radial_basis_weights`, byte-equal to
+    """Plane ``ri`` of :func:`_radial_basis_weights`, byte-equal to
     ``basis_w[ri]``. Each pixel carries ``(1 - t)`` on its lower bracket
     plane and ``t`` on the next one (never both on the same plane), and the
     dense version added them onto zeros, so a masked assignment gives the
@@ -1620,7 +1653,7 @@ def _radial_basis_plane(ri_lo, t, ri):
 
 
 # ---------------------------------------------------------------------------
-# P1.12 R2: depth-layered gather helpers
+# Depth-layered gather helpers
 # ---------------------------------------------------------------------------
 
 def compute_slab_weights(
@@ -1634,8 +1667,6 @@ def compute_slab_weights(
     each bin center. Endpoints clamp: slab 0 gets weight 1 for `depth < d_0`,
     slab D-1 gets weight 1 for `depth > d_{D-1}`. Finally row-normalized to
     enforce partition-of-unity exactly (handles numerical drift + edge clamp).
-
-    See doc/plan/phase1/section12/locked-spec-R2-layered.md § "Slab weights".
     """
     depth_m = np.asarray(depth_m, dtype=np.float32)
     grid = np.asarray(distance_grid, dtype=np.float32)
@@ -1643,7 +1674,7 @@ def compute_slab_weights(
     H, W = depth_m.shape
 
     # Build per-slab triangle-of-support [d_{d-1}, d_d, d_{d+1}, d_{d+2}] with
-    # width ±2·bin (measured in grid units — effectively the distance between
+    # width ±2·bin (measured in grid units, effectively the distance between
     # neighboring bin centers). The smoothstep rises on [d_{d-1}, d_d] and
     # falls on [d_{d+1}, d_{d+2}] so neighbor bins overlap ~50%.
     slab_w = np.zeros((D, H, W), dtype=np.float32)
@@ -1680,14 +1711,13 @@ def compute_slab_weights(
 
         slab_w[d] = w_slab
 
-    # Row-normalize so Σ_d slab_w[d](x) = 1 exactly (G5 gate).
+    # Row-normalize so Σ_d slab_w[d](x) = 1 exactly.
     wsum = slab_w.sum(axis=0)
     wsum = np.maximum(wsum, 1e-12)
-    # R-native-mem item 2 (in-place normalise) was REVERTED by its own keep rule:
-    # the 2048 tracemalloc ablation measured an in-call peak drop of 9P
-    # (113 MB), not the >= 2*D*P - 1 MiB (276 MB) the spec requires, because
-    # rebinding ``slab_w`` already frees the input before the ``astype`` copy.
-    # See doc/plan/phase2/section17_native-memory/coder-mem-report.md.
+    # Do not rewrite this as an in-place normalise to save memory: measured at
+    # 2048, the in-call peak dropped by only 9P (113 MB), not the ~2*D*P
+    # expected, because rebinding ``slab_w`` already frees the input before
+    # the ``astype`` copy.
     slab_w = slab_w / wsum[None, :, :]
     return slab_w.astype(np.float32)
 
@@ -1695,8 +1725,8 @@ def compute_slab_weights(
 def compute_slab_weights_tent(
     depth_m: np.ndarray, distance_grid: np.ndarray
 ) -> np.ndarray:
-    """s37 B1 (locked-spec-s37-blend.md §2.1): per-pixel linear hats in
-    DIOPTERS behind the focus, over the D traced nodes.
+    """Per-pixel linear hats in DIOPTERS behind the focus, over the D traced
+    nodes.
 
     Nodes ``n[k] = 1/od[0] - 1/od[k]`` (``n[0] = 0``); pixel coordinate
     ``x = clip(1/od[0] - 1/max(z, 1e-6), 0, n[D-1])`` (no abs: the fold
@@ -1749,9 +1779,9 @@ def _tent_knee_alpha(x, knee):
 
 
 def _tent_knees(tensor: dict, od_back, od_front_with_focus=None):
-    """The back and front identity-snap knees in diopters under tent
-    (R10.2 / R11.5 / DEP-2). Read from the tensor dict alone: a dict whose
-    ``signed`` entry holds ``back_diopters`` (a v3 file) uses its first traced
+    """The back and front identity-snap knees in diopters under tent. Read
+    from the tensor dict alone: a dict whose
+    ``signed`` entry holds ``back_diopters`` (retraced back grid) uses its first traced
     node on each side; anything else uses ``D_KNEE_DIOPTERS_V12``."""
     sg = tensor.get("signed")
     if not (isinstance(sg, dict) and "back_diopters" in sg):
@@ -1766,10 +1796,10 @@ def _tent_knees(tensor: dict, od_back, od_front_with_focus=None):
 
 
 N_ANG = 8
-N_ANG_BLEND = 64     # s44 (wedge_blend="linear")
+N_ANG_BLEND = 64     # wedge_blend="linear"
 
 
-# s44: a wedge map is int32 (legacy: the wedge a pixel is in, of N_ANG) or
+# A wedge map is int32 (legacy: the wedge a pixel is in, of N_ANG) or
 # float32 (wedge_blend="linear": the pixel's angular position in [0, N_ANG_BLEND),
 # integers at wedge centres). The dtype carries the mode through every gather.
 
@@ -1791,8 +1821,8 @@ def _angle_weight(wedge_map, a):
 
 
 def _strict_delta_raw(k) -> bool:
-    """s37 B2: True iff ``k`` is exactly one nonzero, finite and > 0, at
-    (kH//2, kW//2) (the predicate the builder's S2 branch applies)."""
+    """True iff ``k`` is exactly one nonzero, finite and > 0, at
+    (kH//2, kW//2) (the predicate the builder's focus-delta branch applies)."""
     k = np.asarray(k)
     kH, kW = k.shape[-2], k.shape[-1]
     nz = np.argwhere(k != 0)
@@ -1806,7 +1836,7 @@ def _strict_delta_raw(k) -> bool:
 
 
 def _basis_is_delta(kernels, ri, d_idx, kernel_base, box_parity) -> bool:
-    """s37 B2: the one is_delta definition. Legacy: the content test on the
+    """The one is_delta definition. Legacy: the content test on the
     built kernel. Odd: only node 0 of the bank whose raw kernel is a strict
     centred delta (scale independent; reads the raw bank, never the zoom)."""
     if box_parity == "odd":
@@ -1827,13 +1857,12 @@ def _build_basis_kernel(
     via `_radial_basis_weights[ri, y, x]`.
 
     D-axis stance: D-axis remains 2-tap bilinear at the same scalar
-    `d_center` as legacy. Per-pixel D-axis blend is OUT OF SCOPE for P1.10.1
-    (preserves the R-cubic / D-linear interp scheme). Layered path pins one `d_idx` per
-    slab via `use_idx=True`.
+    `d_center`. A per-pixel D-axis blend is not done here (this preserves the
+    R-cubic / D-linear interpolation scheme). The layered path pins one `d_idx`
+    per slab via `use_idx=True`.
 
     Tail (pix_scale zoom + L1 renorm) preserves per-kernel L1
-    semantics. P1.10.4 C3: slab counterpart deleted; basis is the only
-    kernel-build path.
+    semantics. This is the only kernel-build path.
     """
     if use_idx:
         # Layered path: pin a single D-index, no D-axis blend.
@@ -1855,13 +1884,15 @@ def _build_basis_kernel(
         ).astype(np.float32)
 
     # --- Tail: zoom + L1 renorm. ---
-    # Q-b R-infocus-delta: the S2 d0 delta survives cubic ndimage_zoom as a
-    # sub-pixel-offset blob (zoom grid is not centre-aligned). A STRICT delta
-    # (exactly one nonzero, at (kH//2, kW//2)) maps to an
-    # exact centred delta at the scaled size. Off-centre deltas and blended
-    # (d_t > 0) kernels fall through to the ordinary zoom.
-    # d>=1 centring → B4 / R-highlight-guard (cubic misfires as is_delta on
-    # 52-64/132 slices; area resample loses ~70% bright energy; Q-b R1/R2).
+    # The focus delta (distance index 0) survives cubic ndimage_zoom only as a
+    # sub-pixel-offset blob (the zoom grid is not centre-aligned). A STRICT
+    # delta (exactly one nonzero, at (kH//2, kW//2)) maps to an exact centred
+    # delta at the scaled size. Off-centre deltas and blended (d_t > 0) kernels
+    # fall through to the ordinary zoom.
+    # Only the d0 delta is centred this way. Centring the d >= 1 slices too was
+    # rejected: with cubic resampling 52-64 of 132 slices are misread as
+    # is_delta, and with area resampling bright energy drops ~70% (the peak
+    # stamp gain is 1/peak).
     if pix_scale < 0.95:
         nz = np.argwhere(kernel_base != 0)
         if (
@@ -1874,13 +1905,13 @@ def _build_basis_kernel(
             return _make_delta(scaled_ksize)
 
     if pix_scale < 0.95 and box_parity == "odd":
-        # s37 B2 (R7, Q-C1 trans): an even zoomed side Z = round(N*ps) gets
+        # An even zoomed side Z = round(N*ps) gets
         # K = Z + 1 through ONE affine resample (no pad, no second
         # interpolation), so the kernel centre stays on the pixel centre.
         # Odd Z keeps the legacy path below byte for byte.
         Zs = int(round(kH * pix_scale))
         if Zs == 0:
-            # R16.1 / DEP-16: the whole kernel zooms to a sub-pixel size
+            # The whole kernel zooms to a sub-pixel size
             # while scaled_ksize is floored at 3. Legacy centres the single
             # zoomed pixel (L1 = 1) in the 3x3 box; do the same.
             return _make_delta(int(scaled_ksize))
@@ -1943,11 +1974,11 @@ def _build_image_fft_state(
     img_bright_padded: np.ndarray,
     kernel_size: int,
 ) -> dict:
-    """R-perf-1 I3: hoist per-channel image rfft2 to once-per-render.
+    """Hoist per-channel image rfft2 to once-per-render.
 
     The slab/legacy scatter loops call ``fftconvolve(img, kernel,
     mode="same")`` ~ ``D × Nr × (1 + 2 × N_ANG)`` times per render. The
-    image side of every one of those FFTs is identical — only the
+    image side of every one of those FFTs is identical: only the
     kernel changes. Pre-computing ``rfft2(img)`` once per channel
     (3 channels × 3 buffers = 9 complex64 spectra ≈ 36 MB at 2048²)
     saves ~2/3 of the FFT work, since each call now needs only the
@@ -1963,15 +1994,13 @@ def _build_image_fft_state(
     * ``img_F, img_diffuse_F, img_bright_F``: per-channel rfft2
       spectra of shape ``(3, fshape[0], fshape[1] // 2 + 1)``.
 
-    Skeptic concern #3 carve-out: the ``is_delta`` branch inside
-    ``_apply_kernel`` does NOT use the hoisted image FFTs (it short-
-    circuits to a mask-modulated identity copy via the dedicated
-    ``img_F`` only). Measured ``is_delta`` fraction of the legacy
-    resampled kernels on the canonical bench is 8/132 ``(d, ri)`` pairs
-    at downres 512 — but those are d=1 slices, NOT the d0 delta (at 2048
-    the legacy d0 delta is smeared off-centre and is not ``is_delta``;
-    see Q-b R-infocus-delta). The 1.7× hoist
-    multiplier holds.
+    The ``is_delta`` branch inside ``_apply_kernel`` does NOT use the hoisted
+    image FFTs the same way (it short-circuits to a mask-modulated identity
+    copy via the dedicated ``img_F`` only). Measured ``is_delta`` fraction of
+    the legacy resampled kernels on the canonical bench is 8/132 ``(d, ri)``
+    pairs at downres 512, but those are d=1 slices, NOT the d0 delta (at 2048
+    the legacy d0 delta is smeared off-centre and is not ``is_delta``). The
+    1.7× hoist speed-up holds.
     """
     H_pad, W_pad = img_padded.shape[:2]
     geo = _fft_geometry(H_pad, W_pad, kernel_size, padded=True)
@@ -2007,8 +2036,8 @@ def _build_image_fft_state(
     }
 
 
-# S33 WP2: staged FFTs. Enabled only on the one build the byte-equality proof
-# covers; everywhere else today's rfft2/irfft2 run (byte-identical by definition).
+# Staged FFTs. Enabled only on the one build the byte-equality proof
+# covers; everywhere else the plain rfft2/irfft2 run (byte-identical by definition).
 _STAGED_FFT = (
     scipy.__version__ == "1.17.1"
     and platform.machine() == "arm64"
@@ -2056,7 +2085,7 @@ def _fftconvolve_hoisted(
 
 
 def _support_bbox(wt: np.ndarray, support: np.ndarray):
-    """S33 WP1: bbox ``(y0, y1, x0, x1)`` of ``(wt > 0) & support``, or None
+    """Bbox ``(y0, y1, x0, x1)`` of ``(wt > 0) & support``, or None
     when that set is empty (the unit adds only +0/-0 where it matters)."""
     m = (wt > 0) & support
     rows = m.any(axis=1)
@@ -2082,7 +2111,7 @@ def _apply_kernel(
 ):
     """Apply kernel_base via the is_delta/angular-scatter body.
 
-    S33 WP1: ``slab_support`` (keyword-only, default None = today's
+    ``slab_support`` (keyword-only, default None = the full-frame
     arithmetic) is the boolean ``(H, W)`` mask ``slab_w[d] != 0`` of the
     current slab. On the hoisted path a unit whose ``(w_ang > 0) & support``
     is empty skips all FFT work, and a unit with support restricts the
@@ -2092,20 +2121,17 @@ def _apply_kernel(
     are multiplied by ``mix = 0`` and never read by holes-fill. The
     ``fft_state=None`` legacy branch ignores it.
 
-    S22 S1: ``bright_stamp_gain`` selects the bright-pass stamp (None = peak
-    stamp, today's arithmetic; a float = L1 stamp ``rotated * gain``).
+    ``bright_stamp_gain`` selects the bright-pass stamp (None = peak
+    stamp; a float = L1 stamp ``rotated * gain``).
 
-    P1.10.4 C3: now exclusively serves the basis scatter paths
+    Serves only the basis scatter path
     (`_scatter_one_slab_fixed_d_basis`).
-    Renamed in C3a from `_apply_slab_kernel` to `_apply_kernel` (slab path
-    fully removed; the "slab" qualifier is no longer meaningful).
 
-    R-perf-1 I3: when ``fft_state`` is supplied, the per-channel
-    convolutions route through ``_fftconvolve_hoisted`` (pre-computed
-    image rfft2s) instead of ``scipy.signal.fftconvolve``. ``fft_state
-    is None`` falls back to the original ``fftconvolve`` path bit-for-
-    bit (preserves any direct caller that does not have a hoisted
-    bundle handy — currently only synthetic adversarial harnesses).
+    When ``fft_state`` is supplied, the per-channel convolutions route through
+    ``_fftconvolve_hoisted`` (pre-computed image rfft2s) instead of
+    ``scipy.signal.fftconvolve``. ``fft_state is None`` falls back to the
+    ``fftconvolve`` path bit-for-bit (kept for direct callers that have no
+    hoisted bundle, currently only synthetic test harnesses).
     """
     is_delta = kernel_base.max() > 0.5 * kernel_base.sum()
     if delta_flag is not None:
@@ -2129,7 +2155,7 @@ def _apply_kernel(
                     continue
                 if na == N_ANG:
                     theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
-                else:    # s44: the blended wedges
+                else:    # the blended wedges
                     theta_a = (a + 0.5) * (2 * np.pi / na) - np.pi
                 rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
                 rotated = ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)
@@ -2148,7 +2174,7 @@ def _apply_kernel(
                 weight_sum += w_ang
         return
 
-    # R-perf-1 I3 hoisted path.
+    # Hoisted path.
     fshape = fft_state["fshape"]
     sy = fft_state["slice_y"]
     sx = fft_state["slice_x"]
@@ -2158,9 +2184,9 @@ def _apply_kernel(
     if is_delta:
         if w.max() < 0.01:
             return
-        # is_delta carve-out (Skeptic #3): hoist applies — we still reuse
-        # the pre-computed `img_F` per channel, so even the 6 % delta
-        # branch benefits from one fewer FFT per channel.
+        # The hoist applies to the is_delta branch too: we still reuse the
+        # pre-computed `img_F` per channel, so even the 6 % delta branch
+        # benefits from one fewer FFT per channel.
         bb = None
         if slab_support is not None:
             bb = _support_bbox(w, slab_support)
@@ -2193,7 +2219,7 @@ def _apply_kernel(
                     continue
             if na == N_ANG:
                 theta_a = (a + 0.5) * (2 * np.pi / N_ANG) - np.pi
-            else:    # s44: the blended wedges
+            else:    # the blended wedges
                 theta_a = (a + 0.5) * (2 * np.pi / na) - np.pi
             rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
             rotated = ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)
@@ -2202,7 +2228,7 @@ def _apply_kernel(
             rotated_bright = _bright_stamp(rotated, bright_stamp_gain)
             # rotated_bright differs from rotated (stamp), so two rfft2s.
             if _STAGED_FFT:
-                # S33 WP2: staged FFTs; inverse on the needed rows only.
+                # Staged FFTs; inverse on the needed rows only.
                 ker_diffuse_F = _kernel_rfft2_staged(rotated, fshape)
                 ker_bright_F = _kernel_rfft2_staged(rotated_bright, fshape)
                 if bb is None:
@@ -2266,7 +2292,7 @@ def _apply_kernel(
 
 
 def _build_basis_crops(radial_frac_map, r_centers, wedge_idx):
-    """S33 WP3: radial basis as per-(ri, wedge) crops (never the dense array).
+    """Radial basis as per-(ri, wedge) crops (never the dense array).
 
     Returns ``crops[ri]`` = list of ``(y0, y1, x0, x1, crop)`` where ``crop``
     is the region of ``_radial_basis_weights(...)[ri]`` (byte-equal) inside
@@ -2275,7 +2301,7 @@ def _build_basis_crops(radial_frac_map, r_centers, wedge_idx):
     wedge), so pasting the crops into zeros reproduces ``basis_w[ri]``.
     """
     Nr = int(len(r_centers))
-    # C7b: one plane at a time (``_radial_basis_plane`` is byte-equal to
+    # One plane at a time (``_radial_basis_plane`` is byte-equal to
     # ``_radial_basis_weights(...)[ri]``); the dense (Nr, H, W) stack and its
     # ~10 plane temporaries (about 2 GiB at native) are never built.
     ri_lo, t_f, _nr, _h, _w = _radial_basis_setup(radial_frac_map, r_centers)
@@ -2316,21 +2342,20 @@ def _scatter_one_slab_fixed_d_basis(
     basis_crops=None,
     box_parity: str = "legacy",
 ):
-    """P1.10.1 per-pixel radial-basis scatter — layered (fixed-D) path.
+    """Per-pixel radial-basis scatter, layered (fixed-D) path.
 
     Iterates raw-tensor radial-basis indices `ri ∈ [0, Nr)` with per-pixel
-    weights `basis_w[ri, y, x]`. P1.10.4 C3: slab counterpart deleted; this
-    is the sole layered fixed-D scatter path.
+    weights `basis_w[ri, y, x]`. This is the only layered fixed-D scatter path.
 
-    P1.audit Item 3: ``cancel`` is an optional cooperative cancellation
+    ``cancel`` is an optional cooperative cancellation
     event polled at each radial-bin iteration. When set, raises
     :class:`summicron.render.api.CancelledError`.
     """
     from summicron.render.api import CancelledError
 
     Nr = int(len(r_centers))
-    # S33 WP3: ``basis_crops`` (from _build_basis_crops) replaces the
-    # per-slab dense build; None builds as today.
+    # ``basis_crops`` (from _build_basis_crops) replaces the
+    # per-slab dense build; None does that dense build.
     basis_w = (
         None if basis_crops is not None
         else _radial_basis_weights(radial_frac_map, r_centers)  # (Nr, H, W)
@@ -2373,11 +2398,11 @@ def _scatter_one_slab_fixed_d_basis(
             _release_freed_memory()
 
 
-# C7b: set by ``_v2b_behind`` around its REFERENCE gathers only (a ContextVar,
+# Set by ``_v2b_behind`` around its REFERENCE gathers only (a ContextVar,
 # not a parameter, so the gather's signature stays the one every engine
 # mirrors). Default False: every other caller runs the gather as before.
 _SKIP_IDLE_DONORS = contextvars.ContextVar("_skip_idle_donors", default=False)
-# s42: set by ``_reference_layers_gather`` around its gathers only (the edge
+# Set by ``_reference_layers_gather`` around its gathers only (the edge
 # layers): no holes-fill (their weights do not sum to 1; the caller adds the
 # identity part itself) and a slab is skipped only when it is all zero.
 _LAYER_GATHER = contextvars.ContextVar("_layer_gather", default=False)
@@ -2387,7 +2412,7 @@ _LAYER_GATHER = contextvars.ContextVar("_layer_gather", default=False)
 _LAYER_RELEASE_PIXELS = 4_000_000
 
 
-# s40: optional RSS marker hook (tests / scripts/s40 set it to a callable
+# Optional RSS marker hook (tests and memory scripts set it to a callable
 # taking the marker name: "back_done", "v2b_done", "taper_done"). None by
 # default: a render with no hook does nothing at a marker.
 _RSS_MARK_HOOK = None
@@ -2428,32 +2453,29 @@ def _layered_gather_diffuse(
     box_parity="legacy",
     src_mask=None,
 ):
-    """The P1.12 depth-layered-gather diffuse assembly — the LIVE OFF path.
+    """The depth-layered-gather diffuse assembly, the live path when occlusion
+    compositing is off.
 
-    s40 H-a (``back_halo``, locked-spec-r9.md §1): ``src_mask`` is ``None``
-    (today's code path, byte-identical) or the tensor's ``object_distances_m``
-    (an array, or a dict with key ``"od"``). Then every slab ``d >= 1`` blurs
-    only the sources behind ``M_d = smoothstep((dsrc / D_d - 0.4) / 0.2)``,
+    ``back_halo``: ``src_mask`` is ``None`` (the plain path, byte-identical) or
+    the tensor's ``object_distances_m`` (an array, or a dict with key
+    ``"od"``). Then every slab ``d >= 1`` blurs only the sources behind
+    ``M_d = smoothstep((dsrc / D_d - 0.4) / 0.2)``,
     ``dsrc = 1/od[0] - 1/depth_m`` (see ``_halo.coverage_combine``).
 
-    R-occlusion-layering round-2 fix: extracted VERBATIM from the OFF
-    ``else:`` (layered) block inside :func:`render` so that BOTH the OFF
-    path AND ``_layered_composite`` regime-a call the *same code* (not a copy).
-    The probe-round-1 post-mortem caught the round-1 bug where
-    ``_layered_composite`` reimplemented only the bare ``output += out_d*mix``
-    PoU sum and silently omitted the slab-batching driver, the streaming
-    holes-fill (``best_d_color``/``argmin``), and the per-batch GC — so the ON
-    path re-rendered the entire diffuse image differently from OFF even where
-    the selector ``s≈0``. Reusing this helper makes regime-a bit-faithful to
-    OFF by construction.
+    Both the plain render path inside :func:`render` AND regime a of
+    ``_layered_composite`` call this *same code* (not a copy). Do not
+    reimplement it there: a bare ``output += out_d*mix`` sum without the slab
+    batching, the streaming holes-fill (``best_d_color``/``argmin``) and the
+    per-batch GC gives a different diffuse image even where the selector
+    ``s≈0``. Sharing the helper makes regime a bit-faithful to the plain path.
 
-    This is a PURE EXTRACTION: identical float ops, identical iteration order,
-    identical accumulators. The G1 pin md5 is preserved.
+    Keep the float operations, iteration order and accumulators: the canonical
+    bench md5 pins them.
 
     Returns ``(output, output_bright, weight_sum, delta_weight_sum,
-    acc_alpha)``. ``emit_log`` gates the two ``_emit`` diagnostics so the
-    OFF path keeps its exact stdout (G1) while the ON regime-a call stays
-    quiet (the ON branch prints its own occlusion log instead).
+    acc_alpha)``. ``emit_log`` gates the two ``_emit`` diagnostics so the plain
+    path prints its usual stdout while the regime-a call stays quiet (that
+    branch prints its own occlusion log instead).
     """
     D_gate = slab_w.shape[0]
 
@@ -2465,7 +2487,7 @@ def _layered_gather_diffuse(
     # Porter-Duff over accumulator state.
     acc_alpha = np.zeros((H, W), dtype=np.float32)
 
-    # R-perf-1 I1+I2: slab-batching driver + streaming holes-fill.
+    # Slab-batching driver + streaming holes-fill.
     if slab_batch_size is None:
         batch_size = _SLAB_BATCH_SIZE
     else:
@@ -2475,8 +2497,8 @@ def _layered_gather_diffuse(
             f"slab_batch_size must be >= 1, got {batch_size!r}"
         )
 
-    # C7b: with ``_SKIP_IDLE_DONORS`` set (V2b gathers only; every other caller
-    # keeps the default and this function exactly as it was) the streaming
+    # With ``_SKIP_IDLE_DONORS`` set (the masked behind gathers only; every
+    # other caller keeps the default and the plain behaviour) the streaming
     # holes-fill state is built only when a hole is possible.
     # ``_holes_possible`` is the exact ``(acc_alpha < 0.02).any()`` of this
     # function's own ascending-d float32 sum over the non-empty slabs, so
@@ -2511,13 +2533,13 @@ def _layered_gather_diffuse(
     _warned_cap = False
     from summicron.render.api import CancelledError
 
-    # S33 WP3: radial basis built once per gather as per-(ri, wedge) crops.
+    # Radial basis built once per gather as per-(ri, wedge) crops.
     basis_crops = (
         _build_basis_crops(radial_frac_map, r_centers, wedge_idx)
         if basis_hoist else None
     )
 
-    # s40 H-a: the padded source offsets (same reflect pad as the image) and
+    # back_halo: the padded source offsets (same reflect pad as the image) and
     # the per-slab D_d; nothing is built when src_mask is None.
     _dsrc_pad = _Dn = None
     if src_mask is not None:
@@ -2568,9 +2590,9 @@ def _layered_gather_diffuse(
             wsum_d = np.zeros((H, W), dtype=np.float32)
             delta_wsum_d = np.zeros((H, W), dtype=np.float32)
 
-            # S33 WP1: slab support mask (False reproduces the reference).
+            # Slab support mask (False reproduces the reference).
             support_d = (sw_d != 0) if slab_support_skip else None
-            # s40 H-a: the slab's source mask (None = today's job: slab 0, an
+            # back_halo: the slab's source mask (None = no mask job: slab 0, an
             # all-ones mask, or an all-zero mask whose result is the unmasked
             # fallback exactly).
             M_pad = None
@@ -2682,7 +2704,7 @@ def _layered_gather_diffuse(
                 batch_out_d[local] = out_d
                 batch_out_b[local] = out_b_d
 
-        # I2 streaming-holes-fill: update running argmin from this batch.
+        # Streaming holes-fill: update running argmin from this batch.
         for local in range(batch_end - batch_start if _donors else 0):
             d_global = batch_start + local
             alpha_d = batch_alpha[local]
@@ -2716,7 +2738,7 @@ def _layered_gather_diffuse(
             f"holes={int((acc_alpha < 0.02).sum())} pixels"
         )
 
-    # Holes-fill (I6).
+    # Holes-fill.
     holes = acc_alpha < 0.02
     if not _layer and holes.any():
         if not _donors:
@@ -2742,7 +2764,7 @@ def _reference_layers_gather(
     *, img_lin, img_padded, img_diffuse_padded, img_bright_padded,
     scaled_ksize, _skip_holes, exact_empty_skip, **kw,
 ):
-    """s42: ``_layered_gather_diffuse`` behind the edge layers' gather call.
+    """``_layered_gather_diffuse`` behind the edge layers' gather call.
 
     The layers pass premultiplied colour, plus opacity as a 4th channel, and
     no bright image (the highlight gain is already in the source). The
@@ -2790,47 +2812,46 @@ def _v2b_behind(
     box_parity="legacy",
     src_mask=None,
 ):
-    """s35 B3 V2b masked behind (locked-spec-s35-composite.md §2.4, OFF only).
+    """The masked behind gather ("V2b"): the back-focus render of what lies
+    behind the front pixels, with foreground colour kept out. Used only when
+    occlusion compositing is off.
 
-    Since s35 C1 (locked-spec-s35-engines.md §2.1) the back-geometry gather is
-    pluggable: ``gather_fn=None`` resolves HERE, at CALL time, to the module
-    attribute :func:`_layered_gather_diffuse` (never bound as a default at def
-    time, so the spies and monkeypatches on the module attribute still reach
-    V2b). The full-frame hoisted image spectra are built only when the
-    effective engine is the reference (the call site passes
-    ``hoisted_spectra=(_engine_eff == "reference")``; never by an ``is`` test
-    on the function).
+    The back-geometry gather is pluggable: ``gather_fn=None`` resolves HERE, at
+    CALL time, to the module attribute :func:`_layered_gather_diffuse` (never
+    bound as a default at def time, so the spies and monkeypatches on the
+    module attribute still reach this pass). The full-frame hoisted image
+    spectra are built only when the effective engine is the reference (the call
+    site passes ``hoisted_spectra=(_engine_eff == "reference")``; never by an
+    ``is`` test on the function).
 
     Two extra back-geometry gathers through :func:`_layered_gather_diffuse`
     with the back view's ``slab_w``, the back kernels and ``pad``:
     ``colour`` on ``(img*u, diffuse*u, bright*u)`` (the back split masked
     AFTER the split) and ``coverage`` on ``(u, u, u | 0)``, ``u = 1 - m*(1 - a_f)``
-    (the OB-3 ruling of 2026-12-02, the same continuous form as V2c's
-    OB-15; ``a_f`` is the front coverage ``alpha_f``, so ``u`` is exactly
+    (the same continuous form as the front inpaint mask; ``a_f`` is the front
+    coverage ``alpha_f``, so ``u`` is exactly
     1.0 off the front and ``clip(a_f)`` on it), ``u`` reflect-padded by the
     BACK ``pad``. ``B_m = snap(colour / max(cov, 1e-3))`` with the back
-    dmap ``alpha`` (the ``finish`` form of research C's prototype; the
-    prototype's ``np.clip(cov, 0, 1)`` is NOT adopted, OB-2). Both gathers
-    run with ``on_progress=None`` and ``emit_log=False`` so they add no stdout
-    line and no sink message (§0 fact 5, G-B9). The three unmasked padded
+    dmap ``alpha`` (``cov`` is deliberately not clipped to [0, 1]). Both
+    gathers run with ``on_progress=None`` and ``emit_log=False`` so they add no
+    stdout line and no sink message. The three unmasked padded
     planes are released as soon as the masked colour set is built (this
-    function ``del``s its own parameters; render() passes its only references,
-    §0 fact 11); the result is used only on S_b, elsewhere ``B`` is copied
-    (§2.4, D-B3).
+    function ``del``s its own parameters; render() passes its only
+    references); the result is used only on S_b, elsewhere ``B`` is copied.
     """
     from summicron.render._front import _V2B_COV_FLOOR, _release_freed_memory
 
     _ref_gather = gather_fn is None
     if gather_fn is None:
         # Resolved HERE, at call time, to the module attribute (the
-        # reference gather) — never bound at def time, so the spies and
+        # reference gather), never bound at def time, so the spies and
         # monkeypatches on ``convolve._layered_gather_diffuse`` still reach
-        # V2b (locked-spec-s35-engines.md §2.1 / C1).
+        # this pass.
         gather_fn = _layered_gather_diffuse
-    # OB-3 (user ruling 2026-12-02): the continuous mask, built exactly as
-    # V2c's (_front.py): by branch (np.where), never arithmetic, so u is
-    # exactly 1.0 off the front even where a_f is not finite, and clip(a_f)
-    # on the front, which is the ruled 1 - m*(1 - a_f) there.
+    # The continuous mask, built exactly as the front inpaint's (_front.py): by
+    # branch (np.where), never arithmetic, so u is exactly 1.0 off the front
+    # even where a_f is not finite, and clip(a_f) on the front, which is
+    # 1 - m*(1 - a_f) there.
     a_f32 = np.clip(np.asarray(a_f, dtype=np.float32), 0.0, 1.0)
     u = np.where(np.asarray(front_mask, dtype=bool), a_f32,
                  np.float32(1.0)).astype(np.float32)
@@ -2838,24 +2859,21 @@ def _v2b_behind(
     u_pad = np.pad(u, ((pad, pad), (pad, pad)), mode="reflect")
     del u
     up3 = u_pad[:, :, None]
-    # C7 (native front-phase memory): the two masked buffer SETS used to be
-    # built together before the first gather, eight padded planes resident
-    # across both gathers. They are now streamed: the colour set is built,
-    # consumed (its hoisted spectra too) and freed, and only then the
-    # coverage set is built. Same elementwise expressions, same buffers
-    # reaching gather_fn with the same bytes — a pure allocation-order
-    # restructuring.
+    # To save memory at native resolution the two masked buffer sets are
+    # streamed: the colour set is built, consumed (its hoisted spectra too) and
+    # freed, and only then the coverage set is built. Building both first
+    # would keep eight padded planes across both gathers.
     img_u = (img_padded * up3).astype(np.float32, copy=False)
     diff_u = (img_diffuse_padded * up3).astype(np.float32, copy=False)
     br_u = (img_bright_padded * up3).astype(np.float32, copy=False)
     del up3
-    # Native memory (RULINGS 2026-12-02): the unmasked padded planes (9 Pp at
-    # native) are dead once the masked colour set exists — the gathers read
-    # only img_u/diff_u/br_u. When the caller handed over its only references
-    # (render() does, via pop), these locals are the last ones and the planes
-    # die here instead of living across both gathers.
+    # The unmasked padded planes (9 Pp at native) are dead once the masked
+    # colour set exists: the gathers read only img_u/diff_u/br_u. When the
+    # caller handed over its only references (render() does, via pop), these
+    # locals are the last ones and the planes die here instead of living
+    # across both gathers.
     del img_padded, img_diffuse_padded, img_bright_padded
-    _release_freed_memory()  # C7b
+    _release_freed_memory()
     kw = dict(
         kernels=kernels, defocus_ratios=defocus_ratios,
         radial_frac_map=radial_frac_map, r_centers=r_centers,
@@ -2868,11 +2886,11 @@ def _v2b_behind(
     if box_parity != "legacy":
         kw["box_parity"] = box_parity
     if src_mask is not None:
-        # s40 H-a: both B_m gathers apply the per-slab source mask (the od
+        # back_halo: both B_m gathers apply the per-slab source mask (the od
         # array is passed explicitly; depth_m is the back view's).
         kw["src_mask"] = src_mask
     def _run_gather(**a):
-        # C7b: the reference V2b gathers skip the idle donor buffers (exact:
+        # The reference masked gathers skip the idle donor buffers (exact:
         # taken only when no hole is possible); engines are called as before.
         tok = _SKIP_IDLE_DONORS.set(True) if _ref_gather else None
         try:
@@ -2890,21 +2908,21 @@ def _v2b_behind(
         img_padded=img_u, img_diffuse_padded=diff_u, img_bright_padded=br_u,
         fft_state=fft_c, **kw,
     )
-    del fft_c, img_u, diff_u, br_u  # C7: colour set dead
-    # Native memory (RULINGS 2026-12-02): the gather's weight-sum returns are
-    # never read, and ``col + col_b`` is formed here (the same float32 add the
-    # finish below used to do) so only ONE colour plane set is resident across
-    # the coverage gather; pure lifetime, the same expressions and bytes.
+    del fft_c, img_u, diff_u, br_u  # colour set dead
+    # The gather's weight-sum returns are never read, and ``col + col_b`` is
+    # formed here (the same float32 add the finish below would do) so only ONE
+    # colour plane set is kept across the coverage gather; same expressions and
+    # bytes.
     del _ws, _dws, _aa
     col = col + col_b
     del col_b
-    _release_freed_memory()  # C7b
+    _release_freed_memory()
     u_full = np.empty((H + 2 * pad, W + 2 * pad, 3), dtype=np.float32)
     u_full[..., 0] = u_pad
     u_full[..., 1] = u_pad
     u_full[..., 2] = u_pad
     zero3 = np.zeros((H + 2 * pad, W + 2 * pad, 3), dtype=np.float32)
-    del u_pad  # C7
+    del u_pad
     if hoisted_spectra:
         fft_v = _build_image_fft_state(u_full, u_full, zero3, scaled_ksize)
     else:
@@ -2914,39 +2932,38 @@ def _v2b_behind(
         img_padded=u_full, img_diffuse_padded=u_full, img_bright_padded=zero3,
         fft_state=fft_v, **kw,
     )
-    del fft_v, u_full, zero3  # C7: coverage set dead
-    del _cb, _ws2, _dws2, _aa2  # never read (native memory)
-    _release_freed_memory()  # C7b
+    del fft_v, u_full, zero3  # coverage set dead
+    del _cb, _ws2, _dws2, _aa2  # never read (saves native memory)
+    _release_freed_memory()
     behind = col / np.maximum(
         cov[..., 0], np.float32(_V2B_COV_FLOOR)
     )[:, :, None]
-    del col, cov  # C7: only the finish products are needed
+    del col, cov  # only the finish products are needed
     a3 = alpha[:, :, None]
     return (a3 * img_lin + (1.0 - a3) * behind).astype(np.float32)
 
 
 def _tiled_front_executor(plan, j, row, *, cancel=None):
-    """The tiled front executor (s35 Tier C package C2,
-    locked-spec-s35-engines.md §2.1 Route A): the same contract as
+    """The tiled front executor: the same contract as
     :func:`summicron.render._front.reference_executor`, but every front
     convolution is one UNCHANGED ``tiled_layered_gather`` through
-    :func:`summicron.render._engine_tiled.tiled_front_call` — one-row
-    indicator ``slab_w`` plus the kernel slice ``kf_all[:, j:j+1]`` (facts
-    3-5). The gather already divides each output by ``max(wsum, 1e-8)`` and
-    zeroes it outside the read region, so no division happens here (§2.1
-    "Accumulation": ``C_F += D_j; C_F += Bt_j``, ``col_i += wj·(Di_j + Bi_j)``
+    :func:`summicron.render._engine_tiled.tiled_front_call`: a one-row
+    indicator ``slab_w`` (1 on the read region, else 0) plus the kernel slice
+    ``kf_all[:, j:j+1]``. The gather already divides each output by
+    ``max(wsum, 1e-8)`` and zeroes it outside the read region, so no division
+    happens here (``C_F += D_j; C_F += Bt_j``, ``col_i += wj·(Di_j + Bi_j)``
     with the pre-divided arrays); the raw closed-form weight sums ride along
-    for the shared §2.3 pair byte-equality gate.
+    for the shared pairwise byte-equality check.
 
     Per active row: the colour call on ``(col_diff | col_bright | col_full)``
-    and the coverage call on ``(cov_img | cov_bright | cov_img)`` — both on
-    the shared read region ``plan["region_cc"]`` (S, fact 3); under V2c the
-    inpaint colour call on ``(inp_diff | inp_bright | inp_full)`` and the
-    inpaint coverage call on ``(inp_u3 | inp_u_bright | inp_u3)`` — both on
+    and the coverage call on ``(cov_img | cov_bright | cov_img)``, both on
+    the shared read region ``plan["region_cc"]`` (S); under ``_V2C_ENABLED``
+    the inpaint colour call on ``(inp_diff | inp_bright | inp_full)`` and the
+    inpaint coverage call on ``(inp_u3 | inp_u_bright | inp_u3)``, both on
     the row's read region ``row["region_v2c"]`` (``m ∧ (w_f[j] > 0)``). The
     geometry values come from the shared plan (front K, pad, pix_scale,
     ``kf_all``, the field maps, the stamp gain): never the back pass's K or
-    tile plan (§2.3). The ``_engine_tiled`` import is lazy (inside the
+    tile plan. The ``_engine_tiled`` import is lazy (inside the
     function), so the tiled module stays off the reference hot path.
     """
     from summicron.render._engine_tiled import tiled_front_call
@@ -2965,25 +2982,24 @@ def _tiled_front_executor(plan, j, row, *, cancel=None):
         cancel=cancel,
     )
     if "box_parity" in plan:
-        # s37 C1: passed only under odd (legacy _geom unchanged).
+        # Passed only under odd box parity (legacy _geom unchanged).
         _geom["box_parity"] = plan["box_parity"]
     D, Bt, wc = tiled_front_call(
         j=j, kind="colour",
         img_diffuse_pad=row["col_diff"], img_bright_pad=row["col_bright"],
         img_full_pad=row["col_full"], region=plan["region_cc"], **_geom)
     _release_freed_memory()
-    # C7: cov_img is read ONCE and bound to a local — the row dict is
-    # non-caching (every read rebuilds), and the pre-C7 call passed ONE
-    # object in both plane slots (the same identity the spy at
-    # test_s35_engines_front.py:1517 classifies on and the single plane the
-    # row_cov moment of the estimator counts; convolve.py:601-603).
+    # cov_img is read ONCE and bound to a local: the row dict is non-caching
+    # (every read rebuilds), and ONE object goes in both plane slots (the spy in
+    # test_s35_engines_front.py classifies on that identity, and the memory
+    # estimator counts a single plane for it).
     _cov_img_buf = row["cov_img"]
     Dv, _Btv, wv = tiled_front_call(
         j=j, kind="coverage",
         img_diffuse_pad=_cov_img_buf, img_bright_pad=row["cov_bright"],
         img_full_pad=_cov_img_buf, region=plan["region_cc"], **_geom)
-    del _cov_img_buf  # C7: the buffer dies with the call
-    # C7b: ``Dv[..., 0]`` is a strided view that would keep the whole
+    del _cov_img_buf  # the buffer dies with the call
+    # ``Dv[..., 0]`` is a strided view that would keep the whole
     # (H, W, 3) coverage result alive for the row; the contiguous copy has
     # the same values (the consumer is ``A_F += arrays["cov"]``).
     _cov = np.ascontiguousarray(Dv[..., 0])
@@ -2998,12 +3014,11 @@ def _tiled_front_executor(plan, j, row, *, cancel=None):
     }
     if plan["v2c"]:
         reg_i = row["region_v2c"]
-        # C7 (native front-phase memory): the five inpaint padded buffers
-        # are built for THIS ROW through the shared _front builders (same
-        # elementwise expressions as the plan's lazy inp_* entries, so the
-        # bytes are identical) and freed between the two calls. They no
-        # longer sit resident in the shared plan across the whole phase
-        # (~1.5 GiB at native).
+        # The five inpaint padded buffers are built for THIS ROW through the
+        # shared _front builders (same elementwise expressions as the plan's
+        # lazy inp_* entries, so the bytes are identical) and freed between the
+        # two calls, so they do not sit in the shared plan across the whole
+        # phase (~1.5 GiB at native).
         from summicron.render._front import (
             _v2c_colour_arrays, _v2c_cov_arrays,
         )
@@ -3021,10 +3036,10 @@ def _tiled_front_executor(plan, j, row, *, cancel=None):
             img_diffuse_pad=_iu3, img_bright_pad=_iub,
             img_full_pad=_iu3, region=reg_i, **_geom)
         del _iu3, _iub
-        # §2.1 engines' formula: Di and Bi are already divided by the same
-        # closed-form wsum inside the gather; (Di + Bi) is the inpaint colour.
-        # C7b: the sum is formed in place in Di (float32 addition is
-        # commutative, so the bytes equal ``Di + Bi``) and Bi dies at once.
+        # Di and Bi are already divided by the same closed-form wsum inside the
+        # gather; (Di + Bi) is the inpaint colour. The sum is formed in place
+        # in Di (float32 addition is commutative, so the bytes equal
+        # ``Di + Bi``) and Bi dies at once.
         Di += Bi
         del Bi, _Bv2
         result["inp_col"] = Di
@@ -3037,31 +3052,30 @@ def _tiled_front_executor(plan, j, row, *, cancel=None):
 
 
 def _gpu_front_executor(plan, j, row, *, cancel=None):
-    """The gpu front executor (s35 Tier C package C3,
-    locked-spec-s35-engines.md §2.1 Route A, §3 C3): the exact gpu mirror of
-    :func:`_tiled_front_executor` — the same contract as
+    """The gpu front executor: the exact gpu mirror of
+    :func:`_tiled_front_executor`, with the same contract as
     :func:`summicron.render._front.reference_executor`, but every front
     convolution is one UNCHANGED ``gpu_layered_gather`` through
-    :func:`summicron.render._engine_gpu.gpu_front_call` — one-row indicator
-    ``slab_w`` plus the kernel slice ``kf_all[:, j:j+1]`` (facts 3-5). The
-    gather already divides each output by ``max(wsum, 1e-8)`` and zeroes it
-    outside the read region, so no division happens here (§2.1
-    "Accumulation": ``C_F += D_j; C_F += Bt_j``, ``col_i += wj·(Di_j + Bi_j)``
+    :func:`summicron.render._engine_gpu.gpu_front_call`: a one-row indicator
+    ``slab_w`` (1 on the read region, else 0) plus the kernel slice
+    ``kf_all[:, j:j+1]``. The gather already divides each output by
+    ``max(wsum, 1e-8)`` and zeroes it outside the read region, so no division
+    happens here (``C_F += D_j; C_F += Bt_j``, ``col_i += wj·(Di_j + Bi_j)``
     with the pre-divided arrays); the raw closed-form weight sums ride along
-    for the shared §2.3 pair byte-equality gate.
+    for the shared pairwise byte-equality check.
 
     Per active row: the colour call on ``(col_diff | col_bright | col_full)``
-    and the coverage call on ``(cov_img | cov_bright | cov_img)`` — both on
-    the shared read region ``plan["region_cc"]`` (S, fact 3); under V2c the
-    inpaint colour call on ``(inp_diff | inp_bright | inp_full)`` and the
-    inpaint coverage call on ``(inp_u3 | inp_u_bright | inp_u3)`` — both on
+    and the coverage call on ``(cov_img | cov_bright | cov_img)``, both on
+    the shared read region ``plan["region_cc"]`` (S); under ``_V2C_ENABLED``
+    the inpaint colour call on ``(inp_diff | inp_bright | inp_full)`` and the
+    inpaint coverage call on ``(inp_u3 | inp_u_bright | inp_u3)``, both on
     the row's read region ``row["region_v2c"]`` (``m ∧ (w_f[j] > 0)``). The
     geometry values come from the shared plan (front K, pad, pix_scale,
     ``kf_all``, the field maps, the stamp gain): never the back pass's K or
-    tile plan (§2.3). The ``_engine_gpu`` import is lazy (inside the
-    function), so the gpu module — and through it mlx, which the module only
-    ever imports inside its own functions — stays off the reference and
-    tiled hot paths (FAST never imports mlx).
+    tile plan. The ``_engine_gpu`` import is lazy (inside the
+    function), so the gpu module, and through it mlx, which the module only
+    ever imports inside its own functions, stays off the reference and
+    tiled hot paths (the fast test suite never imports mlx).
     """
     from summicron.render._engine_gpu import gpu_front_call
     from summicron.render._front import _release_freed_memory
@@ -3079,25 +3093,24 @@ def _gpu_front_executor(plan, j, row, *, cancel=None):
         cancel=cancel,
     )
     if "box_parity" in plan:
-        # s37 C1: passed only under odd (legacy _geom unchanged).
+        # Passed only under odd box parity (legacy _geom unchanged).
         _geom["box_parity"] = plan["box_parity"]
     D, Bt, wc = gpu_front_call(
         j=j, kind="colour",
         img_diffuse_pad=row["col_diff"], img_bright_pad=row["col_bright"],
         img_full_pad=row["col_full"], region=plan["region_cc"], **_geom)
     _release_freed_memory()
-    # C7: cov_img is read ONCE and bound to a local — the row dict is
-    # non-caching (every read rebuilds), and the pre-C7 call passed ONE
-    # object in both plane slots (the same identity the spy at
-    # test_s35_engines_front.py:1517 classifies on and the single plane the
-    # row_cov moment of the estimator counts; convolve.py:601-603).
+    # cov_img is read ONCE and bound to a local: the row dict is non-caching
+    # (every read rebuilds), and ONE object goes in both plane slots (the spy in
+    # test_s35_engines_front.py classifies on that identity, and the memory
+    # estimator counts a single plane for it).
     _cov_img_buf = row["cov_img"]
     Dv, _Btv, wv = gpu_front_call(
         j=j, kind="coverage",
         img_diffuse_pad=_cov_img_buf, img_bright_pad=row["cov_bright"],
         img_full_pad=_cov_img_buf, region=plan["region_cc"], **_geom)
-    del _cov_img_buf  # C7: the buffer dies with the call
-    # C7b: ``Dv[..., 0]`` is a strided view that would keep the whole
+    del _cov_img_buf  # the buffer dies with the call
+    # ``Dv[..., 0]`` is a strided view that would keep the whole
     # (H, W, 3) coverage result alive for the row; the contiguous copy has
     # the same values (the consumer is ``A_F += arrays["cov"]``).
     _cov = np.ascontiguousarray(Dv[..., 0])
@@ -3112,10 +3125,9 @@ def _gpu_front_executor(plan, j, row, *, cancel=None):
     }
     if plan["v2c"]:
         reg_i = row["region_v2c"]
-        # C7 (native front-phase memory): per-row inpaint buffers via the
-        # shared _front builders (mirror of the tiled executor; identical
-        # bytes), freed between the two calls — the plan keeps its inp_*
-        # entries un-materialised for the engines.
+        # Per-row inpaint buffers via the shared _front builders (mirror of the
+        # tiled executor; identical bytes), freed between the two calls. The
+        # plan keeps its inp_* entries un-built for the engines.
         from summicron.render._front import (
             _v2c_colour_arrays, _v2c_cov_arrays,
         )
@@ -3133,10 +3145,10 @@ def _gpu_front_executor(plan, j, row, *, cancel=None):
             img_diffuse_pad=_iu3, img_bright_pad=_iub,
             img_full_pad=_iu3, region=reg_i, **_geom)
         del _iu3, _iub
-        # §2.1 engines' formula: Di and Bi are already divided by the same
-        # closed-form wsum inside the gather; (Di + Bi) is the inpaint colour.
-        # C7b: the sum is formed in place in Di (float32 addition is
-        # commutative, so the bytes equal ``Di + Bi``) and Bi dies at once.
+        # Di and Bi are already divided by the same closed-form wsum inside the
+        # gather; (Di + Bi) is the inpaint colour. The sum is formed in place
+        # in Di (float32 addition is commutative, so the bytes equal
+        # ``Di + Bi``) and Bi dies at once.
         Di += Bi
         del Bi, _Bv2
         result["inp_col"] = Di
@@ -3174,65 +3186,67 @@ def render(
     box_parity: str = "legacy",
     back_halo: str = "off",
     edge_layers: str = "off",
+    edge_lights: str = "off",
     _linear_depth: bool = False,
     wedge_blend: str = "legacy",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Bin-and-convolve render pipeline.
 
-    s44: ``wedge_blend`` ("legacy" default, "linear"; API-only;
+    ``wedge_blend`` ("legacy" default, "linear"; API-only;
     ``RenderOptions`` defaults to "linear") is how the PSF turns with the field
     angle. "legacy": 8 wedges, each pixel takes the
     one it is in. "linear": 64 wedges, each pixel blends the two whose centres
     are nearest in angle. Every engine and every gather.
 
-    s42 (0.6.0): ``edge_layers`` ("off" default, "on", "auto"; API-only). The
+    ``edge_layers`` (0.6.0; "off" default, "on", "auto"; API-only). The
     engines render depth-ordered edge layers (``_layers``) in place of the
     halo fix and the front pass when the depth map has a step to cut at; with no
-    step it runs today's path. "on" is strict (``ValueError``). "auto" acts for
+    step it runs the ordinary path. "on" is strict (``ValueError``). "auto" acts for
     every lens and engine, when ``back_halo`` is "auto" too. Under both, too
     little memory raises ``MemoryBudgetError``; there is no fallback look.
     ``render()`` cannot tell the mapping from ``depth_m``: the caller passes
     "on" only under the signed DIOPTER mapping, and says ``_linear_depth=True``
     with "auto" under the linear one, which then only prints a ``note:``.
 
-    s40 (0.5.5, locked-spec-r9.md): ``back_halo`` ("off" default, "on",
-    "auto"; API-only) adds H-a, the per-slab source mask inside the back and
-    V2b gathers (``_halo.mask_weights``), and H-c, the depth-scaled spill
-    taper on the final linear output (``_halo.spill_taper``). All three
+    ``edge_lights`` (0.6.1; "off" default, "auto"; API-only). "auto"
+    acts wherever the edge layers act (``_edge_lights``): a small background
+    light on the subject's edge, with many free lights around it, becomes a
+    disc behind the subject's outline.
+
+    ``back_halo`` (0.5.5; "off" default, "on", "auto"; API-only) adds the
+    per-slab source mask inside the back gather and the masked behind gathers
+    (``_halo.mask_weights``), and the depth-scaled spill taper on the final
+    linear output (``_halo.spill_taper``). All three
     engines (reference, tiled, gpu); see ``_resolve.resolve_back_halo``.
     ``"auto"`` is also off, with a ``note:`` line, for a tensor whose
     ``_halo.lsf_slope`` is above ``_halo.AUTO_MAX_SLOPE`` (petzval85, or a
     ``--tensor`` file that blurs as strongly).
 
-    s35 A5 (locked-spec-s35.md §3, the fixed front switch): ``front_focus``
-    (default False) only has an effect for a schema 2.0 tensor together with a
-    non-None ``front_mask`` (the float64-sign front mask from
-    ``signed_equivalent_depth`` / ``signed_tap_focus_shift``, E2). With it the
-    back pass runs today's unchanged code on the BACK VIEW (front pixels enter
-    it at z_t = z_focus, the focus delta, E4). s35 B3 (locked-spec-
-    s35-composite.md §2.1-2.8) replaces the Tier A splice with the front-over
-    composite: after the identity snap, the V2b masked behind (OFF only,
-    §2.4/OB-4) and ONE additive front group (V2, ``_front.front_composite``)
-    composite over the sharp subject on the support S, copied outside it
+    ``front_focus`` (default False) only has an effect for a schema 2.0 tensor
+    together with a non-None ``front_mask`` (the front mask from
+    ``signed_equivalent_depth`` / ``signed_tap_focus_shift``, whose side is
+    decided by the float64 sign). With it the back pass runs the same code on
+    the BACK VIEW (front pixels enter it at z_t = z_focus, the focus delta).
+    After the identity snap come the masked behind pass (only with occlusion
+    compositing off) and ONE additive front group (``_front.front_composite``),
+    composited over the sharp subject on the support S and copied outside it
     (``output = where(S, (C_F + t*b*B') / max(A_F + t*b, eps), B)`` with
-    ``t = max(0, 1 - A_F)``, the OB-11 spec default). s35 B4 adds V2c
-    (front-inpaint, OB-1 option ii / OB-10): the masked behind gather with
-    the OB-15 continuous mask ``u = 1 - m*(1 - a_f)`` (RULINGS 2026-11-20;
-    V2b uses the same form since OB-3, RULINGS 2026-12-02) through the FRONT
-    kernel at each front pixel's own node,
-    weighted at the output by ``m * w_f[j]``; the composite becomes
+    ``t = max(0, 1 - A_F)``). The front inpaint adds the masked behind gather
+    with the continuous mask ``u = 1 - m*(1 - a_f)`` (the masked behind pass
+    uses the same form) through the FRONT kernel at each front pixel's own
+    node, weighted at the output by ``m * w_f[j]``; the composite becomes
     ``(C_F + t*(b*B' + m*r*cov_i*B_i)) / max(A_F + t*bc, eps)`` with the
-    OB-10 continuous ramp ``r`` and ``bc = b + m*r*cov_i`` (the
-    ``_front._V2C_ENABLED`` False mutant reproduces the B3 form byte-
-    exactly). Under ON the V2c inpaint buffers are the same as under OFF.
+    continuous ramp ``r`` and ``bc = b + m*r*cov_i``
+    (``_front._V2C_ENABLED`` False reproduces the form without inpaint
+    byte-exactly). With occlusion compositing on, the inpaint buffers are the
+    same as with it off.
     ``render(..., front_focus=True)`` with ``front_mask=None`` is byte-identical
-    to ``front_focus=False`` on any tensor (spec §2); with a v1 tensor the
-    render is byte-identical to today whatever the switch. With front pixels
-    present, both fast engines render the front pass — tiled (s35 Tier C,
-    C2) and gpu (C3, RULINGS 2026-11-22: the E8 refusal removed by name) —
-    and refuse only the §2.3 front-geometry cases.
+    to ``front_focus=False`` on any tensor; with a schema 1.0 tensor the
+    switch changes nothing. With front pixels present, both fast engines
+    (tiled and gpu) render the front pass, and refuse only unsupported front
+    kernel geometry.
 
-    ``engine`` (S33): ``"reference"`` (default, the exact full-frame path,
+    ``engine``: ``"reference"`` (default, the exact full-frame path,
     byte-identical), ``"tiled"`` (opt-in tiled overlap-save CPU engine) or
     ``"gpu"`` (opt-in MLX engine on Apple silicon, same tiles and kernel bank
     as ``"tiled"``; an unavailable gpu engine raises ``ValueError`` first,
@@ -3240,18 +3254,19 @@ def render(
     With ``occlusion_compositing="on"`` ``"tiled"`` and ``"gpu"`` run the
     reference engine and print one ``note:`` line.
 
-    ``stats`` (CLI-1b): opt-in diagnostics sink. When a dict is passed it is
+    ``stats``: opt-in diagnostics sink. When a dict is passed it is
     filled with ``bright_pixels_pct`` (float), ``alpha_mean`` (float) and
     ``acc_alpha`` (the full per-pixel ``(H, W)`` accumulated-alpha map, on
-    both the occlusion-ON and OFF paths). Q-a adds (references, no copies):
+    both the occlusion-ON and OFF paths). It also adds (references, no copies):
     ``alpha`` ((H, W) identity-snap alpha), ``dmap`` ((H, W) defocus map) and
     ``img_lin`` ((H, W, 3) linear reference input); ``defocus_ratios`` is
     surfaced by ``_run_render_pipeline`` via its private ``_eval_sink``, not
-    by this ``stats`` dict. The return arity stays 2. S22 S1 adds
-    ``knee_ratio`` (float): the identity-snap knee used (always ``D_KNEE_LAYERED``).
+    by this ``stats`` dict. The return arity stays 2. It also gets
+    ``knee_ratio`` (float, ``D_KNEE_LAYERED``) under ``back_blend="legacy"``;
+    under ``"tent"`` ``knee_ratio`` is None and ``knee_diopters`` holds the knee.
 
-    ``bright_stamp_gain`` (S22 S1): ``None`` (default) = peak stamp for the
-    bright pass (today's arithmetic, bit-identical); a positive finite float =
+    ``bright_stamp_gain``: ``None`` (default) = peak stamp for the
+    bright pass (the peak-normalised kernel); a positive finite float =
     L1 stamp (``kernel * gain``).
 
     Parameters
@@ -3261,24 +3276,23 @@ def render(
     depth_m : (H, W) float32 in meters, distance-indexed depth map (required).
         Requires tensor with object_distances_m metadata.
     hdr_source : {"none", "macos"}, default "none"
-        Input is LDR sRGB when "none" (existing path, bit-identical to P1.7).
+        Input is LDR sRGB when "none".
         Otherwise the input is already extended-linear HDR float32: skip the
         `max <= 1.001` guard (replaced with `isfinite` check) and the
         `srgb_to_linear` round-trip, and return linear float32 WITHOUT
         clipping / sRGB gamma / uint8 cast. Caller (main()) tonemaps and
-        finalizes post-render. See doc/plan/phase1/section8/locked-spec-
-        hdr-access.md.
+        finalizes post-render.
 
     Returns
     -------
-    output_srgb_u8 : (H, W, 3) uint8 sRGB — LDR path only
+    output_srgb_u8 : (H, W, 3) uint8 sRGB, LDR path only
     output_linear : (H, W, 3) float32 linear
 
     When ``hdr_source != "none"`` the first tuple element is the SAME linear
     float32 array as ``output_linear`` (no uint8 cast inside render()); the
     caller is responsible for tonemap + gamma + cast.
 
-    P1.9.1: a per-pixel α(defocus) blend runs after the convolve accumulator
+    A per-pixel α(defocus) blend runs after the convolve accumulator
     and peak-mode auto-exposure divide. With ``α = cos²(π/2 · min(dmap/D_KNEE_LAYERED,
     1))`` (module constant ``D_KNEE_LAYERED = 0.10``), in-focus pixels (``dmap=0``)
     return the linearized input bit-exactly while out-of-focus pixels
@@ -3288,12 +3302,12 @@ def render(
 
     Sentinel idiom note (``bright_thresh=1e9``)
     -------------------------------------------
-    ``bright_thresh`` defaults to ``1e9`` — a deliberate large-finite
+    ``bright_thresh`` defaults to ``1e9``, a deliberate large-finite
     sentinel that disables the bright-pass split (no pixels exceed it on
     LDR sRGB). It is NOT a magic-number leak; the value is the documented
-    P1.10.4 back-compat killswitch ("``bright_thresh=1e9`` keeps pre-P1.11
-    callers and synthetic fixtures bit-identical"). 13 testsites currently
-    pass this sentinel explicitly; refactoring to a typed sentinel
+    back-compat killswitch (``bright_thresh=1e9`` keeps older callers and
+    synthetic fixtures bit-identical). Some test sites pass this sentinel
+    explicitly; replacing it with a typed sentinel
     (``BRIGHT_THRESH_DISABLED = ...`` constant or ``bright_pass: bool``
     flag) is deferred.
 
@@ -3313,14 +3327,13 @@ def render(
                 f"bright_stamp_gain must be a positive finite number or None, "
                 f"got {bright_stamp_gain!r}"
             )
-    # s35 A5 (fixed front switch): the same strict rule as RenderOptions —
-    # a truthy string from a GUI/namespace must never silently turn the
-    # signed path on (byte-identity of the folded path depends on it).
+    # The same strict rule as RenderOptions: a truthy string from a
+    # GUI/namespace must never silently turn the signed path on
+    # (byte-identity of the folded path depends on it).
     if not isinstance(front_focus, bool):
         raise ValueError("front_focus must be a bool")
 
-    # CLI-1a A3.1b: kernel-L1 guard on the raw tensor (replaces the deleted
-    # split-energy gate's only unique catch). Zero slices are exempt.
+    # Kernel-L1 guard on the raw tensor. Zero slices are exempt.
     ks = np.asarray(tensor["kernels"]).sum(axis=(-2, -1))
     bad = (~np.isfinite(ks)) | ((ks != 0) & (np.abs(ks - 1.0) > 0.05))
     if bad.any():
@@ -3333,8 +3346,8 @@ def render(
             f"(expected L1-normalized kernels)"
         )
 
-    # P1.11 R1: negative bright_thresh is coerced to 0 (bright path then covers
-    # the full image). Rejecting non-finite outright — NaN/Inf makes no sense.
+    # Negative bright_thresh is coerced to 0 (bright path then covers
+    # the full image). Rejecting non-finite outright: NaN/Inf makes no sense.
     if not np.isfinite(bright_thresh):
         raise ValueError(
             f"bright_thresh must be finite, got {bright_thresh!r}"
@@ -3343,7 +3356,7 @@ def render(
     if not isinstance(wedge_blend, str) or wedge_blend not in ("legacy", "linear"):
         raise ValueError("wedge_blend must be 'legacy' or 'linear'")
 
-    # P1.8 bug 3: explicit hdr_source validation (Python None != "none" string
+    # Explicit hdr_source validation (Python None != "none" string
     # used to silently drop into the HDR branch).
     if hdr_source not in ("none", "macos"):
         raise ValueError(
@@ -3353,19 +3366,21 @@ def render(
     from summicron.render._resolve import EDGE_LAYERS_VALUES
     if not isinstance(edge_layers, str) or edge_layers not in EDGE_LAYERS_VALUES:
         raise ValueError("edge_layers must be 'off', 'on' or 'auto'")
+    if not isinstance(edge_lights, str) or edge_lights not in ("off", "auto"):
+        raise ValueError("edge_lights must be 'off' or 'auto'")
 
-    # s37 B1: the fixed back-blend switch (a non-str value is rejected too).
+    # The fixed back-blend switch (a non-str value is rejected too).
     if not isinstance(back_blend, str) or back_blend not in ("legacy", "tent"):
         raise ValueError("back_blend must be 'legacy' or 'tent'")
     if not isinstance(box_parity, str) or box_parity not in ("legacy", "odd"):
         raise ValueError("box_parity must be 'legacy' or 'odd'")
-    # S33 engine switch (locked-spec-S33-tiled 3.2, steps 1-3).
+    # Engine switch.
     if engine not in _ENGINE_NAMES:
         raise ValueError(
             f"engine must be one of {_ENGINE_NAMES!r}, got {engine!r}"
         )
-    # s41: a coarse-pitch tensor is refused above its zoom limit, before any
-    # other work (the gpu availability check included).
+    # Size guard (kernels are never upscaled), before any other work (the gpu
+    # availability check included).
     _ss = getattr(image_srgb, "shape", ())
     if len(_ss) >= 2 and isinstance(tensor, dict):
         _msg = _scale_guard.refusal(
@@ -3384,7 +3399,7 @@ def render(
                 f"tiled)"
             )
 
-    # R-occlusion-layering: validate occlusion_compositing mode. "off"
+    # Validate occlusion_compositing mode. "off"
     # (default) is the bit-identical kill-switch; "on" dispatches to the
     # parallel _layered_composite() helper (premultiplied-alpha layered OVER).
     if occlusion_compositing not in ("off", "on"):
@@ -3393,7 +3408,7 @@ def render(
             f"got {occlusion_compositing!r}"
         )
 
-    # P1.10: validate region-aware bright-pass kwargs.
+    # Validate region-aware bright-pass kwargs.
     if (
         not isinstance(bright_pass_region_size, (int, np.integer))
         or bool(isinstance(bright_pass_region_size, bool))
@@ -3418,7 +3433,7 @@ def render(
             f"got {bright_pass_norm_pct!r}"
         )
 
-    # Bug 3: validate / coerce input dtype
+    # Validate / coerce input dtype
     if image_srgb.dtype == np.uint8:
         image_srgb = image_srgb.astype(np.float32) / 255.0
     elif np.issubdtype(image_srgb.dtype, np.floating):
@@ -3460,9 +3475,9 @@ def render(
             f"depth_m shape {depth_m.shape} != image (H,W) = ({H}, {W})"
         )
 
-    # --- s35 A5 (E2/E4): the signed front side, decided by branch only. ----
+    # --- The signed front side, decided by branch only. ---------------------
     # "signed" requires the fixed switch on AND a schema 2.0 tensor AND a
-    # non-None front mask; every other combination keeps today's folded path
+    # non-None front mask; every other combination keeps the folded path
     # byte-for-byte. When signed and the mask has pixels, the back pass sees
     # the BACK VIEW: front pixels enter it at z_t = z_focus (the focus delta).
     from summicron.render._resolve import resolve_front
@@ -3472,17 +3487,14 @@ def render(
     front_any = False
     z_t_signed = None
     if _signed:
-        # CF FIX-2 / CF2 FIX-3(c): the front K is taken from the kernel
-        # array's own side everywhere downstream. A hand-built dict whose
-        # front kernels are not square is refused on EVERY engine with a
-        # ValueError before any gather (audit engines r1 FIX-4: the check
-        # was reference-only, so tiled / gpu rendered it when the scene had
-        # no front pixels or with occlusion compositing on; the tiled / gpu
-        # one-line text, pinned by tests, still fires first when the
-        # effective engine is tiled / gpu and front pixels exist), and a
-        # square stack whose 'box' metadata
-        # disagrees with the kernel side is refused on every engine, instead
-        # of rendering with a box-sized support (DC-16).
+        # The front K is taken from the kernel array's own side everywhere
+        # downstream. A hand-built dict whose front kernels are not square is
+        # refused on EVERY engine with a ValueError before any gather (the
+        # tiled / gpu one-line text, pinned by tests, still fires first when
+        # the effective engine is tiled / gpu and front pixels exist), and a
+        # square stack whose 'box' metadata disagrees with the kernel side is
+        # refused on every engine, instead of rendering with a box-sized
+        # support.
         _fk_shape = np.asarray(_front_block["kernels"]).shape
         _fk_side = int(_fk_shape[-1])
         _engine_text_first = (
@@ -3510,7 +3522,7 @@ def render(
         from summicron.render._resolve import refuse_peak_front
         refuse_peak_front(front_any, bright_stamp_gain, bright_thresh)
         if front_any:
-            # C7b: the image / depth load left several GiB of freed pages in
+            # The image / depth load left several GiB of freed pages in
             # the resident set (macOS); return them before anything big is
             # allocated. Front renders only: the folded path stays as it was.
             from summicron.render._front import _release_freed_memory
@@ -3532,26 +3544,24 @@ def render(
 
     kH, kW = kernels.shape[2], kernels.shape[3]
 
-    # P1.audit Item 6 / R-native-mem item 7: pixel fast-path gate here (same
-    # call site as before: error order unchanged, nothing large allocated yet).
-    # The byte-budget guard runs below, once ``scaled_ksize`` is known and
-    # before ``np.pad`` and every large allocation.
+    # Pixel fast-path gate here (error order matters:
+    # nothing large is allocated yet). The byte-budget guard runs below, once
+    # ``scaled_ksize`` is known and before ``np.pad`` and every large
+    # allocation.
     # Suggestion also fits the byte budget (guard defaults for kernel size).
-    _pixel_guard(
-        H, W, int(kernels.shape[1]),
-        occlusion=(occlusion_compositing == "on"),
-        n_radial=int(kernels.shape[0]),
-        slab_batch_size=slab_batch_size,
-    )
+    with _hint_limit(tensor):
+        _pixel_guard(
+            H, W, int(kernels.shape[1]),
+            occlusion=(occlusion_compositing == "on"),
+            n_radial=int(kernels.shape[0]),
+            slab_batch_size=slab_batch_size,
+        )
 
     # ------------------------------------------------------------------
-    # P0.2: radial/depth decoupling. Build a per-pixel spatial
-    # radial_frac_map (fraction of half-diagonal). Partition pixels into
-    # N_r = len(r_centers) - 1 = 11 radial slabs, and run one kernel
-    # blend per (defocus_bin, radial_slab) pair. Replaces the broken
-    # `radial_frac = np.sqrt(d_center)` selection which produced
-    # position-independent kernels for every in-focus pixel. See
-    # doc/plan/phase0/section10/locked-spec-radial-decouple.md.
+    # Radial/depth decoupling. Build a per-pixel spatial radial_frac_map
+    # (fraction of half-diagonal); the radial bin is chosen by image position,
+    # not by defocus. Selecting it with `radial_frac = np.sqrt(d_center)` instead
+    # gives position-independent kernels for every in-focus pixel.
     # ------------------------------------------------------------------
     cy_opt = (H - 1) / 2.0
     cx_opt = (W - 1) / 2.0
@@ -3565,7 +3575,7 @@ def render(
         radial_frac_map = (
             np.hypot(ys_r[:, None], xs_r[None, :]) / np.float32(max_radial)
         ).astype(np.float32)
-    # P1.audit Item 5: assert→raise for input/shape gates → ValueError.
+    # raise ValueError (not assert) for input/shape gates.
     if radial_frac_map.min() < 0.0:
         raise ValueError("radial_frac_map has negative values")
     if radial_frac_map.max() > 1.001:
@@ -3574,8 +3584,9 @@ def render(
         )
 
     # ------------------------------------------------------------------
-    # P1.0: Angular wedge assignment for per-pixel kernel rotation.
-    # Precompute an integer wedge index (0..N_ANG-1) for every pixel.
+    # Assign each pixel an angle wedge, which sets how the kernel is turned with
+    # field angle (by wedge, not an exact per-pixel turn).
+    # Precompute a wedge value for every pixel (legacy: an integer 0..N_ANG-1).
     # Uses the same ys_r, xs_r displacement arrays from radial_frac_map.
     # ------------------------------------------------------------------
     if max_radial < 1e-6:
@@ -3584,13 +3595,13 @@ def render(
     else:
         theta_map = np.arctan2(ys_r[:, None], xs_r[None, :])  # [-pi, pi]
         if wedge_blend == "linear":
-            # s44: angular position, integers at the wedge centres
+            # angular position, integers at the wedge centres
             wedge_idx = np.mod(
                 (theta_map + np.pi) / (2 * np.pi) * N_ANG_BLEND - 0.5, N_ANG_BLEND
             ).astype(np.float32)
         else:
             wedge_idx = ((theta_map + np.pi) / (2 * np.pi) * N_ANG).astype(np.int32) % N_ANG
-        del theta_map  # R-native-mem item 5: never read again (~1 plane)
+        del theta_map  # never read again (~1 plane)
 
     r_centers = 0.5 * (radial_edges[:-1] + radial_edges[1:])
     # Radial kernel blend uses `_radial_basis_weights(radial_frac_map, r_centers)`
@@ -3614,7 +3625,7 @@ def render(
         scaled_ksize = kH
     pad = scaled_ksize // 2
 
-    # S33 engine switch, steps 3-4: resolve the effective engine (pure), then
+    # Engine switch: resolve the effective engine (pure), then
     # refuse an unsupported tiled configuration before the memory guard.
     from summicron.render._resolve import resolve_engine
 
@@ -3638,25 +3649,20 @@ def render(
                 f"use --engine reference"
             )
 
-    # s35 A5 (E8), C2 / C3 (locked-spec-s35-engines.md §2.3): both fast
-    # engines render front-focus layers — tiled from C2, gpu from C3 (Route A,
-    # §2.1). The E8 refusal (a gpu + front_focus ValueError) is REMOVED BY
-    # NAME for both (fact 10 / OC-9, RULINGS 2026-11-22): no such refusal is
-    # raised anywhere in this module anymore (historical "E8" references in
-    # comments and docstrings record the removal; no refusal MESSAGE is
-    # produced), and neither engine falls back to the reference (ruling 5).
+    # Both fast engines (tiled and gpu) render front-focus layers themselves;
+    # neither refuses front focus and neither falls back to the reference.
     # Keyed on the EFFECTIVE engine: a tiled/gpu request with
     # --occlusion-compositing on is already demoted to reference by
-    # resolve_engine (that render IS a Tier A render), so it must run — with
-    # its demotion note — and not refuse.
+    # resolve_engine (that render IS a reference render), so it must run, with
+    # its demotion note, and not refuse.
 
-    # s35 C2 (tiled) / C3 (gpu), §2.3: the front-GEOMETRY refusal for the
-    # tiled and gpu engines, applied only when front pixels exist and BEFORE
-    # the first ``_memory_guard`` and ``np.pad``. Same scaled-K formula as
-    # the E7 second guard below. The shipped boxes (251 / 243) never trigger
-    # it; a shipped box >= 257 goes back to the user (Q12b) — never a
-    # fallback, one ``render:`` line, exit 2 (the ValueError reaches
-    # run_cli_render's contract).
+    # The front-GEOMETRY refusal for the tiled and gpu engines, applied only
+    # when front pixels exist and BEFORE the first ``_memory_guard`` and
+    # ``np.pad``. Same scaled-K formula as the second memory guard below. The
+    # shipped front boxes (251 / 243) never trigger it; if a shipped box ever
+    # reaches 257, decide how to handle it. Never add a fallback: one
+    # ``render:`` line, exit 2 (the ValueError reaches run_cli_render's
+    # contract).
     if front_any and _engine_eff in ("tiled", "gpu"):
         _fk_shape = np.asarray(_front_block["kernels"]).shape
         _fkh, _fcw = int(_fk_shape[-2]), int(_fk_shape[-1])
@@ -3672,11 +3678,11 @@ def render(
                 f"even-sided front kernel; use --engine reference"
             )
         # The tested K is the SQUARE KERNEL SIDE (what the engine really
-        # transforms), scaled exactly as the E7 guard below scales it. For
-        # every schema-2.0 front block ``box == kernels.shape[-1]``, so the
-        # shipped boxes (251 / 243) and the geometry tests behave identically
-        # either way; reading the array closes the mismatch hole (a box of
-        # 251 with 257-sided kernels can never reach the tile schedule).
+        # transforms), scaled exactly as the second memory guard below scales
+        # it. For every schema-2.0 front block ``box == kernels.shape[-1]``, so
+        # the shipped boxes (251 / 243) and the geometry tests behave
+        # identically either way; reading the array closes the mismatch hole (a
+        # box of 251 with 257-sided kernels can never reach the tile schedule).
         _front_k_tiled = (
             max(3, int(round(_fkh * pix_scale)) | 1)
             if pix_scale < 0.95 else int(_fkh)
@@ -3688,8 +3694,8 @@ def render(
                 f"use --engine reference"
             )
 
-    # s40: resolve ``back_halo`` (pure; explicit "on" is strict). "auto" is a
-    # candidate until the tensor's blur strength (s41 R-HO) and then the effective
+    # Resolve ``back_halo`` (pure; explicit "on" is strict). "auto" is a
+    # candidate until the tensor's blur strength and then the effective
     # engine's memory guard (with the halo terms) admit it.
     from summicron.render import _halo
     from summicron.render._resolve import (
@@ -3701,8 +3707,8 @@ def render(
 
     _halo_mode = resolve_back_halo(
         back_halo, occlusion_compositing, back_blend, _engine_eff,
-        front_focus=_signed)   # the mapping that actually runs (A2.2), not the flag
-    _halo_asked = _halo_mode        # s42: what edge_layers "auto" goes by
+        front_focus=_signed)   # the mapping that actually runs, not the flag
+    _halo_asked = _halo_mode        # what edge_layers "auto" goes by
     if _halo_mode != "off" and tensor.get("corpus_ref_long_edge") is None:
         if _halo_mode == "on":
             raise ValueError(
@@ -3714,7 +3720,7 @@ def render(
     _too_strong = _halo_mode == "auto" and _halo.auto_too_strong(_halo_slope)
     if _too_strong:
         _halo_mode = "off"
-    # s35 A5 (E7): the front box at the job pitch, for both memory guards (the
+    # The front box at the job pitch, for both memory guards (the
     # layers' below and ``_guards``' front phase). ``front_any`` and the layers
     # both imply ``_signed``, so the block exists wherever it is read.
     _front_scaled_guard = None
@@ -3725,7 +3731,7 @@ def render(
             if pix_scale < 0.95 else int(_front_box)
         )
 
-    # s42: depth-ordered edge layers in place of the halo fix and the front pass.
+    # Depth-ordered edge layers in place of the halo fix and the front pass.
     if edge_layers == "on":
         _why = edge_layers_refusal(
             occlusion_compositing=occlusion_compositing, back_blend=back_blend,
@@ -3734,7 +3740,7 @@ def render(
         if _why is not None:
             raise ValueError(_why)
     # "auto": every lens, unless an explicit ``back_halo``, occlusion, a legacy
-    # blend or fold mode asks for the 0.5.5 path.
+    # blend or fold mode asks for the older (0.5.5) path.
     _layers_auto = edge_layers == "auto" and edge_layers_auto_acts(_halo_asked)
     if _layers_auto:
         _skip = edge_layers_auto_skip(linear_depth=_linear_depth, box_parity=box_parity,
@@ -3758,13 +3764,15 @@ def render(
         if np.isfinite(_D_signed).all():
             _cuts = _layers.find_cuts(_D_signed)
     if _cuts:
-        _memory_guard(
-            H, W, int(kernels.shape[1]), on_progress=on_progress,
-            kernel_size=scaled_ksize, n_radial=int(kernels.shape[0]),
-            front_kernel_size=_front_scaled_guard,
-            engine=_engine_eff, edge_layers=True,
-            **({"wedge_blend": True} if wedge_blend == "linear" else {}),
-        )
+        with _hint_limit(tensor):
+            _memory_guard(
+                H, W, int(kernels.shape[1]), on_progress=on_progress,
+                kernel_size=scaled_ksize, n_radial=int(kernels.shape[0]),
+                front_kernel_size=_front_scaled_guard,
+                engine=_engine_eff, edge_layers=True,
+                **({"wedge_blend": True} if wedge_blend == "linear" else {}),
+                **({"edge_lights": True} if edge_lights == "auto" else {}),
+            )
         _emit(on_progress, EDGE_LAYERS_LINE_ON.format(
             cuts=", ".join(f"{q:+.3f}" for q in _cuts)))
         z_t_signed = None
@@ -3778,6 +3786,7 @@ def render(
             bright_pass_norm_pct=bright_pass_norm_pct,
             gain=float(bright_stamp_gain), stats=stats,
             on_progress=on_progress, cancel=cancel, engine=_engine_eff,
+            edge_lights=edge_lights == "auto",
         )
         return _finalize_output(output, hdr_source)
     _D_signed = None
@@ -3785,38 +3794,38 @@ def render(
         _emit(on_progress, BACK_HALO_NOTE_STRONG)
 
     def _guards(halo: bool, progress) -> None:
-        # R-native-mem item 7: byte-budget guard (D is known; the "Memory
-        # budget" line is routed through ``on_progress`` and silenced on the
-        # CLI path so canonical-bench stdout, and therefore the G1 md5 pins,
-        # are unchanged).
-        _hk = {"engine": _engine_eff, "back_halo": True} if halo else {}
-        _memory_guard(
-            H, W, int(kernels.shape[1]),
-            on_progress=progress,
-            occlusion=(occlusion_compositing == "on"),
-            kernel_size=scaled_ksize,
-            n_radial=int(kernels.shape[0]),
-            slab_batch_size=slab_batch_size,
-            **{**_hk, **({"wedge_blend": True, "engine": _engine_eff}
-                         if wedge_blend == "linear" and _engine_eff == "gpu" else {})},
-        )
-        # s35 A5 (E7): SECOND guard call with the new ``front`` phase, ONLY
-        # when front.any() — a front-free render near the budget cannot newly
-        # raise. The budget line is not re-emitted (on_progress stays None).
-        if front_any:
+        # Byte-budget guard (D is known; the "Memory budget" line is routed
+        # through ``on_progress`` and silenced on the CLI path so that
+        # canonical-bench stdout, and therefore the md5 pins, are unchanged).
+        with _hint_limit(tensor):
+            _hk = {"engine": _engine_eff, "back_halo": True} if halo else {}
             _memory_guard(
                 H, W, int(kernels.shape[1]),
-                on_progress=None,
+                on_progress=progress,
                 occlusion=(occlusion_compositing == "on"),
                 kernel_size=scaled_ksize,
                 n_radial=int(kernels.shape[0]),
                 slab_batch_size=slab_batch_size,
-                front_slabs=int(np.asarray(_front_block["kernels"]).shape[1]) + 1,
-                front_kernel_size=_front_scaled_guard,
-                **_hk,
-                **({"wedge_blend": True}
-                   if wedge_blend == "linear" and _engine_eff == "reference" else {}),
+                **{**_hk, **({"wedge_blend": True, "engine": _engine_eff}
+                             if wedge_blend == "linear" and _engine_eff == "gpu" else {})},
             )
+            # SECOND guard call with the ``front`` phase, ONLY when front.any():
+            # a front-free render near the budget cannot newly raise. The
+            # budget line is not re-emitted (on_progress stays None).
+            if front_any:
+                _memory_guard(
+                    H, W, int(kernels.shape[1]),
+                    on_progress=None,
+                    occlusion=(occlusion_compositing == "on"),
+                    kernel_size=scaled_ksize,
+                    n_radial=int(kernels.shape[0]),
+                    slab_batch_size=slab_batch_size,
+                    front_slabs=int(np.asarray(_front_block["kernels"]).shape[1]) + 1,
+                    front_kernel_size=_front_scaled_guard,
+                    **_hk,
+                    **({"wedge_blend": True}
+                       if wedge_blend == "linear" and _engine_eff == "reference" else {}),
+                )
 
     if _halo_mode == "auto":
         try:
@@ -3833,27 +3842,25 @@ def render(
     # Mirror-pad image
     img_padded = np.pad(img_lin, ((pad, pad), (pad, pad), (0, 0)), mode="reflect")
 
-    # P1.11 R1 fix-round 2: gate on luminance, not per-channel. Per-channel
-    # thresholding splits channels independently → chromatic halos on warm
-    # highlights (orange bloom on IMG_6915 umbrella canopy, hue shift on
-    # skin highlights). Luminance gate + full-RGB split preserves chromaticity.
+    # Gate on luminance, not per-channel. Per-channel thresholding splits
+    # channels independently and makes chromatic halos on warm highlights
+    # (orange bloom on a bright umbrella canopy, hue shift on skin
+    # highlights). A luminance gate + full-RGB split preserves chromaticity.
     # Pattern matches Frostbite SIGGRAPH 2014 / Nuke ZDefocus bloom.
     #
-    # P1.11 R1-PATCH: soft-knee smoothstep over [T-K, T+K] replaces the hard
-    # boolean. Hard boolean produced patchy umbrella-canopy output where
-    # lum ≈ T ± natural variation caused adjacent pixels to flip between
-    # peak-splat and L1 diffuse kernels (kernel-sum ratio ≈ 100×). Soft-knee
-    # gives a C¹-continuous blend in the band and is bit-identical outside it.
-    # K (smoothstep half-width) is now the module constant `_BRIGHT_KNEE = 0.20`
-    # post-P1.10.2 Cut 3. See doc/plan/phase1/section11/locked-spec-R1-PATCH-softknee.md
-    # and the SUPERSEDED memory `project_bright_knee_midtone_crush.md`.
+    # Soft-knee smoothstep over [T-K, T+K], not a hard boolean. A hard boolean
+    # gave patchy highlights where lum ≈ T ± natural variation made adjacent
+    # pixels flip between peak-splat and L1 diffuse kernels (kernel-sum ratio
+    # ≈ 100×). The soft knee gives a C¹-continuous blend in the band and is
+    # bit-identical outside it. K (smoothstep half-width) is the module
+    # constant `_BRIGHT_KNEE = 0.20`.
     lum_padded = (
         0.2126 * img_padded[..., 0]
         + 0.7152 * img_padded[..., 1]
         + 0.0722 * img_padded[..., 2]
     )  # (H_pad, W_pad)
-    # P1.10: region-aware bright-pass; bright_pass_region_size=0 is the
-    # kill-switch and returns the bare smoothstep (bit-identical to pre-P1.10).
+    # Region-aware bright-pass; bright_pass_region_size=0 is the
+    # kill-switch and returns the bare smoothstep.
     bright_weight = _compute_region_aware_bright_weight(
         lum_padded, bright_thresh,
         bright_pass_region_size, bright_pass_floor, bright_pass_norm_pct,
@@ -3861,16 +3868,16 @@ def render(
     bright_mask = bright_weight.astype(np.float32)[..., None]  # (H_pad, W_pad, 1)
     img_bright_padded = img_padded * bright_mask
     img_diffuse_padded = img_padded - img_bright_padded
-    # R-native-mem item 5: dead after the bright/diffuse split (~3 padded planes).
+    # Dead after the bright/diffuse split (~3 padded planes).
     del lum_padded, bright_weight, bright_mask
 
-    # R-perf-1 I3: hoist per-channel rfft2 of all 3 padded image buffers
+    # Hoist per-channel rfft2 of all 3 padded image buffers
     # to once-per-render. The scatter loops then route every
     # `fftconvolve(img, kernel, mode="same")` call through the hoisted
-    # spectra (kernel-only rfft2 + multiply + irfft2). At 2048² on the
-    # canonical bench this is the headline perf win. Memory cost: 9 ×
+    # spectra (kernel-only rfft2 + multiply + irfft2). At 2048² this is the
+    # main speed win. Memory cost: 9 ×
     # complex64 spectra at next_fast_len(H_pad+k-1, W_pad+k-1) shape;
-    # ≈ 36 MB at 2048² (immaterial vs the 1.3 GB peak RSS budget).
+    # ≈ 36 MB at 2048² (small against the peak RSS).
     fft_state = (
         None if _engine_eff in ("tiled", "gpu")
         else _build_image_fft_state(
@@ -3878,23 +3885,22 @@ def render(
         )
     )
 
-    # Layered gather is the SOLE rendering path (CLI-1a). R-native-mem item 5:
-    # the four accumulators (output, output_bright, weight_sum,
-    # delta_weight_sum) are allocated only by the helper that returns them;
-    # the old pre-dispatch zeros were dead (both branches rebind all four from
-    # the helper's tuple). weight_sum / delta_weight_sum track the is_delta
-    # branch weight so the diffuse energy gate has the right denominator.
+    # The layered gather is the SOLE rendering path. The four accumulators
+    # (output, output_bright, weight_sum, delta_weight_sum) are allocated only
+    # by the helper that returns them. weight_sum / delta_weight_sum track the
+    # is_delta branch weight so the diffuse energy gate has the right
+    # denominator.
     active_slab_cap = None
     if occlusion_compositing == "on":
-        # R-occlusion-layering ON branch — single dispatch to the parallel
-        # _layered_composite() helper. The OFF path (the slab loop below) stays
-        # byte-untouched, so G1 (canonical-bench md5) holds by code-path
-        # isolation. round-2 fix: _layered_composite REUSES the extracted
-        # _layered_gather_diffuse() for regime-a (literally the OFF code), so
-        # where the selector s≈0 the ON diffuse == OFF diffuse to float
-        # tolerance; only the regime-b premultiplied-OVER overlay is new. It
-        # returns the s-blended diffuse + the OFF-verbatim bright buffer; the
-        # caller recombines them at the unchanged bright-add below.
+        # Occlusion compositing on: single dispatch to the parallel
+        # _layered_composite() helper. The off path (the branch below) is not
+        # touched by it, so the bench md5 holds by code-path isolation.
+        # _layered_composite reuses _layered_gather_diffuse() for regime a
+        # (literally the off code), so where the selector s≈0 the diffuse
+        # equals the off diffuse to float tolerance; only the regime-b
+        # premultiplied-OVER overlay is new. It returns the s-blended diffuse +
+        # the unchanged bright buffer; the caller recombines them at the
+        # unchanged bright-add below.
         from summicron.render._layered_composite import _layered_composite
 
         if _engine_note is not None:
@@ -3940,12 +3946,10 @@ def render(
             f"D={slab_w.shape[0]}",
         )
     else:
-        # Depth-layered gather (the LIVE OFF diffuse path). R-occlusion-layering
-        # round-2: the entire P1.12 layered_gather assembly (slab-batching +
-        # streaming holes-fill + per-batch GC) now lives in the extracted
-        # _layered_gather_diffuse() helper so _layered_composite regime-a can
-        # call the SAME code (probe-round-1 fix; see the helper docstring).
-        # PURE EXTRACTION (pre-Q-b pin md5 38c75dd2... was the old pin; current is G1_MD5 in _bench.py).
+        # Depth-layered gather (the live path with occlusion compositing off):
+        # slab batching + streaming holes-fill + per-batch GC, in the
+        # _layered_gather_diffuse() helper, which regime a of
+        # _layered_composite calls too.
         object_distances_m = tensor.get("object_distances_m")
         slab_w = (
             compute_slab_weights_tent(depth_m, object_distances_m)
@@ -3984,7 +3988,7 @@ def render(
             stats["acc_alpha"] = acc_alpha
     _rss_mark("back_done")
 
-    # P1.11 R1 (I7): bright-pass logging before α-blend.
+    # Bright-pass logging before α-blend.
     _bpp = 100.0 * float((img_bright_padded > 0.0).any(axis=-1).mean())
     if stats is not None:
         stats["bright_pixels_pct"] = _bpp
@@ -4000,11 +4004,11 @@ def render(
     )
 
     # Combine diffuse + bright before gate checks.
-    # P1.audit Item 5: assert→raise for output-quality gates → RuntimeError.
+    # raise RuntimeError (not assert) for output-quality gates.
     output = output + output_bright
-    # C7b: the bright accumulator and the two weight-sum planes are never
+    # The bright accumulator and the two weight-sum planes are never
     # read again (the diffuse/bright combine above was their last use); free
-    # them before the V2b / front phase instead of carrying ~5 planes.
+    # them before the masked behind / front phase instead of carrying ~5 planes.
     del output_bright, weight_sum, delta_weight_sum
     if np.any(np.isnan(output)):
         raise RuntimeError("Gate FAIL: NaN in output")
@@ -4016,7 +4020,7 @@ def render(
         # Trivially conserved: zero in, ~zero out
         pass
     else:
-        # P1.12 R2: layered gather uses per-slab weighted sum composite. Use
+        # The layered gather uses a per-slab weighted sum composite. Use
         # the linear input (img_lin) as the denominator for energy
         # conservation. L1 kernels + partition-of-unity slab_w preserve
         # Σ energy under the composite.
@@ -4030,7 +4034,7 @@ def render(
             )
 
     # Center SSIM check (warning only)
-    center_in = center_out = None  # C7b: views pin their base arrays
+    center_in = center_out = None  # views pin their base arrays
     if min(H, W) < 7:
         # Skip SSIM: skimage requires images >= 7x7 for default win_size
         pass
@@ -4048,19 +4052,19 @@ def render(
                 _emit(on_progress, f"  Center SSIM: {ssim:.3f} (PASS)")
         except ImportError:
             warnings.warn("skimage not available; skipping center SSIM check")
-    # C7b: ``center_out`` is a view of the pre-snap ``output``; dropping it
+    # ``center_out`` is a view of the pre-snap ``output``; dropping it
     # lets that full-frame array die at the alpha-blend instead of living
-    # through the V2b / front phase.
+    # through the masked behind / front phase.
     del center_in, center_out
 
-    # P1.12 R2 / TL REVISION 1: α-blend as post-layered IDENTITY SNAP.
-    # Load-bearing for in-focus sharpness (G12 G_FACE_FALLOFF): at dmap≈0
+    # α-blend as a post-gather IDENTITY SNAP.
+    # Load-bearing for in-focus sharpness: at dmap≈0
     # the smoothstep POU spreads weight across ~4 non-identity bins; this
     # snap restores sharpness at the focal plane while preserving the
     # layered composite elsewhere. `output` here = diffuse + bright.
     if back_blend == "tent":
-        # s37 B1 (R10.2): the knee is in diopters behind the focus (the first
-        # traced node on a v3 tensor, 0.10 D otherwise), not on the label.
+        # The knee is in diopters behind the focus (the first traced node on a
+        # retraced tensor, 0.10 D otherwise), not on the label.
         knee_t, _knee_f_t = _tent_knees(tensor, object_distances_m)
         with np.errstate(divide="ignore", invalid="ignore"):
             _x_b = np.maximum(
@@ -4083,7 +4087,7 @@ def render(
             stats["knee_diopters"] = float(knee_t)
         else:
             stats["knee_ratio"] = float(knee)
-        # Q-a: references only (no copy, no arithmetic) for the paired
+        # References only (no copy, no arithmetic) for the paired
         # quality gates; popped by _run_render_pipeline.
         stats["alpha"] = alpha
         stats["dmap"] = dmap
@@ -4093,24 +4097,22 @@ def render(
     else:
         _emit(on_progress, f"  α-blend: D_KNEE_LAYERED={D_KNEE_LAYERED}, alpha_mean={float(alpha.mean()):.3f} (layered identity snap)")
 
-    # --- s35 B3 (§2.1-2.8): the Tier B front-over composite. Branch-skipped
-    # entirely when the switch is off, the tensor is v1, the mask is None or
-    # empty — never skipped arithmetically (E4). Order (§2.1): the V2b behind
-    # runs on the back-padded planes BEFORE they are deleted (§0 fact 11),
-    # OFF only (V2b is not applied under ON, OB-4); then the front layers,
-    # the B4 V2c inpaint gathers and the composite (V2 + V2c, t = max(0,
-    # 1 - A_F) per the OB-11 spec default, continuous OB-10 ramp on the
-    # inpaint coverage) on
-    # the support S = dilate(front, max(pf, pb) + 1), copied outside it by
-    # np.where; then the §2.6 gates, stats and the two lines. Beyond-node
-    # pixels are clamped to the nearest front node here (Q3); the fraction is
-    # reported by the pipeline's note line.
+    # --- The front-over composite. Branch-skipped entirely when the switch is
+    # off, the tensor is v1, the mask is None or empty; never skipped
+    # arithmetically (x*(1-0)+0 can flip -0.0). Order: the masked behind pass
+    # runs on the back-padded planes BEFORE they are deleted (only with
+    # occlusion compositing off); then the front layers, the inpaint gathers
+    # and the composite (t = max(0, 1 - A_F), continuous ramp on the inpaint
+    # coverage) on the support S = dilate(front, max(pf, pb) + 1), copied
+    # outside it by np.where; then the checks, stats and the two printed lines.
+    # Pixels beyond the nearest front node are clamped to it here; the fraction
+    # is reported by the pipeline's note line.
     if front_any:
         from summicron.render._front import (
             FrontPartition, _release_freed_memory, front_beyond,
             front_composite,
         )
-        # C7b: free the load / back-phase freed pages before the front
+        # Free the load / back-phase freed pages before the front
         # phase allocates (best effort, macOS only; no value changes).
         _release_freed_memory()
         _fb_kernels = np.asarray(_front_block["kernels"], dtype=np.float32)
@@ -4129,21 +4131,22 @@ def render(
             )
         focus_od = float(object_distances_m[0])
         od_f_wf = np.concatenate(([focus_od], od_front))  # [focus, f1..fF]
-        # Q3 clamp-to-nearest-node for the partition (front_slab_weights
+        # Clamp-to-nearest-node for the partition (front_slab_weights
         # itself never clamps; beyond pixels arrive in its second return).
         zt_pre = np.minimum(z_t_signed, np.float32(focus_od)).astype(np.float32)
-        # C7b: the first Q3 call only needs ``beyond`` (same validation,
+        # This first call only needs ``beyond`` (same validation,
         # same mask); the (F+1, H, W) weight stack is built once, below.
         beyond_f = front_beyond(zt_pre, front_mask, od_f_wf)
-        # C7b: the partition ``w_f`` (13 planes at native) and ``alpha_f``
-        # are built just before the composite (below), after the V2b gathers
+        # The partition ``w_f`` (13 planes at native) and ``alpha_f``
+        # are built just before the composite (below), after the masked behind
+        # gathers
         # and the release of the back planes: nothing in between reads them,
         # and every validation error they could raise is already raised by
         # the ``front_beyond`` call above (same inputs, same checks).
-        # Supports (§2.4/§2.5): square 3x3 dilation. S (the composite) uses
-        # max(pf, pb) + 1 — the max is kept even though the loader rule
-        # Hf >= 183 gives pf >= pb at every scale (§0 fact 6); S_b (the V2b
-        # band) uses pb + 1 and holds NON-FRONT pixels only.
+        # Supports: square 3x3 dilation. S (the composite) uses
+        # max(pf, pb) + 1; the max is kept even though the loader rule
+        # Hf >= 183 gives pf >= pb at every scale. S_b (the masked behind band)
+        # uses pb + 1 and holds NON-FRONT pixels only.
         from scipy.ndimage import binary_dilation
         _front_box = int(_front_block["box"])
         front_k = (
@@ -4157,22 +4160,21 @@ def render(
                             iterations=max(pf, pb) + 1)
         S_b = (binary_dilation(front_mask, structure=_struct3,
                                iterations=pb + 1) & ~front_mask)
-        # V2b (§2.4): OFF only — under ON the behind is B unchanged (OB-4).
-        # It runs on the padded back planes, so it sits BEFORE their deletion
-        # (§0 fact 11); the planes stay alive only when front_any.
-        # OB-3: alpha_f (and zt_w for the partition) are needed by V2b's
-        # continuous mask, so they are built here, before the V2b gathers;
-        # same expressions and bytes as the earlier C7b placement.
+        # The masked behind pass runs only with occlusion compositing off (with
+        # it on, the behind is B unchanged). It runs on the padded back planes,
+        # so it sits BEFORE their deletion; the planes stay alive only when
+        # front_any. Its continuous mask needs alpha_f (and zt_w for the
+        # partition), so they are built here, before its gathers.
         zt_w = np.where(
             beyond_f, np.float32(float(od_front[-1])), zt_pre
         ).astype(np.float32)
-        # Front dmap (Q2c-b, ray_kernel.front_labels_from_back_curve): the
-        # BACK defocus curve evaluated at the pixel's |dD| = 1/z_t - 1/focus
-        # — piecewise linear in |dD| over the back nodes, LINEARLY
+        # Front dmap (matches ray_kernel.front_labels_from_back_curve): the
+        # BACK defocus curve evaluated at the pixel's |dD| = 1/z_t - 1/focus,
+        # piecewise linear in |dD| over the back nodes and LINEARLY
         # EXTRAPOLATED beyond the farthest back node (the stored node labels
-        # are that same curve at the node |dD|s, so nodes match exactly and
-        # off-node values are the ruled ones). Interpolating in object-
-        # distance space instead is wrong off-node (~1% at 0.15 D, lens 35).
+        # are that same curve at the node |dD|s, so nodes match exactly).
+        # Interpolating in object-distance space instead is wrong off-node
+        # (~1% at 0.15 D, lens 35).
         _od_b = np.asarray(object_distances_m, dtype=np.float64)
         _rat_b = np.asarray(defocus_ratios_axis, dtype=np.float64)
         _x_b = np.abs(1.0 / _od_b - 1.0 / focus_od)  # [0, back |dD|s] asc
@@ -4189,37 +4191,35 @@ def render(
             dmap_f[_over] = _rat_b[-1] + (_dp[_over] - _x_b[-1]) * _slope
         dmap_f = dmap_f.astype(np.float32)
         if back_blend == "tent":
-            # s37 B1 (R10.2): front knee in diopters on the existing float64
-            # ``_dp`` (the first traced front node on a v3 tensor, else 0.10 D).
+            # The front knee is in diopters on the existing float64
+            # ``_dp`` (the first traced front node on a retraced tensor, else 0.10 D).
             _kb_t, knee_f_t = _tent_knees(tensor, object_distances_m, od_f_wf)
             alpha_f = _tent_knee_alpha(_dp, knee_f_t)
         else:
             alpha_f = (np.cos(0.5 * np.pi * np.minimum(
                 dmap_f / D_KNEE_LAYERED, 1.0)) ** 2).astype(np.float32)
-        # C7 (native front-phase memory): the Q3/dmap temporaries are dead
+        # The partition/dmap temporaries are dead
         # once alpha_f exists (five float32/float64 planes at native).
         del zt_pre, beyond_f, dmap_f, _dp, z_t_signed
-        # Native memory (RULINGS 2026-12-02): the float64 dmap temporaries
-        # just died; hand their pages back before V2b allocates (no values).
+        # The float64 dmap temporaries
+        # just died; hand their pages back before the next pass allocates (no values).
         del _over
         _release_freed_memory()
 
-        # Native memory (RULINGS 2026-12-02): hand the three padded planes
-        # to V2b through a holder so render() keeps no reference of its own
-        # (V2b's gathers read only its masked copies; nothing after V2b reads
-        # the planes, E7 hygiene below).
+        # To save memory, hand the three padded planes to the masked behind
+        # pass through a holder so render() keeps no reference of its own
+        # (that pass's gathers read only its masked copies; nothing after it
+        # reads the planes).
         _v2b_pads = [img_padded, img_diffuse_padded, img_bright_padded]
         del img_padded, img_diffuse_padded, img_bright_padded
         B_m = None
         if occlusion_compositing != "on":
-            # C2 / C3 (locked-spec-s35-engines.md §2.1): for the TILED and
-            # the GPU engine the V2b back-geometry gathers run on the
-            # engine's own gather, with no full-frame hoisted spectra (§2.5:
-            # engines never build _build_image_fft_state). The reference
-            # keeps C1's arguments exactly: gather_fn=None resolved at CALL
-            # time to the module attribute _layered_gather_diffuse (so the
-            # spies and monkeypatches still reach V2b), hoisted spectra on
-            # the reference only.
+            # For the TILED and the GPU engine the masked behind gathers run on
+            # the engine's own gather, with no full-frame hoisted spectra
+            # (engines never build _build_image_fft_state). The reference uses
+            # gather_fn=None, resolved at CALL time to the module attribute
+            # _layered_gather_diffuse (so spies and monkeypatches still reach
+            # this pass), with hoisted spectra on the reference only.
             _v2b_gather = None
             _v2b_hoist = (_engine_eff == "reference")
             if _engine_eff == "tiled":
@@ -4236,9 +4236,9 @@ def render(
 
                 _v2b_gather = gpu_layered_gather
                 _v2b_hoist = False
-            # C7b: the back pass's hoisted spectra (9 per-channel rfft2
-            # planes, ~1 GiB at native on the reference engine) are dead:
-            # _v2b_behind takes no fft_state and builds its own.
+            # The back pass's hoisted spectra (9 per-channel rfft2 planes,
+            # ~1 GiB at native on the reference engine) are dead: _v2b_behind
+            # takes no fft_state and builds its own.
             fft_state = None
             B_m = _v2b_behind(
                 img_padded=_v2b_pads.pop(0),
@@ -4253,11 +4253,10 @@ def render(
                 slab_batch_size=slab_batch_size,
                 bright_stamp_gain=bright_stamp_gain, cancel=cancel,
                 a_f=alpha_f,
-                # C2 (locked-spec-s35-engines.md §2.1): the gather and the
-                # hoisted spectra were picked from `_engine_eff` just above
-                # (tiled -> the tiled gather, no hoisted spectra; reference
-                # -> None resolved at call time to the module attribute,
-                # hoisted spectra).
+                # The gather and the hoisted spectra were picked from
+                # `_engine_eff` just above (tiled -> the tiled gather, no
+                # hoisted spectra; reference -> None resolved at call time to
+                # the module attribute, hoisted spectra).
                 gather_fn=_v2b_gather,
                 hoisted_spectra=_v2b_hoist,
                 **({"box_parity": box_parity}
@@ -4265,22 +4264,20 @@ def render(
                 **({"src_mask": object_distances_m} if _halo_on else {}),
             )
             _rss_mark("v2b_done")
-        # E7 hygiene: the back pass's padded planes and FFT spectra are dead
-        # by here (the bright-percent stat and the V2b gathers were their last
+        # The back pass's padded planes and FFT spectra are dead by here (the
+        # bright-percent stat and the masked behind gathers were their last
         # uses), so the true peak is not back planes + front planes. The
         # front-only locals keep the folded path byte-identical (branch).
         del _v2b_pads, fft_state
-        # C7 (native front-phase memory): slab_w is D full planes (~1 GiB
-        # at native); the V2b gathers above were its last readers (the
-        # back pass consumed it before the snap) — free it before the
-        # front composite allocates anything.
+        # slab_w is D full planes (~1 GiB at native); the masked behind gathers
+        # above were its last readers (the back pass consumed it before the
+        # snap), so free it before the front composite allocates anything.
         del slab_w
-        _release_freed_memory()  # C7b: the V2b planes just died
-        # Native memory (RULINGS 2026-12-02, DC-17 item 5 option B): the
-        # partition keeps ONE (H, W) row resident instead of the (F+1, H, W)
-        # stack (13 planes, ~1.2 GiB at native); row j has exactly the bytes
-        # of front_slab_weights(...)[0][j]. It holds its own copy of the
-        # clamped distances, so zt_w dies here.
+        _release_freed_memory()  # the masked behind planes just died
+        # The partition keeps ONE (H, W) row in memory instead of the
+        # (F+1, H, W) stack (13 planes, ~1.2 GiB at native); row j has exactly
+        # the bytes of front_slab_weights(...)[0][j]. It holds its own copy of
+        # the clamped distances, so zt_w dies here.
         if back_blend == "tent":
             from summicron.render._front import TentFrontPartition
 
@@ -4288,9 +4285,10 @@ def render(
         else:
             w_f = FrontPartition(zt_w, front_mask, od_f_wf)
         del zt_w
-        # C7b: the front partition stays here (after the V2b gathers and the
-        # release of the back planes); dmap / alpha are built before V2b
-        # since OB-3. All are pure functions of z_t_signed and the front mask.
+        # The front partition stays here (after the masked behind gathers and
+        # the release of the back planes); dmap / alpha are built before those
+        # gathers, which need them. All are pure functions of z_t_signed and
+        # the front mask.
         fr = front_composite(
             front_mask=front_mask, img_lin=img_lin, back_out=output,
             a_f=alpha_f, w_f=w_f, front_block=_front_block,
@@ -4303,12 +4301,10 @@ def render(
             bright_pass_norm_pct=bright_pass_norm_pct,
             bright_stamp_gain=bright_stamp_gain,
             cancel=cancel,
-            # C2 / C3 (locked-spec-s35-engines.md §2.1): the call site picks
-            # the executor from `_engine_eff`: tiled -> the tiled Route-A
-            # executor, gpu -> the gpu Route-A executor below; reference ->
-            # None, which _front.front_composite resolves at CALL time to
-            # the module attribute reference_executor, today's calls
-            # verbatim.
+            # The call site picks the executor from `_engine_eff`: tiled ->
+            # the tiled executor, gpu -> the gpu executor below; reference ->
+            # None, which _front.front_composite resolves at CALL time to the
+            # module attribute reference_executor.
             executor=(_tiled_front_executor if _engine_eff == "tiled"
                       else _gpu_front_executor if _engine_eff == "gpu"
                       else None),
@@ -4319,21 +4315,21 @@ def render(
         front_k = int(fr["front_scaled"])
         A_F = fr["A_F"]
         den = fr["den"]
-        # --- gates after the composite (§2.6; the divisions are new in B3) --
+        # --- checks after the composite ---------------------------------------
         if np.any(np.isnan(output)):
             raise RuntimeError("Gate FAIL: NaN in front composite")
         if np.any(np.isinf(output)):
             raise RuntimeError("Gate FAIL: Inf in front composite")
         # FFT round-off leaves about -1e-7 on dark pixels (measured -1.07e-7
-        # at max 0.80), so the gate floor is rtol 1e-6 of the output scale,
-        # not an exact 0 (DEVIATION from spec 2.6, recorded in the report).
+        # at max 0.80), so the check floor is rtol 1e-6 of the output scale,
+        # not an exact 0.
         _neg_floor = -1e-6 * max(1.0, float(output.max()))
         _neg_px = ((output < _neg_floor).any(axis=-1) & S
                    & (fr["B_prime"] >= 0.0).all(axis=-1))
         if np.any(_neg_px):
             raise RuntimeError("Gate FAIL: negative front composite")
-        # §2.6, unconditional: ratio = sum(out) / sum(img_lin) is gated
-        # ALWAYS (no zero-input exemption — an all-zero image yields
+        # Unconditional: ratio = sum(out) / sum(img_lin) is checked
+        # ALWAYS (no zero-input exemption: an all-zero image yields
         # inf/nan, which is outside [0.85, 100.0] and raises).
         _fp_input_sum = float(img_lin.sum())
         _fp_out_sum = float(output.sum())
@@ -4348,7 +4344,7 @@ def render(
                 f"Gate FAIL (front composite): total energy ratio "
                 f"{_front_energy_ratio:.4f} outside [0.85, 100.0]"
             )
-        # --- stats (§2.6; stats keys only, never stdout) ---------------------
+        # --- stats (stats keys only, never stdout) ----------------------------
         if stats is not None:
             stats["front_px"] = int(front_mask.sum())
             stats["front_support_px"] = int(S.sum())
@@ -4362,8 +4358,8 @@ def render(
             f"  front-pass: active_front_slabs={active_f}/{F_nodes}, "
             f"K={int(front_k)}",
         )
-        # ONE new line directly after the front-pass line (§2.7), only when
-        # front_any; no other line, no warning, no stderr (E6/G-B9).
+        # ONE new line directly after the front-pass line, only when
+        # front_any; no other line, no warning, no stderr.
         _n_fpx = int(front_mask.sum())
         _emit(
             on_progress,
@@ -4373,14 +4369,14 @@ def render(
             f"coverage_min={float(A_F[front_mask].min()):.4f}, "
             f"front_energy_ratio={_front_energy_ratio:.4f}",
         )
-        # C7 (native front-phase memory): the composite intermediates (C_F,
-        # B_prime, B_i, cov_i, bc, den — thirteen planes at native) are all
-        # consumed by the gates/stats/lines above; free them and the dead
-        # front-phase locals before output_linear is copied.
+        # The composite intermediates (C_F, B_prime, B_i, cov_i, bc, den:
+        # thirteen planes at native) are all consumed by the checks, stats and
+        # lines above; free them and the dead front-phase locals before
+        # output_linear is copied.
         del fr, A_F, den, B_m, w_f, alpha_f, S, S_b, _fb_kernels
 
     if _halo_on:
-        # s40 H-c: the depth-scaled spill taper on the final linear output
+        # back_halo: the depth-scaled spill taper on the final linear output
         # (after the front composite and the bright add, before tonemap).
         output = _halo.spill_taper(
             output, depth_m, front_mask if front_any else None,
@@ -4396,9 +4392,8 @@ def _finalize_output(output: np.ndarray, hdr_source: str):
     """``render()``'s return value from the final linear output."""
     output_linear = output.copy()
 
-    # Step 7: finalize. HDR path skips clip/gamma/uint8 — tonemap happens in
-    # main() AFTER render() returns (load-bearing per locked spec §3; see
-    # doc/plan/phase1/section8/locked-spec-hdr-access.md).
+    # Step 7: finalize. HDR path skips clip/gamma/uint8: tonemap happens in
+    # main() AFTER render() returns (the order matters).
     if hdr_source != "none":
         return output_linear, output_linear
 
@@ -4413,12 +4408,13 @@ def _render_edge_layers(
     img_lin, D, cuts, *, dmap, tensor, radial_frac_map, wedge_idx, r_centers,
     pix_scale, pad, bright_thresh, bright_pass_region_size, bright_pass_floor,
     bright_pass_norm_pct, gain, stats, on_progress, cancel, engine,
+    edge_lights=False,
 ) -> np.ndarray:
-    """s42: ``render()``'s edge-layer path: bright weight, layers, gates, stats.
+    """``render()``'s edge-layer path: bright weight, layers, checks, stats.
 
-    Of today's gates the kernel-L1, finite and total-energy gates apply (low
+    Of the usual checks the kernel-L1, finite and total-energy checks apply (low
     energy only warns here). The
-    negative-front-composite gate does not (no coverage division here), and the
+    negative-front-composite check does not (no coverage division here), and the
     centre SSIM warning is skipped (it compares the pre-snap output, which the
     layers do not have). Returns the linear (H, W, 3) output.
     """
@@ -4435,9 +4431,11 @@ def _render_edge_layers(
     H, W = D.shape
     lum = (0.2126 * img_lin[..., 0] + 0.7152 * img_lin[..., 1]
            + 0.0722 * img_lin[..., 2])
+    bright_stats: dict = {}
     bright_weight = _compute_region_aware_bright_weight(
         np.pad(lum, pad, mode="reflect"), bright_thresh,
         bright_pass_region_size, bright_pass_floor, bright_pass_norm_pct,
+        stats=bright_stats,
     )[pad:pad + H, pad:pad + W].astype(np.float32)
     del lum
     bpp = 100.0 * float(((bright_weight > 0) & (img_lin > 0).any(axis=-1)).mean())
@@ -4447,6 +4445,8 @@ def _render_edge_layers(
         radial_frac_map=radial_frac_map, r_centers=r_centers,
         wedge_idx=wedge_idx, pix_scale=pix_scale,
         cancel=cancel, on_progress=on_progress, gather=layers_gather, ops=ops,
+        edge_lights=edge_lights, bright_anchor=bright_stats.get("anchor"),
+        bright_floor=float(bright_pass_floor),
     )
     del bright_weight
     _emit(
@@ -4510,15 +4510,15 @@ def save_results(output_u8: np.ndarray, input_stem: str, out_dir: Path,
 
 
 # ---------------------------------------------------------------------------
-# CLI — argparse builder + thin shim + lifted render pipeline (P1.audit Item 3)
+# CLI: argparse builder + thin shim + render pipeline
 # ---------------------------------------------------------------------------
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Construct the convolve.py CLI parser.
 
-    Lifted out of ``main()`` in P1.audit Item 3 so the GUI / tests can
-    introspect flags without exec-side effects. CLI-1a C3: every flag is
+    Lifted out of ``main()`` so the GUI / tests can
+    introspect flags without exec-side effects. Every flag is
     installed by the stdlib-only ``_render_args.add_render_arguments``,
     shared with the ``isummicron render`` subparser.
     """
@@ -4560,6 +4560,8 @@ def _validate_args(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
                 f"render: {_flag} was removed in 0.5.0; {_why}. "
                 "See 'Migrating to 0.5.0' in CHANGELOG.md.\n",
             )
+    if _art.removed_lens_message(getattr(args, "lens", None)):
+        parser.exit(2, f"render: {_art.removed_lens_message(args.lens)}\n")
     if getattr(args, "lens", None) not in (None, *_art.LENS_ARTIFACTS):
         parser.exit(2, f"render: unknown --lens {args.lens!r}; choose one of {', '.join(_art.LENS_ARTIFACTS)}\n")
     if getattr(args, "lens", None) is not None and getattr(args, "tensor", None) is not None:
@@ -4598,7 +4600,7 @@ def _monocular_depth(image_srgb, load_depth_model, estimate_depth, *, fallback):
 def _load_sdr_base_linear(image_path, downres) -> np.ndarray:
     """The SDR base of ``--tonemap input-lut``: sRGB load, optional downres,
     byte scaling guard, linearisation. Pure; runs on the calling thread (the
-    pipeline may prefetch it on a worker, S33 WP5)."""
+    pipeline may prefetch it on a worker)."""
     sdr_base = load_image(image_path)
     if downres is not None:
         sdr_base = downres_array(sdr_base, downres)
@@ -4609,13 +4611,13 @@ def _load_sdr_base_linear(image_path, downres) -> np.ndarray:
 
 
 def _front_beyond_slab(z_t, front, focus_od, od_front):
-    """The Q3 clamp set the front pass ACTUALLY clamps (spec Q3).
+    """The set of pixels the front pass ACTUALLY clamps to the nearest node.
 
     The front pass drives its clamp from ``front_slab_weights``' ``beyond``
     (``c > grid[-1]`` on the float32 ``z_t`` after the caller's
     ``np.minimum(z_t, focus)``; ``_front``). This reproduces that predicate
     bit-for-bit (float32 negation is exact, so ``-zt > -odf[-1]`` is
-    ``zt < odf[-1]``), so the printed fraction equals the clamped set — the
+    ``zt < odf[-1]``), so the printed fraction equals the clamped set. The
     leaf's float64 ``gain*dp_s > max(nodes)`` can disagree at the last ulp
     (a pixel whose ``z_t`` collapses onto the last node is not clamped).
     """
@@ -4627,14 +4629,14 @@ def _front_beyond_slab(z_t, front, focus_od, od_front):
 
 
 def _emit_front_lookup(on_progress, *, z_t, front, beyond, focus_m, nodes):
-    """s35 A5 (E6/Q3): the ``front-focus:`` lookup line after the diopter:/
-    linear line, plus the separate Q3 clamp note when beyond pixels exist.
+    """The ``front-focus:`` lookup line after the diopter: / linear line, plus
+    a separate clamp note when pixels lie beyond the nearest front node.
 
-    Front-free scenes print NOTHING new (E6). The masks are the float64-sign
-    ones from the signed leaf functions (E2); this helper only formats —
-    ``max_dp`` is recovered from the signed z_t, the fractions are pixel
-    counts. The Q3 treatment (clamp to the largest front node) is applied by
-    the front pass in ``render``; the note states the clamped fraction.
+    Front-free scenes print NOTHING new. The masks are the float64-sign ones
+    from the signed leaf functions; this helper only formats: ``max_dp`` is
+    recovered from the signed z_t, the fractions are pixel counts. The clamp
+    to the largest front node is applied by the front pass in ``render``; the
+    note states the clamped fraction.
     """
     front = np.asarray(front, dtype=bool)
     n_px = int(front.sum())
@@ -4671,14 +4673,13 @@ def _run_render_pipeline(
     cancel: threading.Event | None = None,
     _eval_sink: dict | None = None,
 ):
-    """Execute the v0 render pipeline against a :class:`RenderOptions`.
+    """Execute the render pipeline against a :class:`RenderOptions`.
 
-    P1.audit Item 3: lifted from the original ``main()`` body as a pure
-    refactor. ``on_progress=None`` (CLI default) routes status emits
-    through ``print()`` so stdout is byte-identical to the pre-refactor
-    path; the current bench pin is G1_MD5 (_bench.py; ``38c75dd2…`` was the pre-Q-b pin, no longer reproducible). Returns a
+    ``on_progress=None`` (CLI default) routes status emits through ``print()``
+    so stdout is the plain CLI output; the current bench pin is G1_MD5
+    (_bench.py). Returns a
     provisional :class:`~summicron.render.api.RenderResult` whose
-    ``elapsed_s`` is 0.0 — the public :func:`render_image` wrapper in
+    ``elapsed_s`` is 0.0: the public :func:`render_image` wrapper in
     ``api.py`` overwrites that with the real wall time.
 
     Cooperative cancellation via ``cancel`` is forwarded into
@@ -4705,7 +4706,7 @@ def _run_render_pipeline(
     depth_scale = float(opts.depth_scale)
     warnings_collected: list[str] = []
 
-    # Rev 3: resolve --hdr-source auto once, before the image load.
+    # Resolve --hdr-source auto once, before the image load.
     from summicron.render import _hdr_detect as _hl
     from summicron.render._resolve import resolve_hdr_source
     hdr_src, _hdr_note = resolve_hdr_source(
@@ -4758,7 +4759,7 @@ def _run_render_pipeline(
         else:
             image_srgb = load_image(image_path)
 
-    # P1.13 K11 LDR-ref capture (see original main() comment).
+    # LDR reference capture for the shadow match (see main()).
     ldr_ref_linear = None
     if opts.shadow_match_mode == "on":
         if hdr_src == "macos":
@@ -4779,7 +4780,7 @@ def _run_render_pipeline(
         ):
             ldr_ref_linear = downres_array(ldr_ref_linear, opts.downres)
 
-    # S33 WP5: the input-lut SDR base does not depend on depth or the mode
+    # The input-lut SDR base does not depend on depth or the mode
     # resolution, so decode it on a worker while those run. Started only when
     # ``resolve_auto`` will pick input-lut (explicit, or auto with finite HDR
     # headroom and no shadow match), so the ci path still does no second load.
@@ -4853,11 +4854,11 @@ def _run_render_pipeline(
         raise ValueError(_msg)
     focus_target_m = _resolve_focus_target(tensor)
 
-    # s35 A5: the fixed front switch (API only, default False), resolved
-    # purely. "signed" requires schema 2.0 AND the front block from
-    # load_tensor's v2 branch; every other combination keeps today's folded
-    # lookup byte-for-byte. front_mask (E2, float64 sign) is produced by the
-    # signed leaf functions below and stays None on the folded path.
+    # The front switch (API only, RenderOptions default True), resolved purely. "signed"
+    # requires schema 2.0 AND the front block from load_tensor's v2 branch;
+    # every other combination keeps the folded lookup byte-for-byte.
+    # front_mask (the float64 sign) is produced by the signed leaf functions
+    # below and stays None on the folded path.
     from summicron.render._resolve import resolve_front
     _ff = getattr(opts, "front_focus", False)
     if not isinstance(_ff, bool):
@@ -4943,7 +4944,7 @@ def _run_render_pipeline(
     if modes.depth_mapping == "linear":
         depth_m_scaled = depth_m * depth_scale
         if _side == "signed":
-            # s35 A5 (Q5): signed linear for BOTH depth sources. Back pixels
+            # Signed linear for BOTH depth sources. Back pixels
             # stay tobytes-equal to apply_tap_focus_shift; the wrapped
             # magnitude takes the front side (estimate.signed_tap_focus_shift).
             from summicron.depth.estimate import signed_tap_focus_shift
@@ -4975,7 +4976,7 @@ def _run_render_pipeline(
                 focus_m=focus_target_m,
                 nodes=_front_nodes_dp,
             )
-    else:  # diopter: consumes UNSCALED metres (S1 spec 3.1/3.2)
+    else:  # diopter: consumes UNSCALED metres
         from summicron.depth.diopter import diopter_equivalent_depth
 
         if depth_scale != 1.0:
@@ -5002,8 +5003,8 @@ def _run_render_pipeline(
         else:
             g = float(opts.depth_gain)
         if _side == "signed":
-            # s35 A5 (E2): side decided in float64 by signed_equivalent_depth;
-            # back/focus/NaN pixels are tobytes-equal to today's call.
+            # The side is decided in float64 by signed_equivalent_depth;
+            # back/focus/NaN pixels are tobytes-equal to the folded call.
             from summicron.depth.diopter import signed_equivalent_depth
             depth_m_arr, front_mask, _beyond_mask, _fstats = (
                 signed_equivalent_depth(
@@ -5034,7 +5035,7 @@ def _run_render_pipeline(
             )
         name_suffix += f"_dio{g:.2f}"
 
-    # S1 tone fix G: --tonemap input-lut. LUT fit + threshold resolution happen
+    # --tonemap input-lut. LUT fit + threshold resolution happen
     # only under input-lut (the default ``ci`` path does no second load).
     lut_xs = lut_ys = lut_sat = None
     if modes.tonemap == "input-lut":
@@ -5102,27 +5103,30 @@ def _run_render_pipeline(
         stats=render_stats,
         bright_stamp_gain=fam.bright_stamp_gain,
         engine=opts.engine,
-        # s35 A5: the fixed front switch (API only). front_mask is None on
+        # The front switch (API only). front_mask is None on
         # every folded path (switch off, v1 tensor, or no front block), which
-        # keeps the render byte-identical to today.
+        # keeps the render byte-identical to the folded path.
         front_focus=_ff,
         front_mask=front_mask,
-        # s37 B1: the fixed back-blend switch (API only); passed ONLY when not
-        # legacy, so a legacy call keeps today's exact argument list.
+        # The back-blend switch (API only); passed ONLY when not
+        # legacy, so a legacy call keeps the exact same argument list.
         **({"back_blend": getattr(opts, "back_blend", "legacy")}
            if getattr(opts, "back_blend", "legacy") != "legacy" else {}),
         **({"box_parity": getattr(opts, "box_parity", "legacy")}
            if getattr(opts, "box_parity", "legacy") != "legacy" else {}),
-        # s40: the back-halo switch (API only); passed ONLY when not "off".
+        # The back-halo switch (API only); passed ONLY when not "off".
         **({"back_halo": getattr(opts, "back_halo", "off")}
            if getattr(opts, "back_halo", "off") != "off" else {}),
-        # s42: the edge-layer switch (API only); diopter mapping only ("on"
+        # The edge-layer switch (API only); diopter mapping only ("on"
         # under another mapping is refused above, "auto" only says why not).
         **({"edge_layers": opts.edge_layers}
            if getattr(opts, "edge_layers", "off") == "on"
            or (getattr(opts, "edge_layers", "off") == "auto"
                and getattr(opts, "back_halo", "off") == "auto")
            else {}),
+        # The edge-light switch (API only); passed ONLY when not "off".
+        **({"edge_lights": opts.edge_lights}
+           if getattr(opts, "edge_lights", "off") != "off" else {}),
         **({"wedge_blend": opts.wedge_blend}
            if getattr(opts, "wedge_blend", "legacy") != "legacy" else {}),
         **({"_linear_depth": True}
@@ -5132,8 +5136,8 @@ def _run_render_pipeline(
            else {}),
     )
 
-    # Q-a: focus-fidelity metrics on the pre-shadow-match linear output.
-    # private: Q-a probe/slow-test hook (_eval_sink)
+    # Focus-fidelity metrics on the pre-shadow-match linear output.
+    # private: probe/slow-test hook (_eval_sink)
     _q_alpha = render_stats.pop("alpha", None)
     _q_dmap = render_stats.pop("dmap", None)
     _q_ref = render_stats.pop("img_lin", None)
@@ -5292,12 +5296,12 @@ def _run_render_pipeline(
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint shim. Parses ``argv``, validates, runs the pipeline.
 
-    P1.audit Items 3 + 9: signature is now ``main(argv) -> int`` so
+    Signature is ``main(argv) -> int`` so
     ``sys.exit(main())`` propagates the exit code. Successful renders
     return 0; ``parser.error()`` exits 2 directly.
 
-    The pipeline body lives in :func:`_run_render_pipeline` as a pure
-    refactor (driven by :class:`~summicron.render.api.RenderOptions`).
+    The pipeline body lives in :func:`_run_render_pipeline` (driven by
+    :class:`~summicron.render.api.RenderOptions`).
     GUIs and tests should use :func:`summicron.render.api.render_image`
     directly rather than synthesizing argv.
     """

@@ -1,19 +1,19 @@
-"""P1.9 adversarial probes for the build-time S2 delta guard.
+"""Adversarial probes for the build-time focus delta guard.
 
 Attack surface covered:
-- B1: is_delta fast-path flips at a d-index boundary produced by the
+- is_delta fast-path flips at a d-index boundary produced by the
       bilinear blend. With d=0 a pure delta + d=1 a raw coma PSF, the
       blended kernel at render-time *first* defocus bin takes the
       fast-path (no angular rotation), then at the second bin takes the
       full 8-wedge rotated path. Quality discontinuity across the bin
       boundary. (Was a strict xfail on the removed legacy tensor; a plain guard since 0.5.0.)
-- B2: Warning predicate with numpy scalar True for only one flag.
+- Warning predicate with numpy scalar True for only one flag.
       Guards against `bool(np.bool_)` quirks when one flag is numpy
       scalar and the other is Python bool.
-- B3: Inverse focus (tree-sharp) sanity — pin the observed stuffed-
-      animal-still-sharper pathology for carry-forward. XFAIL-strict on
-      the real IMG_6651.HEIC fixture, guarded by file existence.
-- B5: L1 preservation check across the guard at float32 exactness —
+- Inverse focus (tree-sharp) sanity: pin the observed stuffed-
+      animal-still-sharper pathology. XFAIL-strict on
+      a real HEIC fixture, guarded by file existence.
+- L1 preservation check across the guard at float32 exactness:
       pre-guard kernel L1 is float32-exact 1.0 only via assertion
       tolerance; `_make_delta` is float32 with exact sum 1.0. Pin.
 """
@@ -34,7 +34,7 @@ REAL_IPHONE = default_tensor_path()
 
 
 # ----------------------------------------------------------------------
-# B1: is_delta fast-path flips at d-index boundary
+# is_delta fast-path flips at d-index boundary
 # ----------------------------------------------------------------------
 
 @pytest.mark.parametrize("lens", ["35", "50"])
@@ -44,7 +44,7 @@ def test_b1_bilinear_blend_d0_boundary_no_is_delta_flip(lens):
     [d_center_bin_0, d_center_bin_1]; otherwise the renderer switches
     code paths mid-blend and produces a visible seam.
     """
-    # 0.5.0: this was a strict xfail on the removed legacy tensor (seam at bin_c 0.0625 vs
+    # This was a strict xfail on the removed legacy tensor (seam at bin_c 0.0625 vs
     # 0.1875). The optiland tensors have no such seam, so it is a plain regression guard.
     d = np.load(str(default_tensor_path(lens)))
     re = d["radial_edges"]
@@ -52,7 +52,7 @@ def test_b1_bilinear_blend_d0_boundary_no_is_delta_flip(lens):
     K = d["kernels"]
     # Probe: for every r, check bin_c=0.0625 vs bin_c=0.1875. Build the
     # blended kernel. Must produce the SAME is_delta verdict.
-    # R16.3: the v3 first traced node is 0.1 D, so the blend between the d0
+    # The v3 first traced node is 0.1 D, so the blend between the d0
     # delta (a measured single-pixel node) and node 1 can legitimately cross
     # the content predicate. Only radial bins where that sub-pixel node is in
     # the blend AND the verdict flips are excluded (computed from the data,
@@ -83,7 +83,7 @@ def test_b1_bilinear_blend_d0_boundary_no_is_delta_flip(lens):
 
 
 # ----------------------------------------------------------------------
-# B2: Warning predicate numpy-scalar mixed types
+# Warning predicate numpy-scalar mixed types
 # ----------------------------------------------------------------------
 
 def test_b2_warning_silent_when_only_delta_guard_true(tmp_path: Path):
@@ -140,7 +140,7 @@ def test_b2b_warning_silent_when_both_true(tmp_path: Path):
 
 
 # ----------------------------------------------------------------------
-# B3: Inverse-focus sanity (tree-sharp when tapped on tree)
+# Inverse-focus sanity (tree-sharp when tapped on tree)
 # ----------------------------------------------------------------------
 
 REAL_IMAGE = Path(__file__).resolve().parents[2] / "iphoneImage" / "IMG_6651.HEIC"
@@ -189,19 +189,19 @@ def test_b3_inverse_focus_tree_is_sharper():
 
 
 # ----------------------------------------------------------------------
-# B4: Idempotence on own output
+# Idempotence on own output
 # ----------------------------------------------------------------------
 
 
 # ----------------------------------------------------------------------
-# B5: L1 preservation exactness
+# L1 preservation exactness
 # ----------------------------------------------------------------------
 
 def test_b5_make_delta_l1_is_float32_exact_one():
     """`_make_delta` must return dtype=float32 with L1 EXACTLY 1.0
-    (not 1.0 ± eps). This is what the build-time G1 gate asserts, and a
+    (not 1.0 ± eps). This is what the build-time gate asserts, and a
     refactor returning float64 or a sum!=1 delta would silently cast
-    float32→float32 and break G1 at runtime."""
+    float32→float32 and break that gate at runtime."""
     for size in (3, 17, 183, 257):
         d = _make_delta(size)
         assert d.dtype == np.float32

@@ -1,6 +1,6 @@
-"""Adversarial tests for metric implementations (LOCKED SPEC §5 items 7-13).
+"""Adversarial tests for metric implementations.
 
-Fixture-level adversarial tests (items 1-6) live in Coder A's
+Fixture-level adversarial tests live in
 ``test_fixtures_adversarial.py``.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from tests.unit.eval.conftest import (
 )
 
 
-# ---------- Item 7: NaN/Inf in rendered input -> typed error ----------
+# ---------- NaN/Inf in rendered input -> typed error ----------
 
 def test_item7_nan_in_rendered_rejected_by_energy():
     rgb = mono_rgb(np.ones((64, 64), dtype=np.float32))
@@ -41,7 +41,7 @@ def test_item7_inf_in_rendered_rejected_by_m2():
         m2_roundness(rgb, ann)
 
 
-# ---------- Item 8: all-zero rendered -> NaN with typed flag ----------
+# ---------- all-zero rendered -> NaN with typed flag ----------
 
 def test_item8_zero_input_too_dark():
     rgb = np.zeros((64, 64, 3), dtype=np.float32)
@@ -60,7 +60,7 @@ def test_item8_zero_rendered_m2_no_blob():
     assert flag in ("no_blob", "input_flat")
 
 
-# ---------- Item 9: sub-pixel disc < 5 px -> low_support ----------
+# ---------- sub-pixel disc < 5 px -> low_support ----------
 
 def test_item9_subpixel_disc_m2_low_support():
     # A single 1-px "disc" (radius 0.7 -> few pixels), well below 20 px support
@@ -83,7 +83,7 @@ def test_item9_subpixel_disc_m2_low_support():
     assert flag == "low_support"
 
 
-# ---------- Item 10: forced r_frac < 0.3 -> near_center_degenerate ----------
+# ---------- forced r_frac < 0.3 -> near_center_degenerate ----------
 
 def test_item10_near_center_degenerate():
     mono = rasterize_disc(1024, 1024, 512, 600, radius=20.0)
@@ -105,14 +105,13 @@ def test_item10_near_center_degenerate():
     assert results[0]["flag"] == "near_center_degenerate"
 
 
-# ---------- Item 11: wrong-polarity (dark-on-bright vs bright-on-dark) ----
+# ---------- wrong-polarity (dark-on-bright vs bright-on-dark) ----
 
 def test_item11_wrong_polarity_identical_magnitude():
     """Dark disc on bright field vs bright disc on dark field.
 
-    Per the Day-1 post-mortem standing order: wrong-polarity must produce
-    identical-magnitude results OR identical NaN reasons. If this fails on
-    the real pipeline, mark xfail linking to the LOCKED SPEC line. Here we
+    Wrong-polarity must produce identical-magnitude results OR identical NaN
+    reasons. If this fails on the real pipeline, mark xfail. Here we
     test the metric functions themselves.
     """
     h = w = 1024
@@ -146,7 +145,7 @@ def test_item11_wrong_polarity_identical_magnitude():
         assert f1 == f2, f"polarity flag drift: {f1!r} vs {f2!r}"
 
 
-# ---------- Item 12: wrap-probe disc gone missing -> wrap_no_blob ----
+# ---------- wrap-probe disc gone missing -> wrap_no_blob ----
 
 def test_item12_wrap_probe_zeroed_out():
     h = w = 1024
@@ -160,7 +159,7 @@ def test_item12_wrap_probe_zeroed_out():
     assert result["flag"] == "wrap_no_blob"
 
 
-# ---------- Item 13: wrap-probe disc NaN -> wrap_produced_nonfinite ----
+# ---------- wrap-probe disc NaN -> wrap_produced_nonfinite ----
 
 def test_item13_wrap_probe_nan_roi():
     h = w = 1024
@@ -173,7 +172,7 @@ def test_item13_wrap_probe_nan_roi():
     assert result["flag"] == "wrap_produced_nonfinite"
 
 
-# ---------- Extras required by LOCKED SPEC §5: wrong-shape annotation ----
+# ---------- Extras required: wrong-shape annotation ----
 
 def test_wrong_shape_annotation_missing_scene():
     rgb = mono_rgb(np.ones((64, 64), dtype=np.float32))

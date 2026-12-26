@@ -1,4 +1,4 @@
-"""S1 tone fix G plumbing: --tonemap input-lut, --bright-pass-thresh auto."""
+"""Tone fix plumbing: --tonemap input-lut, --bright-pass-thresh auto."""
 from __future__ import annotations
 
 import re
@@ -172,7 +172,7 @@ def test_input_lut_auto_threshold_and_suffix(tmp_path):
     assert cap["sink"]["bright_thresh"] == pytest.approx(thr)
     assert cap["loads"] == 1
     assert f"bright-pass thr: {thr:g} (auto" in cap["out"]
-    assert re.sub(r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}", "", cap["saved"]["name_suffix"]).endswith("_tlut")  # s39 tag
+    assert re.sub(r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}", "", cap["saved"]["name_suffix"]).endswith("_tlut")  # lens tag
     assert cap["u8"].dtype == np.uint8
 
 
@@ -200,7 +200,7 @@ def test_input_lut_changes_output_vs_ci(tmp_path):
 
 @pytestmark_darwin
 def test_input_lut_reproduces_input_tone(tmp_path):
-    """HDR = 3x linear SDR, render = identity -> LUT output ~ SDR base (T1-style)."""
+    """HDR = 3x linear SDR, render = identity -> LUT output ~ SDR base."""
     cap = _run(tmp_path, tonemap="input-lut")
     out = cap["u8"].astype(np.float32) / 255
     sdr = cap["sdr_u8"].astype(np.float32) / 255

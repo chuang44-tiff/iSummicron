@@ -1,18 +1,19 @@
-"""P1.9.3 adversarial — hostile tensors, validation-gate regressions, path-selection probes.
+"""Adversarial: hostile tensors, validation-gate regressions, path-selection probes.
 
-This suite hunts for bugs the Coder's happy-path suite
+This suite hunts for bugs the happy-path suite
 (test_convolve_load_tensor.py, test_param_shape.py, test_constants_regression.py,
 test_back_compat_canonical.py) left unexplored. Targets:
 
  1. Hostile .npz schemas (shape / dtype / polarity / monotonicity mismatches).
- 2. Wrong-polarity fixture (mandatory per DevTeam Post-mortem 1): delta parked
-    at the wrong d-index so S2-guard assumptions break if anything gates on them.
- 3. Extreme (R, D) values the L9 factory-smoke-parametrize didn't cover.
- 4. (REMOVED in P1.10.4 C5 — `_LEGACY_PATH_COUNTER` deleted; dual-path
-    probes vacuous post-False-path-removal.)
+ 2. Wrong-polarity fixture (mandatory): delta parked at the wrong d-index so
+    delta-guard assumptions break if anything gates on them.
+ 3. Extreme (R, D) values the factory smoke parametrize didn't cover.
+ 4. (Removed: `_LEGACY_PATH_COUNTER` was deleted, so dual-path probes are
+    vacuous.)
  5. `_MAX_ACTIVE_SLABS` warn-message format & count at hostile D.
- 6. L11 grep gate on `corpus_ref_long_edge` pinning.
- 7. L1 tamper-check (md5 unchanged — no test writes into the real default tensor).
+ 6. Grep gate on `corpus_ref_long_edge` pinning.
+ 7. Default tensor tamper-check (md5 unchanged: no test writes into the real
+    default tensor).
  8. `load_tensor` return-dict key-set lock.
 
 No code edits to summicron/. Tests only. Xfails mark genuine bugs where
@@ -36,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TENSOR = default_tensor_path()
 CONVOLVE_SRC = ROOT / "summicron" / "render" / "convolve.py"
 
-# The exact key-set `load_tensor` is contracted to return (spec §L2 + existing keys).
+# The exact key-set `load_tensor` is contracted to return (plus existing keys).
 EXPECTED_DICT_KEYS = frozenset(
     [
         "kernels",
@@ -76,7 +77,7 @@ def _md5(path: Path) -> str:
 # ---------------------------------------------------------------------------
 
 class TestHostileSchemaValidation:
-    """G5 adversarial — every mismatch category MUST raise, not silently pass."""
+    """Every mismatch category MUST raise, not silently pass."""
 
     def test_radial_edges_plus2_entries_raises(self, tmp_path):
         """R+2 edges (one too many) raises ValueError."""
@@ -169,7 +170,7 @@ class TestHostileSchemaValidation:
 
 class TestDtypeAndPolarityHostility:
     """Kernels dtype/value hostility. Most of these silently pass today; each
-    xfail marks where spec-intent would prefer a validation error.
+    xfail marks where the intent would prefer a validation error.
     """
 
     def test_negative_kernels_rejected(self, tmp_path):
@@ -209,13 +210,13 @@ class TestDtypeAndPolarityHostility:
     def test_wrong_polarity_delta_at_d_equals_D_minus_1(self, tmp_path):
         """MANDATORY wrong-polarity fixture: delta parked at far instead of near.
 
-        The S2 delta-guard (ray_kernel.make_delta) installs the delta at
+        The delta guard (ray_kernel.make_delta) installs the delta at
         `kernels[r, 0]` — the NEAR-defocus / in-focus slot. A tensor with
         delta at `d = D-1` (far defocus) inverts the physics: the renderer
         would produce sharp output for far-defocus pixels and blurred output
         for in-focus pixels.
 
-        Spec-intent: load_tensor() should NOT accept-or-reject based on
+        Intent: load_tensor() should NOT accept-or-reject based on
         delta position (tensor identity is not gated on delta-guard shape).
         But render() behavior is observable — subject-depth pixels should
         now blur, and far-depth pixels should stay sharp. This test locks
@@ -256,7 +257,7 @@ class TestDtypeAndPolarityHostility:
 
 
 # ---------------------------------------------------------------------------
-# 3. Extreme (R, D) shapes — L9 factory doesn't cover these
+# 3. Extreme (R, D) shapes the factory smoke parametrize doesn't cover
 # ---------------------------------------------------------------------------
 
 class TestExtremeRDShapes:
@@ -312,8 +313,8 @@ class TestExtremeRDShapes:
 
 
 # ---------------------------------------------------------------------------
-# 4. (REMOVED in P1.10.4 C5 — _LEGACY_PATH_COUNTER deleted; class
-#    TestDualPathCounterProbes excised. Section number preserved for
+# 4. (Removed: _LEGACY_PATH_COUNTER was deleted, so class
+#    TestDualPathCounterProbes was removed. The section number is kept for
 #    bisect/git-blame stability.)
 # ---------------------------------------------------------------------------
 
@@ -323,7 +324,7 @@ class TestExtremeRDShapes:
 # ---------------------------------------------------------------------------
 
 class TestMaxActiveSlabsWarnMessage:
-    """L4 — warn must include `D=<n>` and `active_count=<n>` in message."""
+    """The warn must include `D=<n>` and `active_count=<n>` in its message."""
 
     def test_warn_includes_D_and_active_count_at_D20(self):
         """D=20 with depth spread across all bins triggers the soft cap."""
@@ -350,7 +351,7 @@ class TestMaxActiveSlabsWarnMessage:
         assert "D=20" in msg, f"warn message missing D=20: {msg!r}"
         assert "active_count=" in msg, f"warn message missing active_count=: {msg!r}"
         # Once — message has warn-once semantics per call.
-        # (spec: warn-once per-process; within one call we should get at most 1).
+        # (warn-once per process; within one call we should get at most 1).
         assert len(slab_warns) == 1, (
             f"warn should fire exactly once per render call, got {len(slab_warns)}"
         )
@@ -379,23 +380,23 @@ class TestMaxActiveSlabsWarnMessage:
 
 
 # ---------------------------------------------------------------------------
-# 6. L11 / L6 grep gates — module-level literals must not reappear
-# ---------------------------------------------------------------------------
+# 6. grep checks: module-level literals must not reappear
+# 6. Grep gates: module-level literals must not reappear
 
 
 # ---------------------------------------------------------------------------
 # 7. L1 — default tensor identity + path
-# ---------------------------------------------------------------------------
+# 7. Default tensor identity + path
 
 class TestDefaultTensorUntouched:
-    """L1 — wheel-shipped default tensor (summicron/_artifacts/psf_lens35_us3006249_fu0.4.npz) stays at R=12/D=11.
+    """The wheel-shipped default tensor (summicron/_artifacts/psf_lens35_us3006249_fu0.4.npz) stays at R=12/D=11.
 
     This test proves:
-      (a) The file is present and its MD5 is recorded (for TL to cross-check
-          against pre-refactor HEAD out-of-band).
+      (a) The file is present and its MD5 is recorded (to cross-check
+          against an earlier HEAD out-of-band).
       (b) Adversarial tests never write to the real default tensor — they
           always copy via write_synthetic_tensor() into tmp_path.
-      (c) The loaded tensor's (R, D) agree with the spec (12, 11).
+      (c) The loaded tensor's (R, D) are (12, 11).
     """
 
     def test_default_tensor_R12_D11_and_md5_recorded(self, capsys):
@@ -406,8 +407,8 @@ class TestDefaultTensorUntouched:
         # Assert the MD5 is a valid 32-hex string (checksum produces one).
         assert len(m) == 32
         assert all(c in "0123456789abcdef" for c in m)
-        # Print to stdout so test log captures the hash for TL probe
-        # cross-check against any pre-refactor snapshot.
+        # Print to stdout so the test log captures the hash for
+        # cross-check against any earlier snapshot.
         print(f"[P1.9.3 adversarial] default_tensor md5={m}")
 
     def test_adversarial_fixtures_never_target_real_tensor(self, tmp_path):
@@ -425,7 +426,7 @@ class TestDefaultTensorUntouched:
 # ---------------------------------------------------------------------------
 
 class TestLoadTensorReturnKeySet:
-    """L2 — return-dict keys are exactly the spec-required set."""
+    """Return-dict keys are exactly the required set."""
 
     def test_synthetic_tensor_exposes_all_expected_keys(self, tmp_path):
         path = write_synthetic_tensor(tmp_path / "keys.npz", R=3, D=3)
@@ -437,7 +438,7 @@ class TestLoadTensorReturnKeySet:
         assert not extra, f"load_tensor has unexpected extra keys: {sorted(extra)}"
 
     def test_R_D_are_python_int_not_numpy(self, tmp_path):
-        """spec: ints, not np.int64. Dict consumers that use `isinstance(x, int)`
+        """Ints, not np.int64. Dict consumers that use `isinstance(x, int)`
         break on np.int64 on some paths — e.g., JSON-serialize-by-default.
         """
         path = write_synthetic_tensor(tmp_path / "ints.npz", R=5, D=4)
@@ -491,7 +492,7 @@ class TestKernelEnergyAcrossShapes:
 # ---------------------------------------------------------------------------
 
 class TestMultiMismatchPrecedence:
-    """G5 regression: a hostile .npz with both radial_edges AND object_distances_m
+    """A hostile .npz with both radial_edges AND object_distances_m
     wrong should still raise (doesn't matter which first), not silently pass.
     """
 

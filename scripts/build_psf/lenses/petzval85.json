@@ -7,9 +7,9 @@
  "units": "patent units, F = 100 mm, aperture f/2.0 (Fig. 3); field +-8 to 10 deg (text), Fig. 4 plotted to 7 deg; last thickness = patent BF 56.5 (refocused by the builder)",
  "modified_from_patent": false,
  "stop_assumed": true,
- "note": "The patent gives no explicit diaphragm. The stop is placed where the Fig. 4 text says the principal rays cross the axis: 18.9 mm behind the front doublet, splitting S1 = 49.3 into 18.9 + 30.4. Glasses are N/V (D line) as printed. The 5.9819 deg half field lies inside the patent's 8 to 10 deg design field. Coarse build: stored pitch x2 (corpus reference 2856 px), so the renderer accepts it up to 2713 px long edge.",
- "build_env": "ISUMMICRON_BUILD_PSF_EFL_MM=85 ISUMMICRON_BUILD_PSF_EPD_MM=42.5 ISUMMICRON_BUILD_PSF_HALF_FIELD_DEG=5.9819; build with --lens-key petzval85 --pitch-mult 2",
- "half_field_deg": 5.9819,
+ "note": "The patent gives no explicit diaphragm. The stop is placed where the Fig. 4 text says the principal rays cross the axis: 18.9 mm behind the front doublet, splitting S1 = 49.3 into 18.9 + 30.4. Glasses are N/V (D line) as printed. The 14.279 deg half field (full frame: atan(21.633 mm / 85 mm)) is past the patent's 8 to 10 deg design field. Coarse build: stored pitch x2 (corpus reference 2856 px), so the renderer accepts it up to 2713 px long edge.",
+ "build_env": "ISUMMICRON_BUILD_PSF_EFL_MM=85 ISUMMICRON_BUILD_PSF_EPD_MM=42.5 ISUMMICRON_BUILD_PSF_HALF_FIELD_DEG=14.279; build with --lens-key petzval85 --pitch-mult 2",
+ "half_field_deg": 14.279,
  "surfaces": [
   {
    "id": "R1",

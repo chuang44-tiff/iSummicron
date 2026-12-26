@@ -1,20 +1,19 @@
-"""s35 Tier C package C1 (fast): the shared front plan, the pluggable
-executor, the shared tail (locked-spec-s35-engines.md §2.1, §3 "C1" test
-list). Small frames, hand-built schema-2.0 tensor and scenes exactly as
+"""(fast) The shared front plan, the pluggable executor and the shared tail.
+Small frames, hand-built schema-2.0 tensor and scenes exactly as
 ``tests/unit/test_s35_front_composite.py`` builds them (helpers imported
-from it, the B4 file's pattern — never edited). The fixture modules named
-by the C1 design note are used directly: the byte-identity test additionally
+from it, never edited). The fixture modules
+are used directly: the byte-identity test additionally
 drives the front-kernel bank from the shipped-shape blob factory of
 ``tests/fixtures/synthetic_tensor_v2.make_front_kernels`` (shrunk to the
 fast 31-px box on the four hand nodes), and the row-list test cross-checks
-the ``w_f`` input against the ruled node grid of
+the ``w_f`` input against the node grid of
 ``tests/fixtures/signed_depth.front_distances_with_focus`` rebuilt with the
 product's own ``front_slab_weights``.
 
-The C1 test list:
+The tests:
 (1) a fake executor that returns the reference executor's arrays
     reproduces ``front_composite``'s output byte-for-byte;
-(2) the read-region sentinel proof (fact 3): a fake executor that returns
+(2) the read-region sentinel proof: a fake executor that returns
     the reference arrays with every pixel OUTSIDE the read region replaced
     by a sentinel gives a byte-identical ``out``, byte-identical
     ``C_F``/``A_F``/``den`` on S, and identical stats and stdout through a
@@ -22,18 +21,18 @@ The C1 test list:
     1e30, NaN. V2c arrays (read region ``m & (w_f[j] > 0)``, annihilated by
     the multiply with ``wj = 0``, so NaN would poison them by IEEE rules on
     CORRECT code): finite sentinels only, 0 and 1e30. If an allowed
-    sentinel changes anything, the read regions of fact 3 are wrong: the
-    test FAILS loudly (the §2.6 gates raise, or the bytes differ) — that is
-    a STOP for the user, never patched here;
-(3) the row list equals the full-frame omega-skip rows (fact 2 — row
+    sentinel changes anything, the read regions are wrong: the test FAILS
+    loudly (the gates raise, or the bytes differ); report it, do not patch it
+    here;
+(3) the row list equals the full-frame omega-skip rows (row
     activity is decided on omega, never on ``m * w_f[j]``);
 (4) the shared items (omega, w_f, a_f, u, S, S_b, the front bright split,
-    kf_all, and the fact-3 read regions "region_cc" / per-row
+    kf_all, and the read regions "region_cc" / per-row
     "region_v2c") are built only by the shared plan: a spy counts exactly
     one plan build per render and the executor receives the items by
     identity;
-(5) ``_V2C_ENABLED = False`` still reproduces the B3 V2 form (the Tier B
-    composite form, checked against the independent float64 truth
+(5) ``_V2C_ENABLED = False`` still reproduces the V2 form (checked against
+    the independent float64 truth
     ``tests/fixtures/front_truth.composite(..., v2c=False)``).
 """
 from __future__ import annotations
@@ -61,7 +60,7 @@ from tests.unit.test_s35_front_composite import (
 
 @pytest.fixture(autouse=True)
 def _live_modules():
-    """Same rebind as the B3/B4 files: other tests re-import the render
+    """Other tests re-import the render
     modules, so point this file's globals at the live ones every test."""
     import importlib
     g = globals()
@@ -76,9 +75,9 @@ _STRUCT3 = np.ones((3, 3), dtype=bool)
 
 def _case(dp=0.3, light=5, seed=19, front_kernels=None):
     """A small direct-call case for front_composite: hand-built v2 tensor
-    (B3 helper; optionally with the ``tests/fixtures/synthetic_tensor_v2``
-    front-blob factory swapped in), the ruled w_f / a_f (B3 helper), S / S_b
-    as the call site builds them, back_out = img_lin (the B3 truth base for
+    (optionally with the ``tests/fixtures/synthetic_tensor_v2``
+    front-blob factory swapped in), w_f / a_f, S / S_b
+    as the call site builds them, back_out = img_lin (the truth base for
     a focus-flat back). Returns ``depth`` too (the block_scene depth grid)
     for the partition cross-checks."""
     tensor, u8, depth, mask = block_scene(dp, light=light, seed=seed)
@@ -118,7 +117,7 @@ def test_fake_executor_reproduces_reference_output_byte_for_byte(bank):
     if bank == "synthetic_v2":
         # the shipped-shape front-blob factory of
         # tests/fixtures/synthetic_tensor_v2, shrunk to the fast 31-px box
-        # on the four hand-built nodes (equal box, so the E10 outside-mass
+        # on the four hand-built nodes (equal box, so the outside-mass
         # rule of that factory does not apply); a second, distinct kernel
         # bank for the same byte-identity proof
         kf = stv2.make_front_kernels(front_diopters=FRONT_DP, H=BOX_F,
@@ -146,19 +145,19 @@ def test_fake_executor_reproduces_reference_output_byte_for_byte(bank):
 
 
 # ---------------------------------------------------------------------------
-# (2) read-region sentinel proof (fact 3) through the full render
+# (2) read-region sentinel proof through the full render
 # ---------------------------------------------------------------------------
 
 def _sentinel_executor(store, group, value):
-    """Wrap the reference executor: every pixel OUTSIDE the read region of
-    fact 3 is replaced by a sentinel before the shared tail sees it."""
+    """Wrap the reference executor: every pixel OUTSIDE the read region is
+    replaced by a sentinel before the shared tail sees it."""
     real = front_mod.reference_executor
 
     def ex(plan, j, row, *, cancel=None):
         arrs = real(plan, j, row, cancel=cancel)
         val = np.float32(value)
         if group == "cc":                       # colour + coverage: S
-            # The read region comes from the SHARED plan (§2.1), never
+            # The read region comes from the SHARED plan, never
             # re-derived here.
             S = plan["region_cc"]
             arrs["col"] = np.where(S[:, :, None], arrs["col"], val)
@@ -168,10 +167,10 @@ def _sentinel_executor(store, group, value):
             store["replaced"] = store.get("replaced", 0) + int((~S).sum())
             store["keys"] = {"col", "col_bright", "cov"}
         else:                                   # V2c: m & (w_f[j] > 0)
-            # The read region comes from the SHARED per-row plan builder
-            # (§2.1), never re-derived here — if it were wrong, the
-            # sentinels would land inside the read region and the
-            # byte-identity asserts below would fail loudly (a STOP).
+            # The read region comes from the SHARED per-row plan builder,
+            # never re-derived here: if it were wrong, the sentinels would
+            # land inside the read region and the byte-identity asserts below
+            # would fail loudly.
             reg = row["region_v2c"]
             arrs["inp_col"] = np.where(reg[:, :, None], arrs["inp_col"], val)
             arrs["inp_cov"] = np.where(reg, arrs["inp_cov"], val)
@@ -201,17 +200,16 @@ def _render_capture(tensor, u8, depth, mask):
 ])
 @pytest.mark.slow
 def test_read_region_sentinels_are_invisible(monkeypatch, group, value):
-    """Fact 3's read regions, proved: colour/coverage are read only on S,
+    """The read regions, proved: colour/coverage are read only on S,
     V2c only on ``m & (w_f[j] > 0)``. An allowed sentinel that changes any
-    byte, stat or stdout line means the read regions are WRONG — a STOP,
-    reported with numbers, never patched here."""
+    byte, stat or stdout line means the read regions are WRONG: report it
+    with numbers, never patch it here."""
     tensor, u8, depth, mask = block_scene(0.3, light=5, seed=19)
     S = support_of(mask)
-    # Capture the front_composite result dict of BOTH runs (B3 spy pattern)
-    # so the composite arrays themselves — not just the rendered pixels —
-    # are compared: byte-identical out, and C_F / A_F / den on S (the spec
-    # read-region contract; den/C_F outside S are legitimately sentinel-
-    # affected and are not asserted).
+    # Capture the front_composite result dict of BOTH runs so the composite
+    # arrays themselves (not just the rendered pixels) are compared:
+    # byte-identical out, and C_F / A_F / den on S (den/C_F outside S are
+    # legitimately sentinel-affected and are not asserted).
     caps = []
     real_fc = front_mod.front_composite
 
@@ -242,8 +240,8 @@ def test_read_region_sentinels_are_invisible(monkeypatch, group, value):
     assert res1["den"][S].tobytes() == res0["den"][S].tobytes()
     assert lin1.tobytes() == lin0.tobytes()
     # stats identical (the Q-a array references alpha/dmap/img_lin are
-    # excluded; every scalar stat — the front_coverage/den/out/energy keys
-    # included — must be identical):
+    # excluded; every scalar stat, the front_coverage/den/out/energy keys
+    # included, must be identical):
     sc0 = {k: v for k, v in st0.items() if not isinstance(v, np.ndarray)}
     sc1 = {k: v for k, v in st1.items() if not isinstance(v, np.ndarray)}
     assert sc1 == sc0, (group, value)
@@ -251,14 +249,14 @@ def test_read_region_sentinels_are_invisible(monkeypatch, group, value):
 
 
 # ---------------------------------------------------------------------------
-# (3) the row list equals the full-frame omega-skip rows (fact 2)
+# (3) the row list equals the full-frame omega-skip rows
 # ---------------------------------------------------------------------------
 
 def test_row_list_equals_the_full_frame_omega_skip_rows():
     tensor, mask, img_lin, w_f, a_f, S, S_b, depth, kwargs = _case(
         dp=0.3, light=5, seed=19)
-    # the w_f the plan receives IS the Q3-clamped front partition on the
-    # ruled node grid (tests/fixtures/signed_depth: [z_focus, z_f1..z_fF]):
+    # the w_f the plan receives IS the clamped front partition on the
+    # node grid (tests/fixtures/signed_depth: [z_focus, z_f1..z_fF]):
     # rebuilt independently with the product's front_slab_weights on the
     # focus-clamped depth, it must reproduce the fixture's w_f.
     od_f_wf = signed_depth.front_distances_with_focus(dps=FRONT_DP)
@@ -277,7 +275,7 @@ def test_row_list_equals_the_full_frame_omega_skip_rows():
 
     res = front_mod.front_composite(cancel=None, executor=cap, **kwargs)
     p = seen["plan"]
-    # The plan's omega is the ruled §2.2 source-side snap weight (independent
+    # The plan's omega is the source-side snap weight (independent
     # float64 rebuild) — then the rows must equal its full-frame skip rows.
     om64 = ft.source_omegas(mask, a_f.astype(np.float64),
                             w_f.astype(np.float64))
@@ -350,13 +348,13 @@ def test_shared_items_built_once_and_received_by_identity(monkeypatch):
 
     # Exactly ONE plan build per render; the shared items built once.
     assert builds["plan"] == 1
-    # Native memory (RULINGS 2026-12-02): the plan decides row activity row by
+    # Native memory: the plan decides row activity row by
     # row (front_source_weight_row) and never builds the omega stack itself;
     # the stack is built lazily on the FIRST read of plan["omega"] below
     # (cached: one object for every reader).
     assert builds["omega"] == 0
     p0 = builds["plan_obj"]
-    # the front bright split (OB-13) ran exactly once on the FRONT-padded
+    # the front bright split ran exactly once on the FRONT-padded
     # luminance (the back pass runs its own, PB-padded, split):
     front_lum_shape = (N + 2 * (BOX_F // 2), N + 2 * (BOX_F // 2))
     assert builds["split"].count(front_lum_shape) == 1
@@ -376,8 +374,8 @@ def test_shared_items_built_once_and_received_by_identity(monkeypatch):
         assert all(v is vals[0] for v in vals), key
     assert p0["omega"] is builds["omega_obj"]
     assert builds["omega"] == 1     # built once, by the first reader
-    # The read regions of fact 3 are DELIVERED by the shared plan, not
-    # re-derived by executors (§2.1): the colour/coverage region is the
+    # The read regions are DELIVERED by the shared plan, not
+    # re-derived by executors: the colour/coverage region is the
     # plan's "region_cc"; the V2c region arrives on every row dict.
     assert p0["region_cc"] is p0["S"]
     assert all("region_v2c" in r for (_j, _p, r) in received), \
@@ -409,7 +407,7 @@ def test_shared_items_built_once_and_received_by_identity(monkeypatch):
     assert np.array_equal(
         p["kf_all"][:, 1:],
         np.asarray(t2["front"]["kernels"], dtype=np.float32))
-    # the OB-15 continuous behind mask, exactly as ruled:
+    # the continuous behind mask:
     a32 = np.clip(np.asarray(a_f2, dtype=np.float32), 0.0, 1.0)
     u_exp = np.where(np.asarray(mask2, dtype=bool), a32,
                      np.float32(1.0)).astype(np.float32)
@@ -417,14 +415,14 @@ def test_shared_items_built_once_and_received_by_identity(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (5) _V2C_ENABLED = False still reproduces the B3 V2 form
+# (5) _V2C_ENABLED = False still reproduces the V2 form
 # ---------------------------------------------------------------------------
 
 def test_v2c_disabled_still_reproduces_the_b3_v2_form(monkeypatch):
     tensor, mask, img_lin, w_f, a_f, S, S_b, _depth, kwargs = _case(
         dp=0.6, light=21, seed=29)
-    # The B3-era independent truth (Tier B established this form at B3):
-    # the float64 V2 composite — no inpaint, no ramp.
+    # The independent truth for this form:
+    # the float64 V2 composite, no inpaint, no ramp.
     om64 = ft.source_omegas(mask, a_f.astype(np.float64),
                             w_f.astype(np.float64))
     radial, wedge, _ = fx.radial_and_wedge(N, N)
@@ -445,7 +443,7 @@ def test_v2c_disabled_still_reproduces_the_b3_v2_form(monkeypatch):
     assert res["cov_i"].tobytes() == np.zeros((N, N), np.float32).tobytes()
     assert res["B_i"].tobytes() == np.zeros((N, N, 3), np.float32).tobytes()
     assert res["bc"].tobytes() == b.tobytes()
-    # The tail is literally the B3 V2 arithmetic (float32, byte-exact):
+    # The tail is literally the V2 arithmetic (float32, byte-exact):
     A_F = res["A_F"]
     C_F = res["C_F"]
     t = np.maximum(1.0 - A_F, np.float32(0.0))
@@ -457,8 +455,7 @@ def test_v2c_disabled_still_reproduces_the_b3_v2_form(monkeypatch):
     out = np.where(S[:, :, None], out, kwargs["back_out"])
     assert res["den"].tobytes() == den.tobytes()
     assert res["out"].tobytes() == out.tobytes()
-    # And the V2 layers/form match the independent Tier B truth (rtol 1e-6,
-    # the B3 disc-identity binding).
+    # And the V2 layers/form match the independent truth (rtol 1e-6).
     e = float(ft.e_metric(res["out"], truth_v2)[S].max())
     assert e <= RTOL_E, e
 

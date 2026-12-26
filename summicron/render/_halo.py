@@ -1,25 +1,25 @@
-"""s40 ``back_halo`` helpers (0.5.5, locked-spec-r9.md, amendment r9-A1).
+"""``back_halo`` helpers (0.5.5).
 
 Two parts, both numpy/scipy only (no render imports):
 
-* **H-a, the per-slab source mask.** Inside the back gather a source pixel
+* **The per-slab source mask.** Inside the back gather a source pixel
   nearer to the focus than the slab it is being blurred into must not spill
   into that slab's kernel. ``mask_weights`` is the smoothstep ratio rule,
   ``coverage_combine`` the coverage division with the unmasked fallback
   (the bright channel is NOT renormalised).
-* **H-c, the depth-scaled spill taper.** ``spill_taper`` runs once on the
+* **The depth-scaled spill taper.** ``spill_taper`` runs once on the
   final linear output, on a coarse grid ``k = ceil(max(H, W) / 2048)``; at
-  ``k == 1`` it is the research prototype ``taper2`` exactly. ``lsf_slope``
+  ``k == 1`` it is the unchanged full-resolution taper. ``lsf_slope``
   gives the blur growth per diopter from the tensor itself.
 
 Sign convention: ``dsrc = 1/od[0] - 1/depth`` is >= 0 behind the focus and < 0
-in front of it; ``sD = 1/depth - 1/od[0]`` (H-c) is its negative.
+in front of it; ``sD = 1/depth - 1/od[0]`` (spill taper) is its negative.
 """
 from __future__ import annotations
 
 import numpy as np
 
-# H-a constants (spec §1): smoothstep over dsrc / D_d in [0.4, 0.6]; the
+# Source-mask constants: smoothstep over dsrc / D_d in [0.4, 0.6]; the
 # coverage floor and the fallback ramp r = clip((cov - 0.01) / 0.02, 0, 1).
 MASK_LO = 0.4
 MASK_WIDTH = 0.2
@@ -27,16 +27,16 @@ COV_FLOOR = 1e-3
 COV_RAMP_LO = 0.01
 COV_RAMP_WIDTH = 0.02
 
-# H-c constants (spec §1).
+# Spill-taper constants.
 TAPER_J_LO = 0.4
 TAPER_J_WIDTH = 0.3
 TAPER_REACH = 4  # px per coarse cell (reach = 4 k)
 _BLOCK = 256
 
 # ``back_halo="auto"`` stays off above this blur growth (``lsf_slope``, sigma px
-# at 2048 per diopter; user ruling R-HO, s41). With strong blur the mask removes
+# at 2048 per diopter). With strong blur the mask removes
 # spill the lens really has and the 4 px taper leaves a stair-stepped edge.
-# Shipped lenses: 35 / 50 / petzval35 give 6.6 to 9.5, petzval85 gives 17.3.
+# Shipped lenses: 35 / 50 give 6.7 to 9.5, petzval85 gives 17.3.
 # An explicit "on" is not affected.
 AUTO_MAX_SLOPE = 12.0
 
@@ -47,7 +47,7 @@ def _smoothstep(t):
 
 
 # ---------------------------------------------------------------------------
-# H-a
+# Source mask
 # ---------------------------------------------------------------------------
 
 def slab_depths_diopters(od) -> np.ndarray:
@@ -61,8 +61,8 @@ def mask_weights(dsrc, D_d) -> np.ndarray:
 
     ``dsrc`` is the (possibly padded) source offset in diopters behind the
     focus, ``D_d > 0`` the slab's own offset. float32 in, float32 out (the
-    division is done in float32 for a float32 ``dsrc``, as the tiled research
-    prototype did); front pixels (``dsrc <= 0``) get exactly 0.
+    division is done in float32 for a float32 ``dsrc``); front pixels
+    (``dsrc <= 0``) get exactly 0.
     """
     dsrc = np.asarray(dsrc)
     if dsrc.dtype != np.float64:
@@ -89,7 +89,7 @@ def coverage_combine(out_m, out_bm, cov, support, fallback):
     ``(o, ob)`` and is called only if some supported pixel has ``r < 1``.
 
     * diffuse: ``o = out_m / max(cov, 1e-3)``;
-    * bright: ``ob = out_bm`` (NOT renormalised, spec §1);
+    * bright: ``ob = out_bm`` (NOT renormalised);
     * ``o <- r o + (1 - r) o_unmasked``, ``ob <- r ob + (1 - r) ob_unmasked``.
     """
     r = coverage_ratio(cov)
@@ -105,7 +105,7 @@ def coverage_combine(out_m, out_bm, cov, support, fallback):
 
 
 # ---------------------------------------------------------------------------
-# H-c
+# Spill taper
 # ---------------------------------------------------------------------------
 
 def lsf_slope(tensor) -> float:
@@ -197,7 +197,7 @@ def _blend_region(res, out, near, far, sdc, wJ, s_px, reach, ys, ye, xs, xe, mar
 
 
 def spill_taper(out, depth_m, front_mask, focus_od, s_px, *, k=None):
-    """H-c: restore the near layer's own spill on far pixels beside it.
+    """Spill taper: restore the near layer's own spill on far pixels beside it.
 
     ``out`` is the final linear ``(H, W, 3)`` output, ``depth_m`` the depth the
     render used (front pixels may carry any value; they are excluded by

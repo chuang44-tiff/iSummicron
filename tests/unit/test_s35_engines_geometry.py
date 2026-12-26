@@ -1,8 +1,8 @@
-"""s35 Tier C (C2): G-C5 tiled half — front geometry of the tiled engine
-(locked-spec-s35-engines.md §4 G-C5).
+"""Front geometry of the tiled engine.
+
 
 The front pass has its OWN geometry: front K, pf, its own N from
-``tile_n_for_ksize`` and its own tile plan (§2.3, fact 6). An engine that
+``tile_n_for_ksize`` and its own tile plan. An engine that
 reused the back pad / back tile plan fails here:
 
 * a front matte impulse placed beyond a tile edge at a distance STRICTLY
@@ -15,7 +15,7 @@ reused the back pad / back tile plan fails here:
   TIERS["B"], never loosened), full frame and field-edge annulus.
 
 Plus the N table (both front K classes, incl. the mixed-N condition front
-K > 99 -> N 512 with back K <= 99 -> N 324) and the §2.3 front-geometry
+K > 99 -> N 512 with back K <= 99 -> N 324) and the front-geometry
 refusals with their exact text through ``convolve.run_cli_render`` (one
 ``render:`` line, exit 2).
 """
@@ -68,7 +68,7 @@ def _halo_pair():
 
 
 # ---------------------------------------------------------------------------
-# G-C5: tile-edge geometry within the ceilings
+# tile-edge geometry within the ceilings
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow
@@ -87,7 +87,7 @@ def test_tile_edge_scene_within_ceilings():
 def _band_energy(pair, band):
     """(ref, tiled) PER-PIXEL |values| on a band (3-D slice, channels kept).
     The gates use BOTH criteria: the per-pixel non-zero agreement required
-    by G-C5 ("non-zero where the reference is non-zero" — a band-L1 ratio
+    ("non-zero where the reference is non-zero"; a band-L1 ratio
     alone can hide a zeroed 1-px tail) and the aggregate L1 ratio."""
     return (np.abs(pair["reference"]["lin"][band]),
             np.abs(pair["tiled"]["lin"][band]))
@@ -111,7 +111,7 @@ def test_spill_beyond_tile_edge_between_pb_and_pf():
     """The impulse centre sits 12 px BEFORE the front tile edge (edge 294,
     pb 7 < 12 < pf 15): its halo crosses the edge. An engine that reused the
     back pad (7) has NOTHING beyond edge + 5; the reference and the tiled
-    engine both show the spill — per pixel (non-zero wherever the reference
+    engine both show the spill, per pixel (non-zero wherever the reference
     is non-zero) and within 1 % band L1."""
     _assert_band(_halo_pair(),
                  (slice(fes.TILE_EDGE + 1, fes.TILE_EDGE + 6),
@@ -144,7 +144,7 @@ def test_corner_lights_annulus():
 
 
 # ---------------------------------------------------------------------------
-# N table, both front-K classes, mixed-N condition (G-C5 / fact 6)
+# N table, both front-K classes, mixed-N condition
 # ---------------------------------------------------------------------------
 
 def test_n_table_front_k_and_mixed_condition():
@@ -153,7 +153,7 @@ def test_n_table_front_k_and_mixed_condition():
     _T, tiles = ts.plan_tiles(fes.HALO_N, fes.HALO_N, fes.BOX_F, 324)
     assert _T == fes.TILE_EDGE
     assert ts.tile_n_for_ksize(fes.BOX_B) == 324      # back class at 1.0
-    # mixed-N condition (fact 6): at long edge 2600 (pix_scale 2600/5712)
+    # mixed-N condition: at long edge 2600 (pix_scale 2600/5712)
     # the front pass runs N 512 while the back pass stays N 324.
     ps = 2600.0 / 5712.0
     for front_box in (251, 243):
@@ -180,7 +180,7 @@ def test_n512_front_class_within_ceilings():
 
 @pytest.mark.slow
 def test_n512_front_class_tile_edge_halo():
-    """G-C5 tile-edge geometry ON the N = 512 class: box 219 keeps
+    """Tile-edge geometry ON the N = 512 class: box 219 keeps
     T = 512 - 219 + 1 = 294 = TILE_EDGE, so the impulse 12 px before the
     edge, the plane ending 1 px outside it and the light 1 px outside it
     all cross a real 512-class tile boundary; per-pixel spill agreement +
@@ -197,7 +197,7 @@ def test_n512_front_class_tile_edge_halo():
 
 
 # ---------------------------------------------------------------------------
-# §2.3 refusals: exact text, exit 2, one `render:` line, no fallback
+# refusals: exact text, exit 2, one `render:` line, no fallback
 # ---------------------------------------------------------------------------
 
 def _refusal_run(box_f, kernels_override=None, box_override=None):
@@ -220,8 +220,8 @@ def _refusal_run(box_f, kernels_override=None, box_override=None):
 
 def test_front_k_257_refusal_cli_one_line_exit2(capsys):
     """Synthetic v2 tensor dict, front box 257 at pix_scale 1.0: one
-    ``render:`` line, exit 2, the §2.3 text, no fallback (Q12b: a box >= 257
-    returns to the user)."""
+    ``render:`` line, exit 2, the refusal text, no fallback (a box >= 257
+    is left to the person using it)."""
     run = _refusal_run(257)
     assert convolve.run_cli_render(run) == 2
     err = capsys.readouterr().err
@@ -258,7 +258,7 @@ def test_even_sided_front_kernel_refusal(capsys):
 def test_non_square_front_kernel_refusal_3d(capsys):
     """The refusals are UNCONDITIONAL on the array rank: a 3-D (F, HxW)
     kernel stack with non-square last dims gets the same one-line refusal
-    (no ``len(shape) == 4`` precondition exists in §2.3)."""
+    (no ``len(shape) == 4`` precondition exists)."""
     kf = np.zeros((fes.R, 64, 66), dtype=np.float32)
     kf[:, 32, 33] = 1.0
     run = _refusal_run(64, kernels_override=kf)
@@ -285,7 +285,7 @@ def test_even_sided_front_kernel_refusal_3d(capsys):
 
 def test_refusal_only_for_tiled_engine():
     """The refusal is the ENGINE rule: the same tensor renders on the
-    reference engine (front pass runs, no refusal) — never a fallback, and
+    reference engine (front pass runs, no refusal); never a fallback, and
     the reference path stays available for oversized front boxes."""
     tensor = fes.make_engine_tensor(N_FR, box_f=257)
     # tiny kernels keep the leg cheap; the refusal test uses the real shape

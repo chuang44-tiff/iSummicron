@@ -1,4 +1,4 @@
-"""s15 guided-filter depth refinement: synthetic checks."""
+"""Guided-filter depth refinement: synthetic checks."""
 import numpy as np
 import pytest
 

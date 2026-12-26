@@ -1,4 +1,4 @@
-"""P1.3 adversarial tests: convolve-then-blend attack vectors.
+"""Adversarial tests: convolve-then-blend attack vectors.
 
 Targets the post-conv masking fix. Every test probes a specific edge case
 where the mask-AFTER-conv ordering could misbehave differently than the
@@ -54,7 +54,7 @@ def _make_delta_tensor(ksize: int = 65, R: int = 6, D: int = 4) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# AV1 MANDATORY: Wrong-polarity (negative) weight mask
+# MANDATORY: Wrong-polarity (negative) weight mask
 # ---------------------------------------------------------------------------
 
 class TestNegativeWeightMask:
@@ -132,7 +132,7 @@ class TestNegativeWeightMask:
 
 
 # ---------------------------------------------------------------------------
-# AV2: Large bright feature at image edge -- edge ringing
+# Large bright feature at image edge -- edge ringing
 # ---------------------------------------------------------------------------
 
 class TestEdgeBrightFeatureRinging:
@@ -159,7 +159,7 @@ class TestEdgeBrightFeatureRinging:
 
 
 # ---------------------------------------------------------------------------
-# AV3: All-zero image
+# All-zero image
 # ---------------------------------------------------------------------------
 
 class TestAllZeroImage:
@@ -190,7 +190,7 @@ class TestAllZeroImage:
 
 
 # ---------------------------------------------------------------------------
-# AV4: Single-pixel (1x1) and tiny (3x3) images
+# Single-pixel (1x1) and tiny (3x3) images
 # ---------------------------------------------------------------------------
 
 class TestTinyImagePostConv:
@@ -220,11 +220,11 @@ class TestTinyImagePostConv:
 
 
 # ---------------------------------------------------------------------------
-# AV5: Seam visibility on gradient image
+# Seam visibility on gradient image
 # ---------------------------------------------------------------------------
 
 class TestSeamVisibility:
-    """The Coder reported seam 2nd-derivative increased from 2.0x to 2.28x.
+    """The reported seam 2nd-derivative increased from 2.0x to 2.28x.
     Test whether the seam is visible as banding on a smooth gradient.
 
     Measure the 2nd derivative of the output along the radial direction.
@@ -267,7 +267,7 @@ class TestSeamVisibility:
 
 
 # ---------------------------------------------------------------------------
-# AV6: Energy conservation -- post-conv masking changes what gets convolved
+# Energy conservation -- post-conv masking changes what gets convolved
 # ---------------------------------------------------------------------------
 
 class TestEnergyConservationPostConv:
@@ -312,11 +312,11 @@ class TestEnergyConservationPostConv:
 
 
 # ---------------------------------------------------------------------------
-# AV7: xpassed test audit
+# xpassed test audit
 # ---------------------------------------------------------------------------
 
 class TestXpassedAudit:
-    """The P1.3 fix resolved the double-oval ghost artifact. The unit test
+    """The fix resolved the double-oval ghost artifact. The unit test
     TestDoubleOvalElimination.test_single_peak_vertical_profile was the
     primary validation. Verify it genuinely produces 1 peak, not a
     false positive from a too-generous prominence threshold.

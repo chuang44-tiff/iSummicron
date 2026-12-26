@@ -1,9 +1,9 @@
-"""s37 Tier A adversarial (grid lens): break the v3 back grid and its consumers.
+"""Adversarial tests that try to break the v3 back grid and its consumers.
 
-The v3 back grid (R1, RULINGS 2026-12-05) is 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8,
-1.0, 1.2 D and the 20 m cap (1.3786 D) behind the 0.7 m focus, plus the S2
-focus delta at d0. Every test here is self-contained: synthetic tensors built
-in-test (``tests/fixtures/synthetic_tensor_v2``), the committed
+The v3 back grid is 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2 D and the 20 m
+cap (1.3786 D) behind the 0.7 m focus, plus the focus delta at d0. Every test
+here is self-contained: synthetic tensors built in-test
+(``tests/fixtures/synthetic_tensor_v2``), the committed
 ``tensors-v3-manifest.json`` (a tracked doc), nothing under ``runs/`` and no
 other checkout.
 
@@ -51,13 +51,13 @@ FAR = 20.0
 CAP_D = 1.0 / FOCUS - 1.0 / FAR                     # 1.3785714285714286
 R1 = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, CAP_D])
 OD_R1 = np.concatenate([[FOCUS], 1.0 / (1.0 / FOCUS - R1)])
-OD_R1[-1] = FAR                                     # cap is assigned, not computed (A1)
+OD_R1[-1] = FAR                                     # cap is assigned, not computed
 OD_GEOM = np.asarray(rk.OBJECT_DISTANCES_M, dtype=np.float64)   # the 0.5.3 grid
 BD_GEOM = 1.0 / FOCUS - 1.0 / OD_GEOM[1:]           # 0.407 ... 1.379 D
 RATIOS = np.linspace(0.0, 1.0, 11)
 FD = np.asarray(FRONT_DIOPTERS, dtype=np.float64)
 LABEL_ATOL = 2e-6                                    # z_t is float32 against a float64 grid
-ANCHOR = 0.611                                       # IMG_8286 (internal) anchor, numbers only
+ANCHOR = 0.611                                       # a test photo's anchor, numbers only
 
 
 # --------------------------------------------------------------------------- builders
@@ -122,7 +122,7 @@ def _l1(a):
 
 # --------------------------------------------------------------------------- the grid itself
 def test_r1_grid_numbers():
-    """The R1 object distances (spec 2.1) and the exact 20 m cap."""
+    """The v3 object distances and the exact 20 m cap."""
     exp = [0.7, 0.75269, 0.81395, 0.88608, 0.97222, 1.07692, 1.20690, 1.59091,
            2.33333, 4.375, 20.0]
     assert np.allclose(OD_R1, exp, rtol=0, atol=6e-6)
@@ -152,7 +152,7 @@ def test_committed_manifest_back_grid_is_r1_not_geometric(lens):
     assert np.allclose(sd[:10], -bd[::-1], atol=1e-12)
     assert sd[10] == 0.0
     assert np.allclose(sd[11:], FD, atol=1e-12)
-    # Q2c labels in the manifest follow the R1 grid, not the geometric one
+    # the manifest's defocus labels follow the v3 grid, not the geometric one
     lab = np.asarray(e["front_defocus_ratios"], dtype=np.float64)
     assert np.allclose(lab, rk.front_labels_from_back_curve(OD_R1, RATIOS, FOCUS, FD), atol=1e-9)
     assert not np.allclose(lab, rk.front_labels_from_back_curve(OD_GEOM, RATIOS, FOCUS, FD),
@@ -209,8 +209,8 @@ def test_v1_and_v2_load_exactly_as_before(tmp_path):
 
 
 def test_v2_geometric_file_with_consistent_back_diopters_is_accepted():
-    """back_diopters is a consistency key, not an R1 pin: a geometric file that
-    stores its own (geometric) list validates; the R1 pin lives in the manifest."""
+    """back_diopters is a consistency key, not a fixed list: a geometric file that
+    stores its own (geometric) list validates; the v3 list is pinned in the manifest."""
     d = make_synthetic_v2_dict()
     d["back_diopters"] = BD_GEOM.copy()
     rk.validate_v2(d)
@@ -262,17 +262,17 @@ def _mut_bd_with_focus(d):
 
 
 def _mut_od_geometric_sneaks_back(d):
-    """od reverts to the 0.5.3 grid while every derived key keeps the R1 grid."""
+    """od reverts to the 0.5.3 grid while every derived key keeps the v3 grid."""
     return _shallow(d, object_distances_m=OD_GEOM.copy())
 
 
 def _mut_od_and_bd_geometric(d):
-    """od and back_diopters both geometric; signed_diopters / labels still R1."""
+    """od and back_diopters both geometric; signed_diopters / labels still v3."""
     return _shallow(d, object_distances_m=OD_GEOM.copy(), back_diopters=BD_GEOM.copy())
 
 
 def _mut_od_metres_scaled(d):
-    """A unit slip: the R1 back nodes stored in cm-like scale (od x 100)."""
+    """A unit slip: the v3 back nodes stored in cm-like scale (od x 100)."""
     od = d["object_distances_m"] * 100.0
     return _shallow(d, object_distances_m=od)
 
@@ -385,9 +385,9 @@ def test_v3_fault_is_rejected_by_load_tensor(v3, tmp_path, name, mut, match):
 
 
 # --------------------------------------------------------------------------- re-used / interpolated back nodes
-# Contract (task, Tier A adversarial grid lens): "a v3-grid file with ... a re-used
-# or interpolated back node (a copy of a neighbour) ... is rejected". Hard rule:
-# "a kernel made by mirroring, flipping or re-using another node" is forbidden.
+# Contract: "a v3-grid file with ... a re-used or interpolated back node (a copy
+# of a neighbour) ... is rejected". Rule: a kernel made by mirroring, flipping
+# or re-using another node is forbidden.
 # Only the adjacent, same-radial-bin, byte-equal case is checked by validate_v2.
 def _mut_back_non_adjacent_copy(d):
     k = d["kernels"].copy()
@@ -432,7 +432,7 @@ def test_v3_reused_or_interpolated_back_node_is_rejected(v3, mut):
 
 
 def test_v2_file_without_back_diopters_keeps_validating_with_equal_neighbours(v3):
-    """s37 A3 scope: the re-use guard applies only to files that store back_diopters; a
+    """The re-use guard applies only to files that store back_diopters; a
     0.5.3.1 style v2 --tensor file with a byte-equal neighbour validates as it did before."""
     k = v3["kernels"].copy()
     k[4, 6] = k[4, 5]
@@ -446,7 +446,7 @@ def test_v2_file_without_back_diopters_keeps_validating_with_equal_neighbours(v3
 
 def test_front_node_made_from_same_dd_back_node_is_rejected(v3):
     """On the v3 grid the back d1 and the front +0.1 D share |dD|: a front node
-    that is the flipped, centre-padded back d1 must fail E10."""
+    that is the flipped, centre-padded back d1 must fail the no-copy check."""
     kf = v3["kernels_front"].copy()
     Hb = v3["kernels"].shape[-1]
     Hf = kf.shape[-1]
@@ -529,9 +529,9 @@ def test_signed_view_refuses_off_by_one_focus_index(v3, tmp_path):
             rk.signed_view(t2)
 
 
-# --------------------------------------------------------------------------- Q2c labels on the new grid
+# --------------------------------------------------------------------------- back-curve labels on the new grid
 def _q2c_expected_r1(q):
-    """Back curve on the R1 grid by hand: label = node index / 10 at R1 node
+    """Back curve on the v3 grid by hand: label = node index / 10 at v3 node
     |dD|s, linear in diopters between, extrapolated past the cap on the last
     interval (slope 0.1 / (cap - 1.2))."""
     x = np.concatenate([[0.0], R1])
@@ -555,7 +555,7 @@ def test_q2c_front_labels_on_v3_grid_exact(v3):
 
 
 def test_q2c_front_and_back_labels_symmetric_at_equal_dd():
-    """|dD| 0.1 ... 0.4 D (HYB2 k <= 4): front label == back node label == 0.1 k."""
+    """|dD| 0.1 ... 0.4 D (node index <= 4): front label == back node label == 0.1 k."""
     for k in range(1, 5):
         q = 0.1 * k
         front = rk.front_labels_from_back_curve(OD_R1, RATIOS, FOCUS, np.array([q]))[0]
@@ -712,7 +712,7 @@ def test_linear_back_pixels_land_on_v3_nodes_and_cap(lens_od):
 def test_linear_front_mirror_magnitude_on_v3_grid(lens_od):
     """Metre mirror: a pixel x metres in front of the anchor takes |dD| =
     1/f - 1/(f + x) on the FRONT side. With x = od[k] - f that |dD| is the k-th
-    R1 node, so its Q2c label equals the mirrored back pixel's label k/10."""
+    v3 node, so its back-curve label equals the mirrored back pixel's label k/10."""
     od = lens_od
     A = 1.5
     xs = od[1:10] - FOCUS

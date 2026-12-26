@@ -1,4 +1,4 @@
-"""s41: the shipped petzval85 tensor (coarse pitch x2: registry, schema, citation, scale, pins)."""
+"""The shipped petzval85 tensor (coarse pitch x2: registry, schema, citation, scale, pins)."""
 from __future__ import annotations
 
 import numpy as np
@@ -58,7 +58,7 @@ def test_coarse_meta(npz):
     assert int(npz["pitch_mult"]) == 2
     assert int(npz["kernel_box"]) == 183
     assert npz["kernels"].shape[-2:] == (183, 183)
-    assert npz["kernels_front"].shape[-2:] == (197, 197)
+    assert npz["kernels_front"].shape[-2:] == (223, 223)
     assert float(npz["efl_mm"]) == pytest.approx(85.0, rel=1e-6)
 
 

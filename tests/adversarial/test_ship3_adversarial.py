@@ -1,9 +1,7 @@
-"""SHIP-3 adversarial probes — try to BREAK the shelved-pipeline removal.
-
-Spec: doc/plan/phase2/section11_ship-3/locked-spec-SHIP-3.md.
+"""Adversarial probes: try to BREAK the shelved-pipeline removal.
 
 Every absence check here is paired with a wrong-polarity control proving
-the check is capable of failing (Post-mortem 1): a ``find_spec(...) is None``
+the check is capable of failing: a ``find_spec(...) is None``
 assertion is worthless if ``find_spec`` would also return None for a
 module that IS importable, or if a stale ``__pycache__``-only directory
 would silently resurrect the package as an empty namespace package.
@@ -174,8 +172,8 @@ def test_removed_subcommand_polarity_control(capsys) -> None:
 
 
 def test_main_empty_argv_still_errors_with_usage(capsys) -> None:
-    """``main([])`` keeps its pre-SHIP-3 behaviour: required subparser -> exit 2,
-    and the usage choices list only render/eval (plus s36's gui)."""
+    """``main([])`` keeps its earlier behaviour: required subparser -> exit 2,
+    and the usage choices list only render/eval (plus gui)."""
     from summicron.cli import main
 
     with pytest.raises(SystemExit) as exc:

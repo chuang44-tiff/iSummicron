@@ -1,13 +1,12 @@
-"""s40 (0.5.5, Part H): unit and gate tests for ``back_halo``.
+"""0.5.5: unit and gate tests for ``back_halo``.
 
-locked-spec-r9.md section 5 plus Amendment r9-A1. FAST rows exercise the pure
-functions (mask weights, lsf_slope, the taper), the API validation and G-B on
-tiny scenes. The synthetic gates (G-HR ... G-HSEAM) render the 768 / 512 x 2048
-research scenes against float64 truths (``tests/fixtures/halo_truth.py``) and
-are marked ``slow``; truths are cached on disk after the first run
-(``S40_TRUTH_CACHE_DIR``).
+FAST rows exercise the pure functions (mask weights, lsf_slope, the taper), the
+API validation and the off-is-identical check on tiny scenes. The synthetic
+gates render the 768 / 512 x 2048 research scenes against float64 truths
+(``tests/fixtures/halo_truth.py``) and are marked ``slow``; truths are cached on
+disk after the first run (``S40_TRUTH_CACHE_DIR``).
 
-Coder A's names used: ``render(back_halo=)``, ``_halo.mask_weights(dsrc, D_d)``,
+Names used: ``render(back_halo=)``, ``_halo.mask_weights(dsrc, D_d)``,
 ``_halo.lsf_slope(tensor)``, ``_halo.spill_taper(out, depth_m, front_mask, focus_od, s_px)``,
 ``_resolve.resolve_back_halo(back_halo, occlusion, back_blend, engine)`` and the
 ``src_mask`` keyword of ``_layered_gather_diffuse``.
@@ -35,7 +34,7 @@ def _halo():
 
 
 # ---------------------------------------------------------------------------
-# lsf_slope (spec "S from the tensor", check [m] 6.7206 / 6.6380 / 9.4682)
+# lsf_slope (the slope S read from the tensor, check 6.7206 / 6.6380 / 9.4682)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("lens", LENSES)
@@ -108,7 +107,7 @@ def test_taper_is_the_identity_without_a_depth_cliff():
 
 
 def test_taper_leaves_the_front_mask_untouched_and_never_sources_from_it():
-    """G-HF (A2.5): near and far never contain front pixels, as sets, on a scene with near
+    """Near and far never contain front pixels, as sets, on a scene with near
     pixels and front pixels within reach (see ht.gate_hf_struct)."""
     for lens in LENSES:
         ok, detail = ht.gate_hf_struct(lens)
@@ -122,7 +121,7 @@ def test_taper_leaves_the_front_mask_untouched_and_never_sources_from_it():
 
 
 def test_taper_is_zero_where_the_near_layer_is_at_focus():
-    """G-H0D structural half: sigma = S_px * |sD_near| = 0 -> a == 0 -> the identity."""
+    """Structural half: sigma = S_px * |sD_near| = 0 -> a == 0 -> the identity."""
     out, depth = _cliff_scene(sd_near=0.0, sd_far=-0.55)
     fm = np.zeros(depth.shape, bool)
     assert np.array_equal(ht.call_taper(out, depth, fm, "35"), out)
@@ -170,7 +169,7 @@ def test_back_halo_on_refuses_legacy_back_blend():
 
 @pytest.mark.parametrize("occ,blend", [("on", "tent"), ("off", "legacy"), ("on", "legacy")])
 def test_back_halo_auto_resolves_silently_to_off(occ, blend, capsys):
-    """A1.3: auto -> off, no note, whenever occlusion is on or the blend is legacy; the
+    """auto -> off, no note, whenever occlusion is on or the blend is legacy; the
     explicit "on" raises in the same cases."""
     from summicron.render import _resolve
     assert _resolve.resolve_back_halo("auto", occ, blend, "reference") == "off"
@@ -183,12 +182,12 @@ def test_back_halo_resolution_on_the_reference_engine():
     from summicron.render import _resolve
     assert _resolve.resolve_back_halo("off", "off", "tent", "reference") == "off"
     assert _resolve.resolve_back_halo("on", "off", "tent", "reference") == "on"
-    # auto stays a candidate (the effective engine's memory guard decides, spec section 1)
+    # auto stays a candidate (the effective engine's memory guard decides)
     assert _resolve.resolve_back_halo("auto", "off", "tent", "reference") in ("auto", "on")
 
 
 # ---------------------------------------------------------------------------
-# G-B: off is byte-identical; src_mask=None is byte-identical
+# off is byte-identical; src_mask=None is byte-identical
 # ---------------------------------------------------------------------------
 
 def _tiny_render(**extra):
@@ -233,7 +232,7 @@ def _tiny(halo, **extra):
 
 
 def test_back_halo_is_visible_to_fast_on_a_depth_cliff():
-    """P1-2 / A2.4: FAST sees back_halo. On a real depth cliff, ON differs from OFF, the masked
+    """FAST sees back_halo. On a real depth cliff, ON differs from OFF, the masked
     gather received a source mask, the mask weights were evaluated, and the taper ran AND
     changed the frame. A mutant that drops the mask or the taper turns this red."""
     from unittest import mock
@@ -284,7 +283,7 @@ def test_halo_is_a_noop_on_flat_depth():
 
 
 def test_fold_mode_on_raises_and_auto_is_off():
-    """A2.2: front_focus=False (folded mapping): explicit "on" raises, auto resolves to off."""
+    """front_focus=False (folded mapping): explicit "on" raises, auto resolves to off."""
     from summicron.render import _resolve
     assert _resolve.resolve_back_halo("auto", "off", "tent", "reference", front_focus=False) == "off"
     with pytest.raises(ValueError):
@@ -319,7 +318,7 @@ def _cliff_render(T, halo, *, front_focus, notes=None):
 
 @pytest.mark.parametrize("which", ["flag_off", "v1_tensor"])
 def test_fold_mode_is_decided_by_the_mapping_that_runs(which):
-    """Auditor fix 1 (A2.2): the resolver sees the signed mapping, not the flag. With the
+    """The resolver sees the signed mapping, not the flag. With the
     folded mapping running (front_focus False, or a schema-1.0 tensor with the flag True),
     explicit "on" raises ValueError and "auto" is byte-equal to "off"."""
     T, ff = (s37.tiny_v3_tensor(), False) if which == "flag_off" else (_v1_tensor(), True)
@@ -331,11 +330,11 @@ def test_fold_mode_is_decided_by_the_mapping_that_runs(which):
 
 
 def test_auto_memory_guard_branch(monkeypatch):
-    """R-MEM: with the budget between the off and on estimates, "auto" is byte-equal to "off" and
+    """With the budget between the off and on estimates, "auto" is byte-equal to "off" and
     prints BACK_HALO_NOTE_GUARD exactly once; with room it is byte-equal to "on"."""
     from summicron.render._resolve import BACK_HALO_NOTE_GUARD
     from summicron.render import _halo as halo_rule
-    # s41 R-HO: the tiny tensor (128 px reference) is far above the blur-strength limit; lift it so
+    # the tiny tensor (128 px reference) is far above the blur-strength limit; lift it so
     # "auto" reaches the memory guard, which is what this test is about.
     monkeypatch.setattr(halo_rule, "AUTO_MAX_SLOPE", float("inf"))
     T = s37.tiny_v3_tensor()
@@ -369,7 +368,7 @@ def test_auto_memory_guard_branch(monkeypatch):
 
 
 def test_taper_coarse_grid_blocked_equals_whole_frame_and_spares_front(monkeypatch):
-    """A2.4: k > 1. The 256 px blocked path equals one whole-frame block (EDT over the frame);
+    """k > 1. The 256 px blocked path equals one whole-frame block (EDT over the frame);
     front pixels are untouched."""
     from summicron.render import _halo
     h, w = 96, 4200                                     # k = 3

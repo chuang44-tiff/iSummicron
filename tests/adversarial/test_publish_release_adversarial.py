@@ -1,8 +1,7 @@
-"""R-release-publish: tests for scripts/release/publish_release.sh and its helpers.
+"""Tests for scripts/release/publish_release.sh and its helpers.
 
 Never touches GitHub: the "public" remote is a scratch bare repo reached by a file URL,
 and `gh` is a stub on PATH that records its argv and keeps release state on disk.
-Spec: doc/plan/phase2/section30_release-build/publish-helper-spec.md
 """
 from __future__ import annotations
 
@@ -46,7 +45,7 @@ AUTHOR = "T <1+chuang44-tiff@users.noreply.github.com>"
 NOREPLY = "1+chuang44-tiff@users.noreply.github.com"
 SCHEME_FILE = "file" + ":" + "//"
 SCHEME_HTTPS = "ht" + "tps" + ":" + "//"
-PERSONAL = "me" + "@" + "example.com"  # built at runtime: P5 scans shipped files for literal emails
+PERSONAL = "me" + "@" + "example.com"  # built at runtime: the privacy gate scans shipped files for literal emails
 PH = "{{" + "VERSION}}"
 HOOK = "#!/bin/sh\nexit 1\n"
 ASSET_NAMES = rn.assets(V)
@@ -298,7 +297,7 @@ def _clone_pristine(w: World):
     assert (w.clone / ".git/hooks/pre-push").read_text() == HOOK
 
 
-# ---------------------------------------------------------------- T1-T4
+# ---------------------------------------------------------------- numbered tests 1-4
 def test_t1_dry_run_is_offline_and_touches_nothing(w):
     before = w.refs()
     r = w.run("--dry-run")
@@ -339,7 +338,7 @@ def test_t4_confirm_eof(w):
     assert _git("tag", "-l", cwd=w.clone).stdout.strip() == ""
 
 
-# ---------------------------------------------------------------- T5-T7
+# ---------------------------------------------------------------- tests 5-7
 def _check_published(w: World):
     assert _git("rev-parse", "refs/heads/main", cwd=w.fake).stdout.strip() == w.tip
     assert _git("cat-file", "-t", f"refs/tags/v{V}", cwd=w.fake).stdout.strip() == "tag"
@@ -365,7 +364,7 @@ def test_t5_happy_path(w):
 
 
 def test_t26_fix_a2_locale_independent_sort(w):
-    """PS9 sort must not depend on the caller's locale (LANG=en_US.UTF-8, LC_ALL unset)."""
+    """The sort must not depend on the caller's locale (LANG=en_US.UTF-8, LC_ALL unset)."""
     r = w.run(inp=f"{V}\n", env_drop=("LC_ALL",), env_set={"LANG": "en_US.UTF-8"})
     assert r.returncode == 0, r.stderr + r.stdout
     _check_published(w)
@@ -407,7 +406,7 @@ def test_t7_resume_after_partial(w):
     _check_published(w)
 
 
-# ---------------------------------------------------------------- T8-T13
+# ---------------------------------------------------------------- tests 8-13
 def test_t8_refuse_to_move_remote_tag(w):
     _git("tag", f"v{V}", w.base, cwd=w.fake)
     before = w.refs()
@@ -530,7 +529,7 @@ def test_t13_diverged_main(w):
     assert not any(ln.startswith("release create") for ln in w.log())
 
 
-# ---------------------------------------------------------------- T14
+# ---------------------------------------------------------------- test 14
 def test_t14_guard_rails(w):
     r = w.run("--dry-run", env_set={"PUBLIC_URL": SCHEME_HTTPS + "x.invalid/x.git"})
     assert r.returncode == 4
@@ -554,7 +553,7 @@ def test_t14d_static_scan_of_publisher():
             assert "--no-verify" in ln and "$PUBLIC_URL" in ln, ln
 
 
-# ---------------------------------------------------------------- T15
+# ---------------------------------------------------------------- test 15
 def _stale_ref_world(w):
     """refs/publish/public-main is stale (at the old base); public main moved on by a non-noreply commit
     that the release commit sits on top of. Only the stale-ref range scan would refuse this."""
@@ -595,7 +594,7 @@ def test_stale_public_main_ref_finish_proceeds(w):
 
 
 def test_non_noreply_release_commit_refused_offline(w):
-    # the release commit itself carries a personal identity: refused in PS1, before any remote contact
+    # the release commit itself carries a personal identity: refused in step PS1, before any remote contact
     _git("checkout", "-q", f"release/{V}", cwd=w.clone)
     _git("commit", "-q", "--amend", "--no-edit", "--reset-author", cwd=w.clone, env=_ident(PERSONAL))
     tip = w.rev(f"release/{V}")
@@ -755,7 +754,7 @@ def test_open_pr_then_finish_end_to_end(w):
     _check_published(w)
 
 
-# ---------------------------------------------------------------- T16-T17
+# ---------------------------------------------------------------- tests 16-17
 def test_t16_changelog_extraction():
     assert cs.section(CHANGELOG, "0.4.9") == "### Added\n\n- newest thing"
     assert cs.section(CHANGELOG, "9.9.8") == "- middle thing"
@@ -790,7 +789,7 @@ def test_t17_notes_and_sums(w):
                               text=True).stdout.split()[0] == d
 
 
-# ---------------------------------------------------------------- T18-T19
+# ---------------------------------------------------------------- tests 18-19
 OVERLAY_README = ROOT / "release" / "public-overlay" / "README.md"
 needs_overlay = pytest.mark.skipif(not OVERLAY_README.is_file(), reason="no overlay")
 
@@ -828,7 +827,7 @@ def test_t19_readme_stamp_simulation(tmp_path):
     assert tuple(toks[i:i + len(CANONICAL_FLAGS)]) == tuple(CANONICAL_FLAGS)
 
 
-# ---------------------------------------------------------------- T20
+# ---------------------------------------------------------------- test 20
 def _nopush_static(release_dir: Path) -> subprocess.CompletedProcess:
     txt = (REL / "build_release.sh").read_text()
     m = re.search(r"(?ms)^nopush_static\(\) \{.*?^\}\n", txt)
@@ -853,7 +852,7 @@ def test_t20_build_static_gate_with_publisher_present(tmp_path):
     assert _nopush_static(copy).returncode != 0
 
 
-# ---------------------------------------------------------------- T21
+# ---------------------------------------------------------------- test 21
 def _mk_sdist(tmp: Path, stage: Path, *, drop=None, extra=None, mutate=None, version=V, info=None):
     top = f"isummicron-{version}"
     out = tmp / f"{top}.tar.gz"
@@ -953,6 +952,10 @@ def test_date_publish_later_day_warns_and_continues(w):
 # ---------------------------------------------------------------- 0.6.0: tree photo, two-lens gate, figures
 @pytest.fixture
 def w060(tmp_path, monkeypatch):
+    return _tree_world(tmp_path, monkeypatch, "0.6.0")
+
+
+def _tree_world(tmp_path, monkeypatch, ver):
     """The same fake repo and workspace as ``w``, built for 0.6.0.
 
     0.5.0 and later need the real lens tensors in the stage (the privacy gate runs as its own process) and the
@@ -964,7 +967,7 @@ def w060(tmp_path, monkeypatch):
         pytest.skip("lens artifacts not present")
     from PIL import Image
 
-    ver, photo, here = "0.6.0", dp.TREE, sys.modules[__name__]
+    photo, here = dp.TREE, sys.modules[__name__]
     monkeypatch.setattr(here, "V", ver)
     monkeypatch.setattr(here, "ASSET_NAMES", rn.assets(ver))
     monkeypatch.setattr(here, "HEIC_NAMES", list(photo.heics))
@@ -1031,3 +1034,42 @@ def test_060_dry_run_refuses_a_missing_gallery_file(w060):
     assert r.returncode == 4, r.stderr + r.stdout
     assert "missing" in r.stderr and dp.TREE.gallery[3] in r.stderr, r.stderr
     assert w060.log() == [] and w060.refs() == before
+
+# ------------------------------------------------------------- 0.6.1: the Mac app files
+@pytest.fixture()
+def w061(tmp_path, monkeypatch):
+    return _tree_world(tmp_path, monkeypatch, "0.6.1")
+
+
+def _put_app_files(assets: Path) -> list[str]:
+    """Stand-in app files plus the APP.txt stage_app.sh writes (its own checks: tests/unit/test_stage_app.py)."""
+    names = rn.app_files("0.6.1")
+    lines = ""
+    for n in names:
+        (assets / n).write_bytes(f"stand-in {n}".encode())
+        lines += f"{hashlib.sha256((assets / n).read_bytes()).hexdigest()}  {n}\n"
+    (assets / "APP.txt").write_text(f"version: 0.6.1\n{lines}app post-checks: all passed\n")
+    return names
+
+
+def test_061_dry_run_uploads_and_sums_the_app_files(w061):
+    names = _put_app_files(w061.ws / "assets")
+    r = w061.run("--dry-run", version="0.6.1")
+    assert r.returncode == 0, r.stderr + r.stdout
+    uploads = [ln.split()[-1].rsplit("/", 1)[-1] for ln in r.stdout.splitlines() if "gh release upload" in ln]
+    assert sorted(uploads) == sorted(rn.assets("0.6.1")) and set(names) < set(uploads)
+    sums = (w061.ws / "publish" / "SHA256SUMS").read_text()
+    for n in names:
+        assert f"{hashlib.sha256((w061.ws / 'assets' / n).read_bytes()).hexdigest()}  {n}" in sums
+
+
+@pytest.mark.parametrize("n", ["BokehLab-0.6.1-arm64.dmg", "BokehLab-0.6.1-sources.zip", "APP.txt"])
+def test_061_dry_run_refuses_without_the_app_files(w061, n):
+    before = w061.refs()
+    r = w061.run("--dry-run", version="0.6.1")
+    assert r.returncode == 4 and "stage_app.sh" in r.stderr, r.stderr + r.stdout
+    _put_app_files(w061.ws / "assets")
+    (w061.ws / "assets" / n).unlink()
+    r = w061.run("--dry-run", version="0.6.1")
+    assert r.returncode == 4 and n in r.stderr, r.stderr + r.stdout
+    assert w061.log() == [] and w061.refs() == before

@@ -1,12 +1,12 @@
-"""Adversarial tests for P1.1 slab taper + angular merge.
+"""Adversarial tests for slab taper + angular merge.
 
 Targets:
-  A1: Wrong-polarity fixture (cos^2 non-negativity)
-  A2: Taper at extreme radii (r=0, r=1.0)
-  A3: Angular merge boundary (peak == 0.5 * L1)
-  A4: _bilinear_weights at exact d=0 grid point
-  A5: Partition-of-unity with 1-bin tensor
-  A6: Energy conservation with taper + merge both active
+  1. Wrong-polarity fixture (cos^2 non-negativity)
+  2. Taper at extreme radii (r=0, r=1.0)
+  3. Angular merge boundary (peak == 0.5 * L1)
+  4. _bilinear_weights at exact d=0 grid point
+  5. Partition-of-unity with 1-bin tensor
+  6. Energy conservation with taper + merge both active
 """
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def _make_boundary_kernel_tensor(peak_fraction: float, ksize: int = 33) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# A1: Wrong-polarity fixture (MANDATORY)
+# Wrong-polarity fixture (MANDATORY)
 # ---------------------------------------------------------------------------
 
 class TestWrongPolarity:
@@ -152,7 +152,7 @@ class TestWrongPolarity:
 
 
 # ---------------------------------------------------------------------------
-# A2: Taper at extreme radii
+# Taper at extreme radii
 # ---------------------------------------------------------------------------
 
 class TestTaperExtremeRadii:
@@ -191,7 +191,7 @@ class TestTaperExtremeRadii:
         slab 6 (the far-edge slab that covers r >= r_centers[-1]) always gets
         weight 0. The far-edge slab is dead weight -- all corner pixels are
         handled by slab 5 instead. This means the r_query mean-radial tweak
-        for the far-edge slab (lines 392-401) is never used, and corner
+        for the far-edge slab is never used, and corner
         kernels are interpolated at the wrong radial position.
         """
         radial_edges = np.linspace(0.0, 1.01, 7, dtype=np.float64)
@@ -217,7 +217,7 @@ class TestTaperExtremeRadii:
 
 
 # ---------------------------------------------------------------------------
-# A3: Angular merge boundary threshold
+# Angular merge boundary threshold
 # ---------------------------------------------------------------------------
 
 class TestAngularMergeBoundary:
@@ -270,7 +270,7 @@ class TestAngularMergeBoundary:
 
 
 # ---------------------------------------------------------------------------
-# A4: _bilinear_weights at exact d=0 grid point
+# _bilinear_weights at exact d=0 grid point
 # ---------------------------------------------------------------------------
 
 class TestBilinearExactD0:
@@ -316,7 +316,7 @@ class TestBilinearExactD0:
 
 
 # ---------------------------------------------------------------------------
-# A5: Partition-of-unity with 1 radial bin
+# Partition-of-unity with 1 radial bin
 # ---------------------------------------------------------------------------
 
 class TestSingleRadialBin:
@@ -368,7 +368,7 @@ class TestSingleRadialBin:
 
 
 # ---------------------------------------------------------------------------
-# A6: Energy conservation with taper + merge both active
+# Energy conservation with taper + merge both active
 # ---------------------------------------------------------------------------
 
 class TestEnergyTaperPlusMerge:

@@ -12,13 +12,16 @@ the run-time-safe helpers that describe and assemble that tensor.
 
 ## Shipped tensors
 
-Two tensors ship in `../_artifacts/` (selected with `--lens 35|50`):
+Three tensors ship in `../_artifacts/` (selected with `--lens 35|50|petzval85`):
 
 - `psf_lens35_us3006249_fu0.4.npz` -- 35 mm f/2, ray-traced from the expired
   US patent 3,006,249, Example II, using optiland (default).
 - `psf_lens50_doublegauss_fu0.4.npz` -- 50 mm f/2 double-Gauss from the optiland sample prescription.
+- `psf_lenspetzval85_us2500046_fu0.4.npz` -- 85 mm f/2 Petzval, ray-traced from the expired
+  US patent 2,500,046, Fig. 2 (experimental), over the full field of the 36 x 24 mm format. A coarse build (`pitch_mult` 2, `corpus_ref_long_edge` 2856): refused
+  above 2713 px long edge.
 
-Both files are schema 2.0 since 0.5.3: the back block `(12, 11, 183, 183)` (the focus delta plus 10 traced nodes; since 0.5.4 at 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2 and 1.3786 D behind the 0.7 m focus, stored as `back_diopters`, with `object_distances_m` 0.7, 0.7527, 0.8140, 0.8861, 0.9722, 1.0769, 1.2069, 1.5909, 2.3333, 4.375, 20.0 m; the 0.5.3 files had geometric metres) plus a front block `kernels_front` `(12, 12, Hf, Hf)` with 12 traced nodes at 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8 and 2.0 diopters in front of the 0.7 m focus (Hf = 251 for lens 35, 243 for lens 50). The files are 4.2 MB (lens 35) and 5.4 MB (lens 50). `kernels_sha256` and `kernels_front_sha256` are stored in the file.
+All are schema 2.0: the back block `(12, 11, 183, 183)` (the focus delta plus 10 traced nodes at 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2 and 1.3786 D behind the 0.7 m focus, stored as `back_diopters`, with `object_distances_m` 0.7, 0.7527, 0.8140, 0.8861, 0.9722, 1.0769, 1.2069, 1.5909, 2.3333, 4.375, 20.0 m) plus a front block `kernels_front` `(12, 12, Hf, Hf)` with 12 traced nodes at 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8 and 2.0 diopters in front of the focus (Hf = 251 for lens 35, 243 for lens 50, 223 for petzval85). The files are about 4.2, 5.4 and 6.1 MB. `kernels_sha256` and `kernels_front_sha256` are stored in each file.
 
 Rebuild: `scripts/build_psf/build_raytrace_tensor.py` (the module docstring lists the exact command per lens). The v1 command, unchanged, still builds a schema 1.0 file. For the shipped schema 2.0 file, add the front flags (and, for the 0.5.4 back grid, `--back-diopters 0.1,0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.2,cap`, where `cap` is the 20 m far end, 1.3786 D) to the same command (lens 35 shown; for lens 50 keep its environment variables and `--patent-lens`):
 

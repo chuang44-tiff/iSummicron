@@ -1,4 +1,4 @@
-"""s41: every 0.95 zoom-switch literal in the render path is a strict ``pix_scale < 0.95``,
+"""Every 0.95 zoom-switch literal in the render path is a strict ``pix_scale < 0.95``,
 and the set of sites is the declared one (the guard's ``ZOOM_BELOW`` must mirror them)."""
 from __future__ import annotations
 

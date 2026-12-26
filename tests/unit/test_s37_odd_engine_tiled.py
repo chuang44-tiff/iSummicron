@@ -1,7 +1,7 @@
-"""s37 C2 (DEP-C3, flagged for the auditor): the tier B refusal tests for the
+"""Former refusal tests for the
 'tiled' engine, INVERTED into the stronger honour assertions on the same
-inputs. Until C2 landed they were moved VERBATIM here by C1 (the engine stub
-raised the byte-identical message that render() used to raise). Now tiled
+inputs. The engine stub once raised the byte-identical message that render()
+used to raise. Now tiled
 honours ``box_parity="odd"``: it renders, is finite, differs from the tiled
 legacy box where the zoomed side is even, equals it byte for byte where
 nothing is zoomed, lies within the tiled HARD ceilings of the reference odd
@@ -89,7 +89,7 @@ def test_odd_honoured_on_tiled_even_at_native_or_folded(ref, ff):
     _within_tiled_ceilings(refo, odd, f"ref={ref} ff={ff}")
     if ref == 64:
         # native, nothing zoomed: odd == legacy on tiled, once the planted
-        # point-like nodes (R10.4: wedge path under odd, delta under legacy)
+        # point-like nodes (wedge path under odd, delta under legacy)
         # are out of the tensor
         assert (go("tiled", plant=False, box_parity="odd")[1].tobytes()
                 == go("tiled", plant=False)[1].tobytes())

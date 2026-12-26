@@ -1,10 +1,10 @@
-"""s37 B3 (locked-spec-s37-blend.md section 3.3): transition proofs on a synthetic v3-grid lens.
+"""Transition proofs on a synthetic v3-grid lens.
 
 RAMP and BACKRAMP are built IN-TEST (no ``runs/``, no reference tree): a symmetric
 "linear lens" whose kernels are centred Gaussians with sigma linear in |dD| (the same
-function on the back and the front side), on the R1 back grid, rendered through
+function on the back and the front side), on the v3 back grid, rendered through
 ``convolve.render``. These are STRUCTURAL assertions. The approved lens-specific ceilings
-bind the frozen harness on the real tensors and are never re-derived or re-used here.
+apply to the real tensors elsewhere and are never re-derived or re-used here.
 
 * monotone: back detail-vs-|dD| rises by no more than 0.03 inside |dD| <= 0.7;
 * plateau (closed form: the sharp weight is 0 at node 1): the detail kept inside
@@ -12,8 +12,8 @@ bind the frozen harness on the real tensors and are never re-derived or re-used 
 * ratio: front/back rate (d25 back / d25 front) inside [0.8, 1.25] on the symmetric lens;
 * negative controls: v3 + legacy blend FAILS the plateau; back-only tents (the front
   partition left on the legacy hats) FAIL the ratio or the front plateau. A control that
-  does not discriminate is a STOP reported with numbers, never a tuned threshold;
-* G12: a patch at dD ~ 0 keeps its Laplacian variance (>= background - 5% of max;
+  does not discriminate is a failure reported with numbers, never a tuned threshold;
+* sharp patch: a patch at dD ~ 0 keeps its Laplacian variance (>= background - 5% of max;
   tent+odd / legacy >= 0.95).
 """
 from __future__ import annotations
@@ -230,7 +230,7 @@ def test_synthetic_lens_is_a_symmetric_v3_grid_lens():
     t = build_tensor()
     od = t["object_distances_m"]
     np.testing.assert_allclose(1.0 / od[0] - 1.0 / od[1:], BACK_DD, atol=1e-12)      # node diopters
-    np.testing.assert_allclose(od[1:3], [0.7527, 0.8140], atol=5e-5)                 # the R1 literals
+    np.testing.assert_allclose(od[1:3], [0.7527, 0.8140], atol=5e-5)                 # the v3 literals
     assert t["kernels"].shape == (R, D, BOX, BOX)
     assert t["front"]["kernels"].shape == (R, len(FRONT_DD), BOX, BOX)
     c = BOX // 2
@@ -293,7 +293,7 @@ def test_tent_odd_front_back_rate_ratio_in_band(ramp):
 @pytest.mark.slow
 def test_negative_control_legacy_fails_the_plateau(ramp):
     """v3 grid + legacy blend keeps a sharp copy at the first node: the plateau bound must FAIL.
-    If this ever passes on the synthetic lens the control does not discriminate: a STOP."""
+    If this ever passes on the synthetic lens the control does not discriminate."""
     pb = plateau(*_curves(ramp, "legacy")["back"], BACK_DD[0])
     assert pb > ramp["runs"]["pure_back"] + 0.02, (pb, ramp["runs"]["pure_back"])
 

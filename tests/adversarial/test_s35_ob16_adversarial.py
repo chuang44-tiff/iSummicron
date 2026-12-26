@@ -1,4 +1,4 @@
-"""Adversarial probes for 895e8ff (OB-16 ruling A, user 2026-12-02): the peak
+"""Adversarial probes for 895e8ff: the peak
 bright stamp is refused when the front pass runs.
 
 The refusal must key on REAL front content (the float64-sign ``front_mask``
@@ -98,7 +98,7 @@ def test_p3_one_front_pixel_refuses():
 
 
 def test_p4_front_pixels_dark_no_light_still_refused():
-    """Over-refusal by design (ruling keys on 'front pass runs', not on a
+    """Over-refusal by design (the rule keys on 'front pass runs', not on a
     bright front pixel): a dark front region far from any light refuses."""
     tensor, img = _base(light=False)
     depth = np.full((N, N), fes.FOCUS, dtype=np.float32)
@@ -243,7 +243,7 @@ def test_e2_tiled_peak_front_free_equals_off():
 # ---------------------------------------------------------------------------
 
 def test_m1_cli_has_no_front_switch_so_cli_cannot_reach_refusal():
-    """Ruling Q6: front_focus is API-only. The CLI argument set has no front
+    """front_focus is API-only. The CLI argument set has no front
     switch, so the help sentence "'peak' is refused when the front pass runs"
     describes a state no CLI invocation can enter today."""
     import argparse

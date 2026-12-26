@@ -1,7 +1,6 @@
-"""s42 (0.6.0) ``edge_layers``: depth-ordered edge layers (all engines).
+"""``edge_layers`` (0.6.0): depth-ordered edge layers (all engines).
 
-A port of ``doc/plan/phase2/section42_matte-over/proto_v2.py`` (its recommended
-path: depth and photo colour only, no matte). The scene is cut in depth and
+Depth and photo colour only, no matte. The scene is cut in depth and
 peeled near to far. Each surface is blurred as premultiplied colour + opacity
 with the unmodified ray-traced PSFs (all radial bins and wedges; front-of-focus
 pixels use the front block), then composited "over" the surfaces behind it.
@@ -44,6 +43,10 @@ HOLE_SOLID = 0.85       # ... and a pixel this close to the near side's own dept
 HOLE_LIKE = 0.2         # the hole takes pixels this close to the surround's colour (sqrt RGB) in full,
 HOLE_UNLIKE = 0.35      # ... and none that are this far: they are the subject's own edge
 CLAIM_LIGHT_PX = 4      # (at 2048) a light's glow reaches this far: an edge there is no subject outline
+# small leftovers of the near surface beside a claimed strip join it (px at 2048)
+LEFT_NEXT_PX = 3        # a group this close to the claim is looked at
+LEFT_FAR_PX = 6         # ... and joins only if all of it is this close to the near side or the claim
+LEFT_SIDE = .4          # ... and its depth is this share of the local step from the near side, or less
 
 LIGHT_PX = 31           # widest light spot (at 2048): the bright pass's own region size
 LIGHT_STEP = 0.25       # linear luma a light stands above its surround, and at least twice it
@@ -64,7 +67,7 @@ def _pad(y, p):
     return np.pad(y, ((p, p), (p, p)) + ((0, 0),) * (y.ndim - 2), mode="reflect")
 
 
-# s43 trim: the same bytes for less time. Window filters run in row strips on threads
+# Same bytes for less time: window filters run in row strips on threads
 # (scipy releases the GIL); sparse results are computed block by block.
 
 _BLOCK = 256
@@ -385,7 +388,46 @@ def _is_flat(D, r):
     return out
 
 
-def _claim(D, n, im, frac, reach=CLAIM_REACH_PX, keep=CLAIM_KEEP, light=None):
+def _join_leftovers(D, n, claimed, q, light=None):
+    """``claimed`` plus the small leftovers of the near surface beside it.
+
+    ``claim_strip`` can leave islands of a surface whose depth slides across the
+    cut ``q``; ``peel``'s rim round the claim would then paint background over
+    them. A far group within ``CUT_STEP_D`` of the cut, next to the claim, small
+    enough to lie within ``LEFT_FAR_PX`` of the near side and at its depth,
+    joins; then its neighbours are looked at. Each group is judged once.
+    """
+    if not claimed.any():
+        return claimed
+    left = ~n & ~claimed & (D < q + CUT_STEP_D)
+    if light is not None:
+        left &= ~light
+    lab, k = ndi.label(left)
+    boxes = ndi.find_objects(lab)
+    pad = 2 * LEFT_FAR_PX + 2
+    seen = np.zeros(k + 1, bool)
+    out, new = claimed.copy(), claimed
+    while True:
+        ids = np.unique(lab[ndi.binary_dilation(new, np.ones((3, 3)), iterations=LEFT_NEXT_PX) & left])
+        ids = ids[~seen[ids]]
+        if not len(ids):
+            return out
+        seen[ids] = True
+        new = np.zeros_like(out)
+        for i in ids:
+            win = tuple(slice(max(0, s.start - pad), s.stop + pad) for s in boxes[i - 1])
+            group, near, d = lab[win] == i, n[win], D[win]
+            if not near.any():
+                continue
+            if ndi.distance_transform_edt(~(near | claimed[win]))[group].max() > LEFT_FAR_PX:
+                continue
+            lo, hi = float(np.percentile(d[near], 10)), float(np.percentile(d[~near], 90))
+            if hi - lo > CUT_STEP_D and (float(np.median(d[group])) - lo) / (hi - lo) < LEFT_SIDE:
+                new[win] |= group
+        out |= new
+
+
+def _claim(D, n, im, frac, reach=CLAIM_REACH_PX, keep=CLAIM_KEEP, light=None, q=None):
     """Mask of the far pixels that join the near side ``n``.
 
     The depth edge can lie a few px inside the subject, and the strip of subject
@@ -396,6 +438,9 @@ def _claim(D, n, im, frac, reach=CLAIM_REACH_PX, keep=CLAIM_KEEP, light=None):
     looks like the near side. The shift is averaged along the outline. A way out
     that reaches a ``light`` is no evidence: the edge it finds is the glow's rim,
     and the dark strip before it would be taken for the subject.
+
+    ``q``, the cut: the leftovers beside the strip join it (``_join_leftovers``);
+    None: they stay.
     """
     none = np.zeros(n.shape, bool)
     R = max(3, round(reach * frac))
@@ -479,10 +524,11 @@ def _claim(D, n, im, frac, reach=CLAIM_REACH_PX, keep=CLAIM_KEEP, light=None):
         dist, near = ndi.distance_transform_edt(~nn, return_indices=True)
         return ~nn & (dist <= move[win][tuple(near)] + .25)
 
-    return _sparse(none, move > 0, margin, join)
+    claimed = _sparse(none, move > 0, margin, join)
+    return claimed if q is None else _join_leftovers(D, n, claimed, q, light)
 
 
-def claim_strip(D, n, im, frac, reach=CLAIM_REACH_PX, keep=CLAIM_KEEP, light=None):
+def claim_strip(D, n, im, frac, reach=CLAIM_REACH_PX, keep=CLAIM_KEEP, light=None, q=None):
     """``_claim`` decided on the image at ``CUT_LONG_EDGE`` and applied at full size.
 
     Its colour windows and offsets are pixel lengths, so at other sizes it finds
@@ -490,11 +536,11 @@ def claim_strip(D, n, im, frac, reach=CLAIM_REACH_PX, keep=CLAIM_KEEP, light=Non
     this is ``_claim`` itself.
     """
     if frac == 1:
-        return _claim(D, n, im, frac, reach, keep, light)
+        return _claim(D, n, im, frac, reach, keep, light, q)
     n2 = _detection_depth(n.astype(F4)) >= .5
     im2 = np.stack([_detection_depth(im[..., c]) for c in range(3)], -1)
     c2 = _claim(_detection_depth(D), n2, im2, 1.0, reach, keep,
-                None if light is None else _detection_depth(light.astype(F4)) >= .5)
+                None if light is None else _detection_depth(light.astype(F4)) >= .5, q)
     if not c2.any():
         return np.zeros(n.shape, bool)
 
@@ -666,21 +712,26 @@ def _inside(shape, box, win):
     return out
 
 
-def peel(D, im, bw, q, frac, thr, stats, ops=CPU, light=None):
+def peel(D, im, bw, q, frac, thr, stats, ops=CPU, light=None, edge=None):
     """Split the remaining scene at depth ``q``.
 
     Returns ``(P, a, dn, bw)`` for the near surface (premultiplied colour,
     opacity, its own depth, bright weight) and ``(D, im, bw)`` of the rest,
     with what the near surface hides filled from the nearest visible far pixel.
     ``light`` is the render's ``_lights`` mask (``D`` then already carries its
-    depths); hidden pixels are cleared from it in place.
+    depths); hidden pixels are cleared from it in place. ``edge`` is the taken
+    lights of ``_edge_lights.lights``, or None.
     """
     if light is None:
         light, D = _lights(D, im, bw, frac, (q,))
+    if edge is not None:
+        from summicron.render import _edge_lights
+
+        D_in, light_in = D, light.copy()        # both are changed below
     n = D < q
     moved = 0
     rim = flat = None
-    c = claim_strip(D, n, im, frac, light=light) & ~light               # a light's own rim is no subject outline
+    c = claim_strip(D, n, im, frac, light=light, q=q) & ~light          # a light's own rim is no subject outline
     stats["claimed_px"] = int(c.sum())
     r = max(2, round(6 * frac))
     if c.any():
@@ -705,7 +756,10 @@ def peel(D, im, bw, q, frac, thr, stats, ops=CPU, light=None):
     p = ops.box(f, 2 * r + 1)
     f = flat = None
 
-    hole = _light_hole(light, im, frac, D < q + RAMP_D, n)
+    if edge is None:
+        hole = _light_hole(light, im, frac, D < q + RAMP_D, n)
+    else:
+        hole = _edge_lights.light_hole(light, im, frac, D < q + RAMP_D, n, edge)
 
     def mix(xp, D, n, im, a, p, dn, df, mv, hole):
         gap = df - dn
@@ -755,6 +809,9 @@ def peel(D, im, bw, q, frac, thr, stats, ops=CPU, light=None):
     bg[hidden] = fill
     stats["filled_px"] = int(hidden.sum())
     light &= ~hidden                                        # what lies there now is no light
+    if edge is not None:
+        stats["edge_outlined"] = _edge_lights.outline_step(
+            D_in, im, bw, q, frac, thr, light_in, edge, P, a, df, bg, wb)
     return (P, a, dn, bw), (df, bg, wb)
 
 
@@ -884,11 +941,13 @@ def _expected_slabs(D, cuts, tensor, gather):
 
 def render_layered(img_lin, D, cuts, *, bright_weight, bright_thresh, gain, tensor,
                    radial_frac_map, r_centers, wedge_idx, pix_scale,
-                   cancel=None, on_progress=None, gather=None, ops=CPU):
+                   cancel=None, on_progress=None, gather=None, ops=CPU,
+                   edge_lights=False, bright_anchor=None, bright_floor=0.1):
     """Peel ``img_lin`` at ``cuts`` near to far, blur each surface and composite.
 
     Returns ``(linear (H, W, 3), per-layer stats)``. ``bright_weight`` is the
-    renderer's own bright-pass weight on the unpadded frame.
+    renderer's own bright-pass weight on the unpadded frame. ``edge_lights``
+    (``_edge_lights``) uses that pass's ``bright_anchor`` and ``bright_floor``.
     """
     from summicron.render.api import CancelledError
 
@@ -897,7 +956,15 @@ def render_layered(img_lin, D, cuts, *, bright_weight, bright_thresh, gain, tens
             raise CancelledError("render cancelled between depth layers")
 
     frac = max(D.shape) / 2048
+    D_photo = D
     light, D = _lights(D, img_lin, bright_weight, frac, cuts)  # once, from the photo
+    edge = None
+    if edge_lights:
+        from summicron.render import _edge_lights
+
+        light, D, edge = _edge_lights.lights(D_photo, img_lin, bright_weight, frac, cuts,
+                                             light, D, bright_anchor, bright_floor)
+    D_photo = None
     progress = None
     if on_progress is not None:
         on_progress = progress = _Progress(on_progress, _expected_slabs(D, cuts, tensor, gather))
@@ -911,7 +978,7 @@ def render_layered(img_lin, D, cuts, *, bright_weight, bright_thresh, gain, tens
     for q in cuts:
         check()
         st = {"cut_D": round(q, 3)}
-        (P, a, dn, w), (D, im, bw) = peel(D, im, bw, q, frac, bright_thresh, st, ops, light)
+        (P, a, dn, w), (D, im, bw) = peel(D, im, bw, q, frac, bright_thresh, st, ops, light, edge)
         check()
         layer = blur_surface(P, a, dn, w, **blur_kw)
         del P, a, dn, w

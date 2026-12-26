@@ -1,15 +1,15 @@
-"""s37 tier A audit r3: the render path consumes the tensor's OWN back grid (v3).
+"""The render path consumes the tensor's OWN back grid (v3 grid).
 
-The audit found no s37 test calling ``convolve.render`` on a v3 grid: a mutant that
+Without these tests, a mutant that
 swapped the tensor's ``object_distances_m`` for ``ray_kernel.OBJECT_DISTANCES_M`` (the
-0.5.3 geometric grid) left every s37 test green. Three inline consumers in
+0.5.3 geometric grid) left every other test green. Three inline consumers in
 ``summicron/render/convolve.py`` read the grid: the ``np.interp(depth_m, od, ratios)``
-defocus map, ``compute_slab_weights(depth_m, od)`` and the Q2c-b front label block
+defocus map, ``compute_slab_weights(depth_m, od)`` and the front label block
 (``_od_b`` / ``_x_b``, inline, not callable; covered here through the render).
 
 Method (tests only, tiny synthetic schema-2 tensor, box 15 back / 31 front):
 
-* The tensor dict is hand-built (the loader's E10 rule wants a 183 px front box, far too big
+* The tensor dict is hand-built (the loader's front-block check wants a 183 px front box, far too big
   for a fast render); the render reads only these keys.
 * GRID INVARIANCE: a plane on a node (or a fixed fraction between two nodes) renders to
   the same bytes on any strictly increasing grid when the plane is moved with it; this
@@ -36,7 +36,7 @@ N = 32
 BOX_B = 15
 BOX_F = 31
 R, D = 12, 11
-# R1: the 10 back nodes in diopters behind 0.7 m; the last is the 20 m cap
+# the 10 back nodes in diopters behind 0.7 m; the last is the 20 m cap
 BACK_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.0 / FOCUS - 1.0 / 20.0])
 V3_OD = np.concatenate(([FOCUS], 1.0 / (1.0 / FOCUS - BACK_DD)))
 FRONT_DD = stv.FRONT_DIOPTERS
@@ -75,7 +75,7 @@ def _front_kernels():
 
 
 def _v3_dict():
-    """The dict ``load_tensor`` hands to render (hand-built: the loader's E10 rule needs a
+    """The dict ``load_tensor`` hands to render (hand-built: the loader's front-block check needs a
     183 px front box, far too big for a fast render test; the render reads only these keys)."""
     od_front = 1.0 / (1.0 / FOCUS + np.asarray(FRONT_DD, dtype=np.float64))
     ratios = np.linspace(0.0, 1.0, D)
@@ -211,7 +211,7 @@ def _front_scene():
 
 @pytest.mark.slow
 def test_front_labels_follow_the_tensors_back_grid(tensor, image):
-    """Q2c-b (inline in convolve.render, not callable, so covered here): the front snap
+    """(Inline in convolve.render, not callable, so covered here): the front snap
     alpha uses the BACK curve of the tensor's own grid at the pixel's |dD|. A grid that
     shares the first back node (0.1 D -> label 0.1) leaves a front-only scene unchanged;
     the 0.5.3 grid (0.1 D -> label ~0.02) changes it."""
@@ -227,7 +227,7 @@ def test_front_labels_follow_the_tensors_back_grid(tensor, image):
 
 def test_front_labels_stored_equal_production_helper(tensor):
     """The labels the tensor carries are ``rk.front_labels_from_back_curve`` on its own grid
-    (the production function the inline Q2c-b block mirrors): +0.1..+0.4 D -> 0.1..0.4."""
+    (the production function the inline front label block mirrors): +0.1..+0.4 D -> 0.1..0.4."""
     want = rk.front_labels_from_back_curve(
         tensor["object_distances_m"], tensor["defocus_ratios"], FOCUS, FRONT_DD)
     np.testing.assert_array_equal(np.asarray(tensor["front"]["labels"]), want)

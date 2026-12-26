@@ -1,11 +1,11 @@
-"""s39b items 7-15 adversarial (FAST): release registry reads, G-B-FAR derived from the shipped npz,
+"""Adversarial (FAST): release registry reads, the far-kernel build gate derived from the shipped npz,
 provenance file md5.
 
 Everything synthetic lives in ``tmp_path``; the real ``summicron/_artifacts`` is only read.
 The builder half does NOT import ``build_raytrace_tensor`` (that needs the optiland env and is
 skipped in ``isummicron``); it AST-extracts ``shipped_far_digests`` / ``read_artifact_pins`` and
 execs them with ``ROOT`` pointed at ``tmp_path``, so the wrong-polarity fixtures run in FAST.
-Spec: doc/plan/phase2/section39_lens-registry/locked-spec-s39b-final.md items 7, 10, 11, 13; G7-G9.
+
 """
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def test_registry_duplicate_dict_keys_follow_runtime(tmp_path):
 
 
 def test_registry_defined_twice_as_literals_refused(tmp_path):
-    # TL9 tightening: was "last wins"; a doubly-assigned (or augmented) LENS_ARTIFACTS is now unreadable
+    # tightened from "last wins": a doubly-assigned (or augmented) LENS_ARTIFACTS is now unreadable
     for src in (f"LENS_ARTIFACTS = {{'35': 'old.npz'}}\nLENS_ARTIFACTS = {NAMES!r}\n",
                 f"LENS_ARTIFACTS = {NAMES!r}\nLENS_ARTIFACTS |= {{'x': 'x.npz'}}\n"):
         t, _ = _stage(tmp_path, registry_src=src)
@@ -155,7 +155,7 @@ def test_registry_literal_then_nonliteral_reassignment_fails_closed(tmp_path, mo
     runtime = ns["LENS_ARTIFACTS"]
     assert runtime != NAMES                               # what an import sees: two lenses
     # the release gate must not certify the three-lens set the runtime does not have
-    assert rc.registry_map(t) is None                     # TL9: any later rebinding makes the registry unreadable
+    assert rc.registry_map(t) is None                     # any later rebinding makes the registry unreadable
     assert rc.lens_layout_problems(t) or rc.registry_problems(t)
 
 
@@ -164,7 +164,7 @@ def test_registry_nonliteral_reassignment_adding_a_key_still_fails_layout(tmp_pa
     src = (f"LENS_ARTIFACTS = {{'35': {NAMES['35']!r}, '50': {NAMES['50']!r}}}\n"
            f"LENS_ARTIFACTS = dict(LENS_ARTIFACTS, petz={NAMES['petz']!r})\n")
     t, _ = _three(tmp_path, monkeypatch, registry_src=src)
-    # TL9: the augmented/rebound registry is now unreadable, so the layout fails closed even earlier
+    # the augmented/rebound registry is now unreadable, so the layout fails closed even earlier
     assert rc.registry_map(t) is None
     assert rc.lens_layout_problems(t) or rc.registry_problems(t)
 
@@ -330,7 +330,7 @@ def test_lens_jsons_oserror_entry_never_a_silent_success(tmp_path, kind):
     else:
         os.symlink(tmp_path / "nowhere.json", bad)
     r = _lens_jsons_cli(t)
-    # TL9: one clean FAIL line, non-zero exit, no traceback, no partial list
+    # one clean FAIL line, non-zero exit, no traceback, no partial list
     assert r.returncode != 0 and r.stdout.strip() == ""
     assert "FAIL" in r.stderr and "Traceback" not in r.stderr, r.stderr
     assert len(r.stderr.strip().splitlines()) == 1
@@ -416,13 +416,13 @@ def test_wrong_polarity_shipped_npz_never_passes(tmp_path, real35, fixture):
         arrays = dict(kernels=kk, kernels_front=kf)
     _ship(tmp_path, "x.npz", **arrays)
     honest_far, honest_d0 = sha32(k[:, -1]), k[:, 0]
-    # literal key: C1 hard fail
+    # literal key: hard fail
     reg = {"35": "x.npz"}
     sf = _builder_fns(tmp_path)["shipped_far_digests"](reg)
     assert sf["35"] is not None and sf["35"] != g.FAR_NODE_SHA256["35"]
     with pytest.raises(SystemExit, match="G-B-FAR literal != shipped npz far node for lens 35"):
         _gates("35", honest_far, honest_d0, sf, reg)
-    # non-literal key, honest rebuild: G-B-FAR False
+    # non-literal key, honest rebuild: far gate False
     reg = {"newlens": "x.npz"}
     sf = _builder_fns(tmp_path)["shipped_far_digests"](reg)
     assert _gates("newlens", honest_far, honest_d0, sf, reg)["G-B-FAR"] is False
@@ -440,7 +440,7 @@ def test_degenerate_far_equals_d0_delta_rejected(tmp_path):
     reg = {"newlens": "x.npz"}
     sf = _builder_fns(tmp_path)["shipped_far_digests"](reg)
     assert sf["newlens"] == sha32(delta[:, 0])            # the "far node" is the d0 delta
-    # TL9b: d0_sha is the build's own d0 sha, as the builder passes it
+    # d0_sha is the build's own d0 sha, as the builder passes it
     d0_own = sha32(delta[:, 0])
     out = g.assemble_gb_gates(BACK_LIST, True, None, sha32(delta[:, -1]), d0_own, FRONT["newlens"], "newlens",
                               FRONT, d0_block=delta[:, 0], lens_artifacts=reg, shipped_far=sf)
@@ -499,7 +499,7 @@ def test_c2_bad_shipped_npz_hard_fails(tmp_path, kind):
     assert sf == {"newlens": None}
     with pytest.raises(SystemExit, match=r"^FAIL: G-B-FAR: shipped npz for lens newlens missing/unreadable/v1$"):
         _gates("newlens", sha32(k[:, -1]), None, sf, reg)
-    # a literal key with a bad npz is a C2 hard fail too, never a silent fallback to the literal
+    # a literal key with a bad npz is a hard fail too, never a silent fallback to the literal
     reg = {"35": "x.npz"}
     sf = _builder_fns(tmp_path)["shipped_far_digests"](reg)
     with pytest.raises(SystemExit, match="shipped npz for lens 35 missing/unreadable/v1"):
@@ -538,7 +538,7 @@ def test_c3_first_build_refused_for_registry_only_key_even_without_npz():
 
 @needs_build
 def test_far_pin_waiver_is_per_key_not_per_table():
-    # LENS_ARTIFACTS exists (for another key): an unlisted key with a custom back list still STOPs on FAR
+    # LENS_ARTIFACTS exists (for another key): an unlisted key with a custom back list still stops on the far gate
     with pytest.raises(SystemExit, match="FAR_NODE_SHA256"):
         g.check_lens_identity("newlens", "newlens", False, 2, True, {"newlens": "a"}, {"newlens": "b"},
                               {"other": "o.npz"})
@@ -559,7 +559,7 @@ def test_c5_wording_exact():
     assert "self-consistency" not in g.gb_far_wording("35", {"35": "a"})
 
 
-# ── 3. provenance: a registry key with no M1 md5 is a FAIL ────────────────────
+# ── 3. provenance: a registry key with no md5 pin is a FAIL ────────────────────
 def _load_prov():
     spec = importlib.util.spec_from_file_location(
         "_prov_copy_s39b_adv", ROOT / "tests" / "unit" / "test_artifact_provenance.py")

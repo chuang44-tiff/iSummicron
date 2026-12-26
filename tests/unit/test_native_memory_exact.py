@@ -1,14 +1,13 @@
-"""R-native-mem exactness tests (spec ``doc/plan/phase2/section17_native-memory/
-locked-spec-mem.md`` §3.9a / §3.9b).
+"""Exactness tests for the native-memory changes.
 
-* S5 (item 3): the 9 image spectra are dropped before the OVER phase. A
+* The 9 image spectra are dropped before the OVER phase. A
   synthetic scene with a silhouette makes regime-b run; the test owns the
   ``fft_state`` dict and calls ``_layered_composite`` directly.
-* 9b: ``slab_batch_size`` in {None, 1, 2, 4, 11} is bit-identical for BOTH
+* ``slab_batch_size`` in {None, 1, 2, 4, 11} is bit-identical for BOTH
   occlusion modes, on a scene where the regime-b OVER really runs.
 
-Item 2 (in-place ``compute_slab_weights`` normalise) was reverted by its own
-keep rule, so there is no oracle for it here (see coder-mem-report.md).
+In-place ``compute_slab_weights`` normalisation was reverted, so there is no
+oracle for it here.
 """
 from __future__ import annotations
 
@@ -121,7 +120,7 @@ def test_s5_spectra_dropped_before_over_and_output_unchanged(
 
 
 # ---------------------------------------------------------------------------
-# 9b: ON/OFF batch equivalence on a regime-b scene
+# ON/OFF batch equivalence on a regime-b scene
 # ---------------------------------------------------------------------------
 
 _BATCHES = [None, 1, 2, 4, 11]

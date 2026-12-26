@@ -1,10 +1,9 @@
-"""Diopter depth->defocus mapping (Q-d, leaf module; numpy only).
+"""Diopter depth->defocus mapping (leaf module; numpy only).
 
 Maps unscaled metric LiDAR depth to an *equivalent object distance* on the
 tensor's distance axis, so that a pixel with diopter offset ``dp`` from the
 focus anchor is rendered like a real object that has the same diopter offset
-from the simulated focus distance.  See
-``doc/plan/phase2/section20_depth-diopter/locked-spec-Q-d.md`` section 2.2.
+from the simulated focus distance.
 
 No imports from ``summicron.render``: the meters path must stay isolated.
 """
@@ -54,7 +53,7 @@ def signed_equivalent_depth(
     front_nodes_dp,
     eps_m: float = 1e-3,
 ):
-    """Signed sibling of :func:`diopter_equivalent_depth` (s35, front of focus).
+    """Signed sibling of :func:`diopter_equivalent_depth` (front of focus).
 
     Returns ``(z_t, front, beyond, stats)``.
 

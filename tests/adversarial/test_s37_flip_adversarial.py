@@ -1,32 +1,33 @@
-"""s37 tier D adversarial lens "flip" (locked-spec-s37-flip.md §5, §1, §4 P2/P3).
+"""Outside-in tests of the change that makes the tent back blend and odd box the default.
 
-What the REPIN commit must deliver, attacked from the outside:
+What that change must deliver:
 
-* POST-REPIN (skip until the shipped lens 35 artifact IS the accepted v3clean
-  file, md5 ``331947ba3f65b4b0d10c74bfd2fca53b``; never an xfail):
+* once the shipped lens 35 artifact IS the accepted rebuilt file, md5
+  ``331947ba3f65b4b0d10c74bfd2fca53b`` (skip until then; never an xfail):
   - a plain ``RenderOptions`` render equals the explicit one
     (``back_blend="tent"``, ``box_parity="odd"``) on both lenses, pixels (linear
     and u8) and progress lines, and both legacy switches stay reachable and
     DIFFER from the default (negative controls, so the equality is not vacuous);
-  - a v2 and a v1 ``--tensor`` file render under the RULED path after the flip:
-    tent with the fixed 0.10 D knee plus odd (R11.5 O-4a/b, Skeptic #13), not
-    legacy, through the real CLI flag and through the API;
+  - a v2 and a v1 ``--tensor`` file render the new way: tent with the fixed
+    0.10 D knee plus odd, not legacy, through the real CLI flag and through
+    the API;
   - the shipped artifact md5s, npz sha256s and stored kernel shas equal the
-    literals copied from the committed ``tensors-v3-manifest.json`` (v3clean,
-    never the spike), and the ``_artifacts`` / ``_bench`` pins equal them;
+    literals copied from the committed ``tensors-v3-manifest.json`` (the final
+    build, never a trial one), and the ``_artifacts`` / ``_bench`` pins equal
+    them;
   - the CLI and ``canonical_bench`` reach the flipped defaults.
-* ALWAYS (hold before and after REPIN): ``render()`` keeps ``"legacy"``
-  defaults (R11.5 O-7b; the engine entry points are covered by
+* always (before and after the artifacts change): ``render()`` keeps
+  ``"legacy"`` defaults (the engine entry points are covered by
   test_s37_engine_{tiled,gpu}.py); no ``--back-blend`` / ``--box-parity``
-  / ``--wedge-blend`` CLI option (Q8: API-only); the CLI argument surface and the
-  0.5.0 tombstones are unchanged from 3bf0b0b; ``wedge_blend`` (P9, s44) is
-  API-only and absent from the CLI and the GUI; ``N_ANG`` stays 8.
+  / ``--wedge-blend`` CLI option (API only); the CLI argument surface and the
+  0.5.0 tombstones are unchanged from 3bf0b0b; ``wedge_blend`` is API-only and
+  absent from the CLI and the GUI; ``N_ANG`` stays 8.
 
 Self-contained: synthetic PNG scenes and synthetic v1/v2 tensors are built in
 ``tmp_path``; only ``summicron.depth.estimate.extract_lidar_depth`` is patched
-(the s35 FIXED SYNTHETIC ENTRY). The skip predicate reads only the shipped
-package bytes (the manifest lives under ``doc/``, which the public tree drops).
-No cross-FFT bit-identity is asserted: every pixel comparison is same-engine,
+(the FIXED SYNTHETIC ENTRY). The skip predicate reads only the shipped package
+bytes (the manifest lives under ``doc/``, which the public tree drops). No
+cross-FFT bit-identity is asserted: every pixel comparison is same-engine,
 same-size reference renders in one process.
 """
 from __future__ import annotations
@@ -56,7 +57,7 @@ from tests.fixtures.synthetic_tensor_v2 import (
 )
 
 # ---------------------------------------------------------------------------
-# literals (copied from doc/plan/phase2/section37_back-retrace-054/tensors-v3-manifest.json)
+# literals (copied from the committed tensors-v3-manifest.json)
 # ---------------------------------------------------------------------------
 
 V3 = {
@@ -79,14 +80,14 @@ V3 = {
 }
 # The superseded spike (same kernel shas as v3clean): must never ship.
 SPIKE_MD5 = {"809337e3ad6bcafe86c67f6c3b1947ea", "24384a7e347ef37d3e447d73d86382f2"}
-# The 0.5.3 shipped values: must be gone after REPIN.
+# The 0.5.3 shipped values: must be gone once the new artifacts ship.
 OLD_TENSOR_MD5 = {"7c7eb26a3986a1e8979c942acff5b253", "bd1ba69a50afb4b7a88c06314ed242d3"}
 OLD_KERNELS_SHA256 = {
     "827a4473fa5858ac98051c88e050a797601a35a530decd9472187d5fd2b89629",
     "3ee0545c80784b007fc480f722cf87cd037ccdbeb54ce228f71762f9db778308",
 }
 FOCUS = 0.7
-# R1: 10 traced back nodes behind the 0.7 m focus, last = the 20 m cap.
+# 10 traced back nodes behind the 0.7 m focus, last = the 20 m cap.
 R1_BACK_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.0 / FOCUS - 1.0 / 20.0])
 R1_OD = np.concatenate(([FOCUS], 1.0 / (1.0 / FOCUS - R1_BACK_DD)))
 
@@ -109,7 +110,8 @@ BASE_LENS_HELP = (
     "Example II (default); 50 = 50 mm f/2 double-Gauss (optiland "
     "sample). Both ray-traced with optiland."
 )
-BASE_ACTIONS_SHA256 = "70220b3b7aae387f0877348adf9d7d6d64d3210d50ccff5492119d3a3cabad84"
+# Updated once since 3bf0b0b: help wording only; flags, dests, defaults and choices are unchanged.
+BASE_ACTIONS_SHA256 = "807cf41957627943c864bf0059fbb9be693ee05155de23ae7a33e5c1872586be"
 
 
 def _md5(p: Path) -> str:
@@ -165,7 +167,7 @@ def _patch_depth(monkeypatch, depth):
 
     monkeypatch.setattr(est, "extract_lidar_depth",
                         lambda p, target_hw=None, **kw: depth.copy())
-    # s42: the tent/odd switches and knee lines checked here belong to the path
+    # the tent/odd switches and knee lines checked here belong to the path
     # without edge layers, which the default takes when no depth step is found.
     from summicron.render import _layers
     monkeypatch.setattr(_layers, "find_cuts", lambda D, *a, **k: [])
@@ -193,19 +195,19 @@ def _same(a, b) -> bool:
 # ---------------------------------------------------------------------------
 
 def test_render_defaults_stay_legacy():
-    """R11.5 O-7b: only RenderOptions flips; render() keeps legacy."""
+    """Only RenderOptions flips the defaults; render() keeps legacy."""
     sig = inspect.signature(cv.render)
     assert sig.parameters["back_blend"].default == "legacy"
     assert sig.parameters["box_parity"].default == "legacy"
     assert sig.parameters["front_focus"].default is False
-    w = sig.parameters["wedge_blend"]                 # s44
+    w = sig.parameters["wedge_blend"]
     assert w.default == "legacy" and w.kind is inspect.Parameter.KEYWORD_ONLY
     assert list(sig.parameters)[-1] == "wedge_blend"
 
 
 def test_switch_values_closed_set():
     """Both switches accept exactly their two values; anything else is refused
-    (a REPIN typo such as 'tents' or 'Odd' must not slip through)."""
+    (a typo such as 'tents' or 'Odd' must not slip through)."""
     for bad in ("tents", "Tent", "odd", "", None, 1):
         with pytest.raises(ValueError):
             RenderOptions(image_path=Path("x.png"), back_blend=bad)
@@ -219,7 +221,7 @@ def test_switch_values_closed_set():
 
 
 def test_no_wedge_blend_anywhere():
-    """P9 (s44): an API-only switch; no CLI argument and nothing in the GUI."""
+    """An API-only switch; no CLI argument and nothing in the GUI."""
     fields = {f.name: f.default for f in dataclasses.fields(RenderOptions)}
     assert fields["wedge_blend"] == "linear"
     assert cv.N_ANG == 8
@@ -247,9 +249,9 @@ def test_cli_option_strings_unchanged_from_base():
 
 def test_cli_actions_unchanged_from_base():
     """dests, defaults, choices and help strings: byte-for-byte the 3bf0b0b
-    surface (a failure lists every current flag for comparison)."""
+    surface, apart from the reviewed help wording (a failure lists every current flag)."""
     def _choices(a):
-        # s39 (lens registry): --lens choices live in the metavar so a bad value gets the one-line render: error
+        # --lens choices live in the metavar (lens registry) so a bad value gets the one-line render: error
         mv = a.metavar
         if not a.choices and isinstance(mv, str) and mv.startswith("{") and mv.endswith("}"):
             return mv[1:-1].split(",")
@@ -262,12 +264,12 @@ def test_cli_actions_unchanged_from_base():
         choices = _choices(a)
         helptxt = a.help if a.help != argparse.SUPPRESS else "SUPPRESS"
         if "--lens" in a.option_strings:
-            # s39b (TL10): the base surface froze the shipped pair. Normalise ONLY this row, and ONLY when the live
+            # The base surface froze the shipped pair. Normalise ONLY this row, and ONLY when the live
             # choices are exactly the registry keys; {"35","50"} staying a subset is asserted separately.
             assert {"35", "50"} <= set(choices), choices
             if choices == list(LENS_ARTIFACTS):
                 choices = ["35", "50"]
-                # s39b TL10b: a new lens extends the --lens help (M3); 35/50 clauses stay required
+                # A new lens extends the --lens help; the 35/50 clauses stay required
                 for clause in (
                     "35 = 35 mm f/2 ray-traced from the expired US patent 3,006,249, Example II (default)",
                     "50 = 50 mm f/2 double-Gauss (optiland sample)",
@@ -305,7 +307,7 @@ def test_cli_help_never_names_the_switches(capsys):
 ])
 @pytest.mark.parametrize("entry", ["convolve", "cli"])
 def test_no_switch_cli_flag(entry, flag, capsys):
-    """Q8 / R15.4: the switches are API-only; argparse refuses them (exit 2)
+    """The switches are API-only; argparse refuses them (exit 2)
     on both entry points, prefixes included."""
     with pytest.raises(SystemExit) as ei:
         if entry == "convolve":
@@ -343,7 +345,7 @@ def test_tombstones_unchanged(entry, args, capsys):
 
 
 # ---------------------------------------------------------------------------
-# POST-REPIN: shipped bytes and pins
+# New artifacts: shipped bytes and pins
 # ---------------------------------------------------------------------------
 
 @post_repin
@@ -372,7 +374,7 @@ def test_shipped_kernel_shas_and_grid(lens):
         bd = np.asarray(z["back_diopters"], dtype=np.float64)
         od = np.asarray(z["object_distances_m"], dtype=np.float64)
         ratios = np.asarray(z["defocus_ratios"], dtype=np.float64)
-    assert schema == "2.0"                                   # R11.5 Q3
+    assert schema == "2.0"
     assert rk.array_sha256(k) == stored_k == V3[lens]["kernels_sha256"]
     assert stored_k not in OLD_KERNELS_SHA256
     assert rk.array_sha256(kf) == stored_kf == V3[lens]["kernels_front_sha256"]
@@ -399,7 +401,7 @@ def test_bench_tensor_pins_equal_manifest():
 
 
 # ---------------------------------------------------------------------------
-# POST-REPIN: the defaults reach every entry point
+# New artifacts: the defaults reach every entry point
 # ---------------------------------------------------------------------------
 
 @post_repin
@@ -430,7 +432,7 @@ def test_canonical_bench_reaches_flipped_defaults():
 
 
 # ---------------------------------------------------------------------------
-# POST-REPIN: plain == explicit on both shipped lenses (with negative controls)
+# New artifacts: plain == explicit on both shipped lenses (with negative controls)
 # ---------------------------------------------------------------------------
 
 @post_repin
@@ -460,7 +462,7 @@ def test_plain_equals_explicit_tent_odd_on_shipped_lens(lens, tmp_path, monkeypa
 
 
 # ---------------------------------------------------------------------------
-# POST-REPIN: v1 and v2 --tensor files follow the ruled path (tent 0.1 D + odd)
+# v1 and v2 --tensor files follow the new path (tent 0.1 D + odd)
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -473,7 +475,7 @@ def old_tensors(tmp_path_factory):
 @post_repin
 @pytest.mark.parametrize("ver", ["v1", pytest.param("v2", marks=pytest.mark.slow)])
 def test_old_tensor_file_default_is_tent_odd_via_api(ver, old_tensors, tmp_path, monkeypatch):
-    """R11.5 O-4a/b: a v1/v2 file under the flipped defaults renders tent with
+    """A v1/v2 file under the flipped defaults renders tent with
     the FIXED 0.10 D knee (not its first traced node, 0.407 D on the 0.5.3
     grid) plus odd; legacy stays reachable through the API and differs."""
     img, depth = _scene(tmp_path)

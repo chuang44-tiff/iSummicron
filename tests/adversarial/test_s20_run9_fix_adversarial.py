@@ -1,12 +1,13 @@
-"""Run 9 fix-round (c1c425c) adversarial probes.
+"""Adversarial probes of an earlier fix round.
 
-F1  staged-tree git guards key on ``git rev-parse --verify -q HEAD``: a
+
+1.  staged-tree git guards key on ``git rev-parse --verify -q HEAD``: a
     ``git init``'d tree with no HEAD must skip; a tree WITH a commit must run.
-F2  overlay-reading tests skip when ``release/public-overlay`` is absent and
+2.  overlay-reading tests skip when ``release/public-overlay`` is absent and
     run when it is present.
-F3  ``runs/vibe_bench/README.md`` is an element of the build ALLOW array.
-F4  overlay README / CHANGELOG default strings agree with ``_render_args``.
-N1  "Loading image" is emitted exactly once on every load path.
+3.  ``runs/vibe_bench/README.md`` is an element of the build ALLOW array.
+4.  overlay README / CHANGELOG default strings agree with ``_render_args``.
+5.  "Loading image" is emitted exactly once on every load path.
 
 Bugs are strict xfails.
 """
@@ -70,7 +71,7 @@ def _allow_array() -> list[str]:
 
 
 def _stage_like_b8(dst: Path) -> Path:
-    """B2 (archive ALLOW from HEAD) + B3 (overlay to the stage root)."""
+    """Archive ALLOW from HEAD + overlay to the stage root."""
     dst.mkdir(parents=True)
     allow = " ".join(_allow_array())
     ar = subprocess.run(f"git -C {ROOT} archive HEAD -- {allow} | tar -x -C {dst}",
@@ -94,12 +95,12 @@ FIXED = ["tests/adversarial/test_depth_diopter_adversarial2.py",
 PROTECTED = "tests/adversarial/test_depth_diopter_adversarial2.py::test_protected_files_unmodified_vs_head"
 
 
-# ---- F1 ---------------------------------------------------------------------
+# ---- git guards ---------------------------------------------------------------------
 
 @needs_dev
 @needs_overlay
 def test_b8_git_init_stage_fixed_files_skip_cleanly(tmp_path):
-    """Exact B8 shape: allowlist + overlay + `git init` (.git, no HEAD)."""
+    """The exact shape: allowlist + overlay + `git init` (.git, no HEAD)."""
     stage = _stage_like_b8(tmp_path / "stage-test")
     subprocess.run(["git", "init", "-q"], cwd=stage, check=True)
     assert (stage / ".git").is_dir() and not _head_ok(stage)
@@ -164,7 +165,7 @@ def test_stage_nested_in_foreign_repo_does_not_fail(tmp_path):
     assert not re.search(r"\b[1-9]\d* (failed|errors?)\b", r.stdout), tail
 
 
-# ---- F2 ---------------------------------------------------------------------
+# ---- overlay skips ---------------------------------------------------------------------
 
 @needs_overlay
 def test_wrong_polarity_overlay_tests_not_skipped_in_dev_tree():
@@ -195,7 +196,7 @@ def test_every_overlay_reader_in_run9_is_guarded():
             assert marks, f"{name} reads the overlay but has no skipif"
 
 
-# ---- F3 ---------------------------------------------------------------------
+# ---- build ALLOW ---------------------------------------------------------------------
 
 @pytest.mark.skipif(not BUILD_SH.exists(), reason="build script absent (staged release tree)")
 def test_vibe_bench_readme_is_an_allow_array_element():
@@ -221,7 +222,7 @@ def test_no_test_still_asserts_vibe_bench_is_not_shipped():
     assert not hits, hits
 
 
-# ---- F4 ---------------------------------------------------------------------
+# ---- default strings ---------------------------------------------------------------------
 
 def _parser_defaults() -> dict:
     from summicron.render._render_args import add_render_arguments
@@ -249,9 +250,11 @@ def test_readme_depth_source_bullet_matches_parser_default():
 
 @needs_overlay
 def test_readme_has_no_psf_norm_claim():
-    # 0.5.0 removed --psf-norm: the README may name it only as removed (migration note), never as a flag to use
-    lines = [ln for ln in (OVERLAY / "README.md").read_text().splitlines() if "--psf-norm" in ln]
-    assert lines, "the migration note must name the removed flag"
+    # 0.5.0 removed --psf-norm: the README and the usage guide may name it only as removed, never as a flag to use
+    readme, usage = ([ln for ln in (OVERLAY / f).read_text().splitlines() if "--psf-norm" in ln]
+                     for f in ("README.md", "docs/usage.md"))
+    assert usage, "the usage guide must name the removed flag"
+    lines = readme + usage
     assert all("removed" in ln for ln in lines), lines
     assert not any(ln.lstrip().startswith("isummicron render") for ln in lines)
 
@@ -274,10 +277,10 @@ def _sections(txt: str) -> dict[str, str]:
 
 @needs_overlay
 def test_changelog_top_entry_parses_as_top_version_like_b5():
-    """B5: grep -m1 '^## \\[' | sed 's/^## \\[([^]]+)\\].*/\\1/'."""
+    """grep -m1 '^## \\[' | sed 's/^## \\[([^]]+)\\].*/\\1/'."""
     txt = (OVERLAY / "CHANGELOG.md").read_text()
     first = next(ln for ln in txt.splitlines() if ln.startswith("## ["))
-    assert re.sub(r"^## \[([^\]]+)\].*", r"\1", first) == "0.6.0", first
+    assert re.sub(r"^## \[([^\]]+)\].*", r"\1", first) == "0.6.1", first
 
 
 @needs_overlay
@@ -313,7 +316,7 @@ def test_changelog_released_0_3_0_section_identical_to_main():
         assert link_refs.sub("", ours.get(ver, "")) == link_refs.sub("", theirs[ver]), ver
 
 
-# ---- N1 ---------------------------------------------------------------------
+# ---- loading line ---------------------------------------------------------------------
 
 def _hdr():
     a = np.full((64, 64, 3), 0.5, np.float32)

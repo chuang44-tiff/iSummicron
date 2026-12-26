@@ -1,4 +1,4 @@
-"""P1.9.3 L2 / G2 / G5 — load_tensor shape-derivation and validation tests.
+"""load_tensor shape-derivation and validation tests.
 
 Covers:
 - ``R``/``D`` keys exposed in return dict, derived from ``kernels.shape[:2]``.
@@ -24,7 +24,7 @@ DEFAULT_TENSOR = default_tensor_path()
 
 
 class TestLoadTensorShapeDerivation:
-    """L2 — R, D keys derived from kernels.shape[:2]."""
+    """R, D keys derived from kernels.shape[:2]."""
 
     def test_default_tensor_R12_D11(self):
         t = load_tensor(DEFAULT_TENSOR)
@@ -33,7 +33,7 @@ class TestLoadTensorShapeDerivation:
         assert t["kernels"].shape[:2] == (t["R"], t["D"])
 
     def test_default_tensor_metadata_flags(self):
-        """HYG-0 item 11: wheel tensor is RAW (no OTF norm) with S2 delta guard installed."""
+        """Wheel tensor is RAW (no OTF norm) with the delta guard installed."""
         d = np.load(str(DEFAULT_TENSOR))
         assert "otf_norm_applied" not in d.files or not bool(d["otf_norm_applied"])
         assert "delta_guard_applied" in d.files and bool(d["delta_guard_applied"])
@@ -51,7 +51,7 @@ class TestLoadTensorShapeDerivation:
 
 
 class TestLoadTensorValidation:
-    """G5 — length mismatches raise ValueError (not AssertionError / KeyError)."""
+    """Length mismatches raise ValueError (not AssertionError / KeyError)."""
 
     def test_radial_edges_too_short_raises(self, tmp_path):
         path = write_synthetic_tensor(tmp_path / "bad_edges.npz", R=4, D=3)
@@ -102,7 +102,7 @@ class TestLoadTensorValidation:
 
 
 class TestKernelL1Intact:
-    """G6 — per-kernel L1 sum is preserved bit-for-bit on round-trip."""
+    """Per-kernel L1 sum is preserved bit-for-bit on round-trip."""
 
     def test_synthetic_l1_round_trip_preserved(self, tmp_path):
         path = write_synthetic_tensor(tmp_path / "l1.npz", R=5, D=4)

@@ -1,8 +1,8 @@
-"""S33 WP1: slab-support skip + bbox mask/accumulate in the gather.
+"""Slab-support skip + bbox mask/accumulate in the gather.
 
 Oracle: the in-tree reference selected by ``slab_support_skip=False`` (which
 reproduces the unchanged arithmetic). The 5-tuple of ``_layered_gather_diffuse``
-must be ``tobytes``-equal. Needs no runs/ goldens and no IMG_6915.
+must be ``tobytes``-equal. Needs no runs/ goldens and no photos.
 """
 from __future__ import annotations
 

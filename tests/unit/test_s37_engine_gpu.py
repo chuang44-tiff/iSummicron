@@ -1,15 +1,15 @@
-"""s37 C3: the gpu engine follows ``back_blend="tent"`` and ``box_parity="odd"``
-on the v3 grid (locked-spec-s37-engines.md §2.2, §3 C3).
+"""The gpu engine follows ``back_blend="tent"`` and ``box_parity="odd"``
+on the v3 grid.
 
 Fast, mlx-free (run in ``isummicron``): signatures, validation and spies with
 stand-ins for the mlx body. ``gpu``-marked rows (run in ``isummicron-gpu``, with
-``ISUMMICRON_REQUIRE_GPU=1`` a missing engine FAILS): the tier C HARD rows
+``ISUMMICRON_REQUIRE_GPU=1`` a missing engine FAILS): the TIERS["C"] HARD rows
 against the reference (gpu ceilings, PSNR >= 70 dB, full frame and annulus; a
 243-box front at ps 0.5; not bit-identical), bank sha256 equality captured
 from the REFERENCE path, the five mutants (each must fail at even Z), cancel,
-and the synthetic seam row (P-1, <= 1e-5; a miss is a STOP).
+and the synthetic seam row (<= 1e-5).
 
-Synthetic tensors are built in-test (R1 back node literals, field-varying
+Synthetic tensors are built in-test (back node literals, field-varying
 non-symmetric kernels). Nothing here reads ``runs/``.
 """
 from __future__ import annotations
@@ -59,7 +59,7 @@ def _need_gpu():
 # ---------------------------------------------------------------------------
 
 def _mk_tensor(ref, box_f=33, plant=True, delta_front=None):
-    """Field-varying, non-symmetric back (R1 node literals) and front blocks.
+    """Field-varying, non-symmetric back (literal node list) and front blocks.
     ``delta_front``: kernels_front index holding a STRICT raw delta (a probe
     dict only: the loader forbids it in a file)."""
     rng = np.random.default_rng(37)
@@ -170,8 +170,8 @@ def test_signatures_keyword_only_defaults():
     assert f["box_parity"].default == "legacy" and f["box_parity"].kind is inspect.Parameter.KEYWORD_ONLY
     assert "bank_node" not in f and "_bank_node" not in f                      # the call knows j; never a parameter
     ref = inspect.signature(cv._layered_gather_diffuse).parameters
-    # s40 T1: ``src_mask`` (back_halo H-a) is reference-only until the gpu port (T2).
-    assert set(ref) - {"src_mask"} <= set(p)        # the E6 subset check still holds
+    # ``src_mask`` (back_halo) was reference-only until the gpu port.
+    assert set(ref) - {"src_mask"} <= set(p)        # the subset check still holds
     b = inspect.signature(eg._gather_body).parameters
     assert b["box_parity"].default == "legacy" and b["bank_node"].default is None
 
@@ -486,8 +486,8 @@ def _seam(ref, node, engine, W=64, H=48, edge=24):
 @pytest.mark.slow
 @pytest.mark.parametrize("node", [1, 11])
 def test_seam_synth_even_z_front_within_1e5(node):
-    """P-1: the F1 seam on gpu at an even-Z front side (33 -> 26 at ps 0.8)
-    under tents + odd is <= 1e-5. A miss is a STOP with numbers."""
+    """The front/back seam on gpu at an even-Z front side (33 -> 26 at ps 0.8)
+    under tents + odd is <= 1e-5. A miss is reported with numbers."""
     _need_gpu()
     s = _seam(80, node, "gpu")
     print(f"seam gpu node {node}: {s:.3e} (reference {_seam(80, node, 'reference'):.3e})")

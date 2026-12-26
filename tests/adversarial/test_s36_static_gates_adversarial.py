@@ -1,4 +1,4 @@
-"""Static gates: no images in git (section 6.4), the Phase W hard entry gate (section 2, W), temp hygiene."""
+"""Static gates: no images in git, the hard entry gate for the real bridge, temp hygiene."""
 from __future__ import annotations
 
 import ast
@@ -38,7 +38,7 @@ def test_no_images_or_arrays_tracked():
 
 
 def test_no_images_or_arrays_would_be_added_by_git_add():
-    # every s36 file is still untracked, so ls-files alone is vacuous: check what `git add -A` would pick up
+    # every GUI file is still untracked, so ls-files alone is vacuous: check what `git add -A` would pick up
     assert not _bad(_git("ls-files", "--others", "--exclude-standard", "--", *PATHS))
 
 
@@ -56,7 +56,7 @@ def _py_files():
 
 
 def test_realbridge_exists_and_the_page_never_names_it():
-    """Phase W: the entry gate is passed (RULINGS 2026-12-01); RealBridge lives in bridge.py only."""
+    """The entry gate is passed; RealBridge lives in bridge.py only."""
     homes = []
     for p in _py_files():
         for node in ast.walk(ast.parse(p.read_text())):

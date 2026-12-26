@@ -29,6 +29,14 @@ A value that is not a positive integer is rejected up front:
 ISUMMICRON_MAX_BYTES must be an integer > 0 (bytes); got …
 ```
 
+## The photo is larger than 24 megapixels
+
+```text
+this render is …x…; 24 MP (5712 x 4284) is the largest supported size, use --downres …
+```
+
+The blur shapes are stored for a photo 5712 px on its long edge, and the renderer never enlarges them. A photo clearly larger than that (above about 6012 px on the long edge, such as a 48 MP photo) is refused before the render starts. Fix: add `--downres 5712`, or a smaller value. Bokeh Lab reduces such a photo to 24 megapixels by itself.
+
 ## The 85 mm lens refuses the size
 
 ```text
@@ -37,13 +45,21 @@ lens tensor is a coarse build (pitch x…), correct up to … px long edge; this
 
 The table of the experimental `--lens petzval85` is stored at half the pixel resolution, so it is correct only up to 2713 px on the long edge. Fix: add `--downres 2048`. Bokeh Lab limits this lens to 2048 px by itself.
 
+## The 35 mm Petzval is gone
+
+```text
+--lens … was removed; use …, or pass the … tensor file from an older release with --tensor
+```
+
+`--lens petzval35` was removed in 0.6.1; the message names `petzval85`, now the only Petzval. To keep the 35 mm one, stay on 0.6.0, or take the file `psf_lenspetzval35_us2500046_fu0.4.npz` from an older release (in the `summicron/_artifacts` folder of the wheel) and pass it with `--tensor`.
+
 ## Were depth layers used?
 
 ```text
 render: edge_layers on, depth layers cut at … D
 ```
 
-This line means the photo was cut into depth layers, at the listed distances from the focus in diopters (minus is in front). Without it, the edges were rendered as in 0.5.5. The usual reason is that the depth map shows no clear step. Layers also need the photo's own depth map and are off with `--occlusion-compositing on`. See [Subject edges and occlusion](how-it-works.md#subject-edges-and-occlusion).
+This line means the photo was cut into depth layers, at the listed distances from the focus in diopters (minus is in front). Without it, the edges were drawn with the older 0.5.5 method. The usual reason is that the depth map shows no clear step. Layers also need the photo's own depth map and are off with `--occlusion-compositing on`. See [Subject edges and occlusion](how-it-works.md#subject-edges-and-occlusion).
 
 ## Depth layers are off: edge_layers auto -> off
 
@@ -76,7 +92,7 @@ These are notes, not errors. They can appear only when a photo is rendered witho
 render: … was removed in 0.5.0; …. See 'Migrating to 0.5.0' in CHANGELOG.md.
 ```
 
-The message starts with the flag: `--kernel-family`, `--lens-aperture-mm` or `--psf-norm`. For the first two the reason reads "the only PSF source is the ray-traced lens tensor (use --lens 35|50|petzval35|petzval85 or --tensor PATH)"; for `--psf-norm` it reads "PSFs are always L1-normalised". Fix: remove the flag. Choose the lens with `--lens 35` (the default), `--lens 50`, `--lens petzval35` or `--lens petzval85`.
+The message starts with the flag: `--kernel-family`, `--lens-aperture-mm` or `--psf-norm`. For the first two the reason reads "the only PSF source is the ray-traced lens tensor (use --lens 35|50|petzval85 or --tensor PATH)"; for `--psf-norm` it reads "PSFs are always L1-normalised". Fix: remove the flag. Choose the lens with `--lens 35` (the default), `--lens 50` or `--lens petzval85`.
 
 ## Tensor not found
 

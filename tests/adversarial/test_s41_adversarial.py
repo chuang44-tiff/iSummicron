@@ -1,8 +1,8 @@
-"""s41 adversarial: the coarse-tensor size guard, its entry points, the GUI cap and the builder flag.
+"""Adversarial: the coarse-tensor size guard, its entry points, the GUI cap and the builder flag.
 
-Written against f0e1281 (+ the spike petzval85 npz, md5 ff63f372...). No test pins an npz hash, so
+Written against f0e1281 (+ the trial petzval85 npz, md5 ff63f372...). No test pins an npz hash, so
 the clean rebuild does not invalidate them. Only the public kitchen image and synthetics are used.
-Found bugs are ``xfail(strict=True)`` (DevTeam Adversarial rules): they flip to XPASS -> FAIL once fixed.
+Found bugs are ``xfail(strict=True)``: they flip to XPASS -> FAIL once fixed.
 """
 from __future__ import annotations
 
@@ -190,7 +190,7 @@ def test_pipeline_portrait_png(monkeypatch, tmp_path, long_edge, ok):
 
 @needs_kitchen
 @pytest.mark.slow
-@pytest.mark.parametrize("lens", ["35", "50", "petzval35"])
+@pytest.mark.parametrize("lens", ["35", "50"])
 def test_full_pitch_lenses_never_refused_at_native(monkeypatch, lens):
     from summicron.render.api import render_image
 
@@ -216,11 +216,13 @@ def test_coarse_tensor_file_refused_and_accepted(monkeypatch, tmp_path):
         render_image(_render_opts(image_path=KITCHEN, tensor_path=p, downres=2713))
 
 
-@pytest.mark.parametrize("lens", ["35", "50", "petzval35"])
-def test_full_pitch_tensor_dicts_never_refused(lens):
+@pytest.mark.parametrize("lens", ["35", "50"])
+def test_full_pitch_tensor_dicts_refused_only_above_24mp(lens):
     t = convolve.load_tensor(default_tensor_path(lens))
     assert "pitch_mult" not in t
-    assert sg.refusal(9000, 12000, t["corpus_ref_long_edge"], t.get("pitch_mult", 1)) is None
+    ref, pm = t["corpus_ref_long_edge"], t.get("pitch_mult", 1)
+    assert sg.refusal(4284, 5712, ref, pm) is None
+    assert "largest supported size" in sg.refusal(9000, 12000, ref, pm)
 
 
 # ---------------------------------------------------------------- no upscale at small sizes
@@ -238,7 +240,7 @@ def test_petzval85_kernels_only_shrink(long_edge):
 
 # ---------------------------------------------------------------- GUI (photo edges just above the cap)
 
-COARSE = "petzval35"   # a registry lens patched to look coarse (as in tests/unit/test_s41_gui_lens_limit.py)
+COARSE = "50"   # a registry lens patched to look coarse (as in tests/unit/test_s41_gui_lens_limit.py)
 
 
 @pytest.fixture
@@ -287,8 +289,8 @@ def test_real_and_stub_photo_just_above_cap(coarse, tmp_path, monkeypatch, long_
 
 
 def test_lens_cap_px_asserts_for_a_coarse_lens_below_2048(monkeypatch):
-    """Spec item 11 mandates the assert; recorded so a future coarse lens with max < 2048 is a known crash
-    of listLenses, not a silent cap (note for the Team Lead, not a defect)."""
+    """The design mandates the assert; recorded so a future coarse lens with max < 2048 is a known crash
+    of listLenses, not a silent cap (a note, not a defect)."""
     from summicron.gui import _core
 
     monkeypatch.setattr(_core, "_tensor_shapes", lambda lid: {"corpus_ref": 2000.0, "pitch_mult": 2})

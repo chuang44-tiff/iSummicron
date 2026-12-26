@@ -1,5 +1,4 @@
-"""CI round adversarial tests (doc/plan/phase2/section12_ci/locked-spec-CI.md).
-
+"""CI adversarial tests.
 Pins: the ``hdr-macos`` extra lists only real distributions, the ruff
 config is pinned + explicit, and ci.yml is dispatchable (never scheduled) running FAST.
 """
@@ -125,7 +124,7 @@ class TestCiWorkflow:
         extras = set(_pyproject()["project"]["optional-dependencies"])
         # 0.5.2: the ``gpu`` extra (mlx, Apple silicon) is deliberately NOT installed
         # in CI; its tests carry importorskip + the ``gpu`` marker and skip cleanly.
-        # 0.5.4 (s36): the ``gui`` extra (pywebview) is NOT installed either: FAST runs
+        # 0.5.4: the ``gui`` extra (pywebview) is NOT installed either: FAST runs
         # without pywebview (environment-gui.md); the gui tests monkeypatch the import.
         # Every other extra must be installed.
         for name in extras - {"gpu", "gui"}:
@@ -134,3 +133,16 @@ class TestCiWorkflow:
                    if "pip install" in s.get("run", "")]
         assert install and not any("gpu" in r or "mlx" in r for r in install), install
         assert not any("gui" in r or "pywebview" in r for r in install), install
+
+    def test_public_privacy_step_is_between_setup_python_and_install(self):
+        yaml = pytest.importorskip("yaml")
+        overlay = ROOT / "release" / "public-overlay" / ".github" / "workflows" / "ci.yml"
+        if overlay.is_file():  # dev tree: the public workflow is the overlay; the dev one has no such step
+            assert all(s.get("name") != "Privacy check" for j in _ci()["jobs"].values() for s in j["steps"])
+        path = overlay if overlay.is_file() else CI_YML
+        if not path.is_file():
+            pytest.skip(f"{path} absent")
+        steps = yaml.safe_load(path.read_text())["jobs"]["test"]["steps"]
+        i = next(i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/setup-python@"))
+        assert steps[i + 1] == {"name": "Privacy check", "run": "python tests/privacy_check.py"}
+        assert steps[i + 2]["name"] == "Install"

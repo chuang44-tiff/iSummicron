@@ -1,7 +1,6 @@
-"""P1.10.1 — adversarial chromaticity gate (G10).
+"""Adversarial chromaticity gate.
 
-Per `feedback_adversarial_chromaticity_gate.md` and locked-spec § S6 item 10:
-warm + cool saturated HDR fixtures must preserve achromaticity (per-channel
+Warm + cool saturated HDR fixtures must preserve achromaticity (per-channel
 ratio drift ≤ 1%) through `--radial-blend-mode basis`. Achromaticity here
 means: a uniform-color input field, after blur, retains its color ratio in
 the output (no per-channel drift introduced by the new path).
@@ -73,7 +72,7 @@ class TestChromaticityWarmCool:
         img_in, out = self._run_basis_render([1.5, 0.6, 0.1], lum=0.85)
         rg_in, bg_in = _channel_ratio(img_in)
         rg_out, bg_out = _channel_ratio(out)
-        # Allow ≤1% drift per spec G10.
+        # Allow ≤1% drift.
         rg_drift = abs(rg_out - rg_in) / max(rg_in, 1e-6)
         bg_drift = abs(bg_out - bg_in) / max(bg_in, 1e-6)
         assert rg_drift <= 0.01, (

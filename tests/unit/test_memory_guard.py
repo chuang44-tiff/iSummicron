@@ -1,7 +1,6 @@
-"""Memory guard tests (P1.audit Item 6; rewritten for R-native-mem, spec
-``doc/plan/phase2/section17_native-memory/locked-spec-mem.md`` §3.7 / §3.8).
+"""Memory guard tests.
 
-The estimator is now a structural plane sum (see
+The estimator is a structural plane sum (see
 ``test_memory_estimate_honesty.py`` for the tracemalloc honesty check) and the
 guard runs against a fixed 12.5 GiB cap, overridable only through the
 ``ISUMMICRON_MAX_BYTES`` environment variable.
@@ -26,7 +25,7 @@ _BUDGET = int(1.5 * _GIB)  # PLATFORM_BASE is 1 GiB, so 1 GiB admits nothing
 
 
 def test_max_bytes_default_is_12_5_gb() -> None:
-    """The cap is 12.5 GiB (user 2026-12-23; 12 before); it is a fixed deterministic constant."""
+    """The cap is 12.5 GiB (12 before); it is a fixed deterministic constant."""
     assert MAX_BYTES == 13_421_772_800
 
 
@@ -39,7 +38,7 @@ def test_max_bytes_default_is_12_5_gb() -> None:
 def test_bench_shapes_pass_guard_under_90pct_of_cap(
     h: int, w: int, occlusion: bool,
 ) -> None:
-    """G6: never block a render that works today (native, D=11, k=183, Nr=12,
+    """Never block a render that works today (native, D=11, k=183, Nr=12,
     default batch, OFF and ON, both orientations)."""
     _memory_guard(h, w, 11, occlusion=occlusion, kernel_size=183, n_radial=12)
     est = _estimate_peak_bytes(
@@ -154,7 +153,7 @@ def test_max_pixels_fast_path_still_rejects() -> None:
 # ---------------------------------------------------------------------------
 
 def test_memory_guard_silent_on_cli_path(capsys: pytest.CaptureFixture[str]) -> None:
-    # No on_progress sink => no stdout (CLI path; G1 md5 protected).
+    # No on_progress sink => no stdout (CLI path; the md5 pin is protected).
     _memory_guard(2048, 2048, 11)
     captured = capsys.readouterr()
     assert captured.out == "", (

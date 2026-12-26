@@ -1,8 +1,8 @@
-"""R0 P1.11 — Adversarial probes of `_canonicalize_orientation`.
+"""Adversarial probes of `_canonicalize_orientation`.
 
 Builds synthetic HEIC fixtures with EXIF Orientation values 1-8 and probes the
-HDR-vs-LDR pixel-position parity contract: the spec G1 says "HDR loader shape
-must match `load_image` shape" but the user-facing requirement is stronger —
+HDR-vs-LDR pixel-position parity contract: "HDR loader shape
+must match `load_image` shape", but the user-facing requirement is stronger:
 the renderer's per-pixel kernel grid must align with image content. Shape
 parity alone is insufficient when stored shape happens to equal display shape
 (EXIF=2/3/4 all preserve H,W; square images preserve H,W under any rotation).
@@ -80,7 +80,7 @@ def _quads(im: np.ndarray) -> tuple[str, str, str, str]:
 
 
 # ---------------------------------------------------------------------------
-# Axis 1+9: EXIF 2/4/5/7 fallback — pixel-layout parity (real bugs)
+# Axis 1+9: EXIF 2/4/5/7 fallback: pixel-layout parity (real bugs)
 # ---------------------------------------------------------------------------
 
 
@@ -149,7 +149,7 @@ def test_exif4_mirror_pixel_layout_matches_load_image(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# Axis 1+9: EXIF=3 — IS in the iPhone emit set. Same shape-match bug.
+# Axis 1+9: EXIF=3: IS in the iPhone emit set. Same shape-match bug.
 # ---------------------------------------------------------------------------
 
 
@@ -169,7 +169,7 @@ def test_exif3_180_rotation_pixel_layout_matches_load_image(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# Axis 5: square HEIC + EXIF=6 — shape-match always wins, rotation skipped.
+# Axis 5: square HEIC + EXIF=6: shape-match always wins, rotation skipped.
 # ---------------------------------------------------------------------------
 
 
@@ -187,7 +187,7 @@ def test_square_heic_exif6_pixel_layout_matches_load_image(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# Axis 4: positive verification — EXIF=6 (non-square) k=3 is correct
+# Axis 4: positive verification: EXIF=6 (non-square) k=3 is correct
 # (asymmetric L-pattern catches off-by-2 = 180-deg confusion).
 # ---------------------------------------------------------------------------
 
@@ -200,7 +200,7 @@ def test_exif6_k_value_correct_via_asymmetric_L(tmp_path: Path):
     from summicron.render.convolve import load_image
 
     arr = np.full((96, 64, 3), 30, np.uint8)
-    # L-shape in storage TL corner (asymmetric — sensitive to 180 flip).
+    # L-shape in storage TL corner (asymmetric, sensitive to 180 flip).
     arr[0:20, 0:8] = [255, 0, 0]
     arr[12:20, 0:30] = [255, 0, 0]
     src = tmp_path / "L_exif6.heic"
@@ -243,7 +243,7 @@ def test_no_exif_tag_defaults_to_identity(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# Axis 6: JPEG / PNG inputs — load_hdr_heic accepts via Core Image. Verify
+# Axis 6: JPEG / PNG inputs: load_hdr_heic accepts via Core Image. Verify
 # the canonicalizer doesn't blow up on non-HEIC inputs (Core Image happily
 # decodes JPEG/PNG via ImageIO).
 # ---------------------------------------------------------------------------
@@ -277,7 +277,7 @@ def test_load_hdr_heic_accepts_png(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# Axis 7: memory layout — explicit C-contiguity post-rotation
+# Axis 7: memory layout: explicit C-contiguity post-rotation
 # ---------------------------------------------------------------------------
 
 
@@ -297,7 +297,7 @@ def test_canonicalized_array_is_c_contiguous(tmp_path: Path, orientation: int):
 
 
 # ---------------------------------------------------------------------------
-# Axis 8: determinism — same path -> bit-identical buffer across calls
+# Axis 8: determinism: same path -> bit-identical buffer across calls
 # ---------------------------------------------------------------------------
 
 
@@ -314,7 +314,7 @@ def test_load_hdr_heic_deterministic(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# Axis 10: LDR-path side effect — calling HDR loader (which calls
+# Axis 10: LDR-path side effect: calling HDR loader (which calls
 # `pillow_heif.register_heif_opener()` inside `_canonicalize_orientation`)
 # must not perturb subsequent `load_image()` results.
 # ---------------------------------------------------------------------------
@@ -358,7 +358,7 @@ def test_real_data_determinism_IMG_6651():
     not HDR_FIXTURE_6915.exists(), reason=f"missing {HDR_FIXTURE_6915}"
 )
 def test_real_data_load_image_unchanged_after_hdr_call():
-    """Canonical contract: IMG_6915 LDR shape (5712, 4284, 3) regardless of
+    """Canonical contract: the bench photo's LDR shape is (5712, 4284, 3) regardless of
     whether the HDR loader has been called previously."""
     from summicron.io.hdr_load_macos import load_hdr_heic
     from summicron.render.convolve import load_image

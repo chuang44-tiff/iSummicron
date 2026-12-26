@@ -1,4 +1,4 @@
-"""Adversarial tests for P1.0 angular kernel rotation.
+"""Adversarial tests for angular kernel rotation.
 
 Targets: sign convention, delta guard boundary, atan2 wraparound,
 empty slab×wedge, energy loss at diagonal angles, edge-pixel clipping,
@@ -33,7 +33,7 @@ def _make_tensor_from_kernel(kernel: np.ndarray, R: int = 6, D: int = 4) -> dict
 
 
 def _rotation_formula(a: int, n_ang: int = N_ANG) -> float:
-    """Spec S3 rotation formula."""
+    """The rotation formula."""
     theta_a = (a + 0.5) * (2 * np.pi / n_ang) - np.pi
     return -(theta_a * 180.0 / np.pi + 90.0)
 
@@ -52,12 +52,12 @@ def _centroid(k: np.ndarray) -> tuple[float, float]:
 class TestWrongPolarityFixture:
     """Kernel with coma tail pointing DOWN (positive dy centroid) instead of
     the expected UP convention.  If the rotation formula assumes UP-tails and
-    gets a DOWN-tail kernel, the output should point radially INWARD — a bug.
+    gets a DOWN-tail kernel, the output should point radially INWARD: a bug.
     """
 
     @staticmethod
     def _make_down_tail_kernel(ksize: int = 65, offset: int = 10) -> np.ndarray:
-        """Gaussian shifted BELOW center — tail points DOWN (wrong polarity)."""
+        """Gaussian shifted BELOW center: tail points DOWN (wrong polarity)."""
         k = np.zeros((ksize, ksize), dtype=np.float32)
         cy, cx = ksize // 2, ksize // 2
         ys, xs = np.mgrid[:ksize, :ksize]
@@ -91,7 +91,7 @@ class TestWrongPolarityFixture:
 
         # For correct radially-outward behavior at 3 o'clock, right > left.
         # With a DOWN-tail input, the rotation formula (designed for UP-tails)
-        # will produce LEFT-pointing output — bug: no polarity validation.
+        # will produce LEFT-pointing output: bug: no polarity validation.
         assert right_mass > left_mass, (
             f"BUG: down-tail kernel at 3-o'clock points LEFT "
             f"(right={right_mass:.4f}, left={left_mass:.4f})"
@@ -136,7 +136,7 @@ class TestWrongPolarityFixture:
         corner_spread = float(corner_region.sum())
         center_spread = float(center_region.sum())
 
-        # This is a qualitative check — wrong polarity sends energy centerward
+        # This is a qualitative check: wrong polarity sends energy centerward
         assert corner_spread > center_spread, (
             f"BUG: coma bleed toward center ({center_spread:.4f}) > "
             f"toward corner ({corner_spread:.4f})"
@@ -275,7 +275,7 @@ class TestEmptyAndSinglePixelMasks:
         assert out_u8.shape == (3, 3, 3)
 
     def test_single_pixel_image(self):
-        """1x1 image — degenerate but should not crash."""
+        """1x1 image: degenerate but should not crash."""
         ksize = 3
         k = np.zeros((ksize, ksize), dtype=np.float32)
         k[1, 1] = 1.0
@@ -351,7 +351,7 @@ class TestEdgePixelClipping:
     """
 
     def test_corner_pixel_lost_after_rotation(self):
-        """Bright pixel at (0, ksize//2) — top edge center.
+        """Bright pixel at (0, ksize//2): top edge center.
         After 45-deg rotation, it moves outside the canvas.
         """
         ksize = 65
@@ -388,7 +388,7 @@ class TestEdgePixelClipping:
         orig_cy, _ = _centroid(k)
         orig_offset = abs(orig_cy - cy)
 
-        # Rotate 90 degrees — the top-edge pixel moves to the right edge,
+        # Rotate 90 degrees, the top-edge pixel moves to the right edge,
         # but with reshape=False it gets clipped if too far from center
         rotated = ndimage_rotate(k, 90.0, reshape=False, order=1)
         rotated = np.maximum(rotated, 0.0)

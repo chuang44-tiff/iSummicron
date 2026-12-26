@@ -1,4 +1,4 @@
-"""s41: the coarse-tensor size guard (``_scale_guard``) and its sites in convolve."""
+"""The coarse-tensor size guard (``_scale_guard``) and its sites in convolve."""
 from __future__ import annotations
 
 import io
@@ -53,8 +53,8 @@ def test_no_corpus_ref_message_exact_and_never_raises(ref):
         "rebuild it with scripts/build_psf --pitch-mult")
 
 
-def test_full_pitch_never_refused():
-    for ref, m in ((5712, 1), (5712, None), (None, 1), (None, None)):
+def test_full_pitch_without_reference_never_refused():
+    for ref, m in ((None, 1), (None, None)):
         assert sg.refusal(6000, 9000, ref, m) is None
 
 
@@ -92,7 +92,7 @@ def test_shipped_petzval85_has_key_and_others_do_not():
 
     t = convolve.load_tensor(default_tensor_path("petzval85"))
     assert t["pitch_mult"] == 2 and t["corpus_ref_long_edge"] == 2856
-    for lens in ("35", "50", "petzval35"):
+    for lens in ("35", "50"):
         assert "pitch_mult" not in convolve.load_tensor(default_tensor_path(lens))
 
 

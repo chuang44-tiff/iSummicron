@@ -1,21 +1,21 @@
-"""HYG-0 adversarial probes — try to break the new test/bench hygiene contracts.
+"""Adversarial probes: try to break the test/bench hygiene contracts.
 
-Wrong-polarity discipline (Post-mortem 1): every guard introduced or
-repointed by HYG-0 is fed a deliberately BAD input and must FAIL, proving
+Wrong-polarity discipline: every guard introduced or
+repointed by the hygiene work is fed a deliberately BAD input and must FAIL, proving
 it is not vacuous against the shipped tensor / pinned JPEG.
 
 Targets:
 - ``tests/unit/test_convolve_load_tensor.py::test_default_tensor_metadata_flags``
-  (item 11 metadata guard)
-- ``tests/adversarial/test_delta_guard_p1_9_adversarial.py::test_b4`` (item 10
-  delta-content guard, repointed to ``default_tensor_path()``)
-- ``_assert_npz_content_equal`` helpers (item 12 byte-md5 -> content compare)
-- ``tests/unit/test_back_compat_canonical.py`` SLOW G1 md5 assertion +
-  ``_env_diagnostics`` (item 3)
-- ``tests/conftest.py`` stray-``summicron`` guard (item 9)
-- ``summicron/render/_bench.py`` (item 1), ``anchor_picker`` template (item 2),
-  ``runs/vibe_bench/README.md`` primary command (item 5)
-- no stale ``*_render_iphone5712.npz`` references (item 10)
+  (metadata guard)
+- ``tests/adversarial/test_delta_guard_p1_9_adversarial.py::test_b4``
+  (delta-content guard, repointed to ``default_tensor_path()``)
+- ``_assert_npz_content_equal`` helpers (byte-md5 -> content compare)
+- ``tests/unit/test_back_compat_canonical.py`` SLOW bench md5 assertion +
+  ``_env_diagnostics``
+- ``tests/conftest.py`` stray-``summicron`` guard
+- ``summicron/render/_bench.py``, ``anchor_picker`` template,
+  ``runs/vibe_bench/README.md`` primary command
+- no stale ``*_render_iphone5712.npz`` references
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def _readme_primary_command() -> str:
 
 
 # ----------------------------------------------------------------------------
-# 1. Metadata guard (item 11) — wrong polarity
+# 1. Metadata guard: wrong polarity
 # ----------------------------------------------------------------------------
 
 
@@ -115,18 +115,18 @@ def test_metadata_guard_positive_control(monkeypatch):
 
 
 # ----------------------------------------------------------------------------
-# 2. test_b4 delta-content guard (item 10) — wrong polarity
+# 2. test_b4 delta-content guard: wrong polarity
 # ----------------------------------------------------------------------------
 
 
 # ----------------------------------------------------------------------------
-# 3. Content-compare helpers (item 12) — wrong polarity
+# 3. Content-compare helpers: wrong polarity
 # ----------------------------------------------------------------------------
 
 
 
 # ----------------------------------------------------------------------------
-# 4. G1 SLOW md5 assertion + diagnostics (item 3) — wrong polarity
+# 4. bench SLOW md5 assertion + diagnostics: wrong polarity
 # ----------------------------------------------------------------------------
 
 
@@ -145,7 +145,7 @@ def _perturbed_jpeg_bytes(src: Path | None) -> bytes:
 
 
 def test_g1_md5_assertion_fires_with_diagnostics(tmp_path, monkeypatch):
-    """Fake the render subprocess to emit a perturbed JPEG; the SLOW G1 test
+    """Fake the render subprocess to emit a perturbed JPEG; the SLOW bench test
     must raise AssertionError whose message carries macOS build, pyobjc,
     tensor md5 and (if baseline present) a nonzero max-abs."""
     mod = _import_test_module("tests.unit.test_back_compat_canonical")
@@ -182,7 +182,7 @@ def test_g1_md5_assertion_fires_with_diagnostics(tmp_path, monkeypatch):
 
 
 def test_tensor_md5_pin_fires_on_one_ulp_tensor(tmp_path, monkeypatch):
-    """Item 7b wrong polarity: a 1-ulp-perturbed wheel tensor must fail the
+    """Wrong polarity: a 1-ulp-perturbed wheel tensor must fail the
     FAST TENSOR_MD5 gate."""
     import summicron.render._artifacts as art
 
@@ -235,7 +235,7 @@ def test_g1_md5_assertion_quiet_on_pinned_bytes(tmp_path, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
-# 5. conftest stray-summicron guard (item 9)
+# 5. conftest stray-summicron guard
 # ----------------------------------------------------------------------------
 
 
@@ -303,7 +303,7 @@ def test_conftest_guard_rejects_copy_inside_repo(monkeypatch):
 
 
 # ----------------------------------------------------------------------------
-# 6. _bench.py contract (item 1)
+# 6. _bench.py contract
 # ----------------------------------------------------------------------------
 
 
@@ -368,7 +368,7 @@ def test_readme_pins_table_mirrors_bench():
 
 
 # ----------------------------------------------------------------------------
-# 7. anchor_picker emitted command (item 2)
+# 7. anchor_picker emitted command
 # ----------------------------------------------------------------------------
 
 
@@ -404,7 +404,7 @@ def test_anchor_picker_quotes_image_path_with_space():
 
 
 # ----------------------------------------------------------------------------
-# 8. no stale OTF/iphone5712 tensor references (item 10)
+# 8. no stale OTF/iphone5712 tensor references
 # ----------------------------------------------------------------------------
 
 

@@ -1,4 +1,4 @@
-"""Run 9 (section20) adversarial probes.
+"""Adversarial probes of the HDR-source fallback and release skip guards.
 
 Covers: ``--hdr-source auto`` ImportError fallback (broken Quartz / partial
 pyobjc), explicit ``macos`` one-line error, overlay quickstart vs

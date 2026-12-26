@@ -1,6 +1,6 @@
 """Shared synthetic builders for eval unit tests.
 
-No dependency on Coder A's fixture generators — tests here construct
+No dependency on the fixture generators: tests here construct
 minimal annotations + arrays inline so they are order-independent.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ def bubble_grid_annotation_stub(discs: list[dict]) -> dict:
 
 
 def standard_grid_discs() -> list[dict]:
-    """The 12-disc table from LOCKED SPEC §2.1."""
+    """The 12-disc table of the eval fixtures."""
     return [
         {"idx": 0, "center_xy_px": [512, 512], "r_frac": 0.00, "depth_m": 0.70, "source_diameter_px": 16, "wrap_applied": False},
         {"idx": 1, "center_xy_px": [512, 332], "r_frac": 0.25, "depth_m": 1.91, "source_diameter_px": 16, "wrap_applied": False},

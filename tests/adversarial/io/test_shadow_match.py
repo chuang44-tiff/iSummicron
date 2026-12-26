@@ -1,9 +1,10 @@
-"""P1.13 K11 — adversarial probes for LDR-anchored per-channel band-gated
+"""Adversarial probes for the LDR-anchored per-channel band-gated
 shadow match.
 
-K11 mechanism (User-pinned 2026-04-30 after K10 post-tonemap "killed
-dynamic range"): preview-tonemap-derived per-channel ratio gain + strength
+Mechanism: preview-tonemap-derived per-channel ratio gain + strength
 multiplier applied PRE-tonemap on the linear-HDR buffer, smoothstep-
+band-gated to LDR shadow band only. (A post-tonemap version lost dynamic
+range.)
 band-gated to LDR shadow band only.
 
 Identity by construction:
@@ -132,7 +133,7 @@ def test_shadow_match_strength_multiplier():
 # ---------------------------------------------------------------------------
 
 def test_shadow_match_one_sided_clamp_preserves_identity():
-    """Render is BRIGHTER than LDR (raw_gain < 1.0 like IMG_6651 with raw
+    """Render is BRIGHTER than LDR (raw_gain < 1.0 like a test photo with raw
     ~0.76); verify clamped to 1.0 (no darkening)."""
     H, W = 64, 64
     ldr = _make_uniform_rgb(H, W, 0.15)

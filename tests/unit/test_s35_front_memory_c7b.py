@@ -1,19 +1,18 @@
-"""s35 Tier C package C7b: native front-phase memory, second pass.
+"""Native front-phase memory, second pass.
 
-Every restructuring of C7b is EXACT: the same float32 operations in the same
+The restructuring is EXACT: the same float32 operations in the same
 order, so the switch-ON output does not change. These tests pin that with
-small, fast scenes (no native render, no RSS reading):
 
 * ``front_slab_weights`` (in-place normalisation) against an inline copy of
-  the pre-C7b algorithm, and ``front_beyond`` against its ``beyond`` mask;
+  the earlier algorithm, and ``front_beyond`` against its ``beyond`` mask;
 * ``_radial_basis_weights`` / ``_build_basis_crops`` (one plane at a time)
-  against an inline copy of the dense pre-C7b formulation;
+  against an inline copy of the dense earlier formulation;
 * ``front_source_weight_row`` against the rows of ``front_source_weights``;
 * the plan: no resident ``omega`` stack, ``omega`` and ``basis_crops`` built
   on first read (one object), and byte-equal to the eager values;
 * the engines: the tiled and gpu front calls skip the holes donors and
   return the same arrays as the legacy holes path zeroed outside the region;
-* ``render()`` calls ``front_slab_weights`` once (the first Q3 call only
+* ``render()`` calls ``front_slab_weights`` once (the first clamp call only
   needs ``beyond``);
 * the memory-release helper is a harmless no-op / best effort.
 """
@@ -44,7 +43,7 @@ def _live_modules():
     yield
 
 
-# --- inline copies of the pre-C7b formulations (the oracle) -----------------
+# --- inline copies of the earlier formulations (the oracle) -----------------
 
 def _old_front_slab_weights(z_t, front, od):
     z_t = np.asarray(z_t, dtype=np.float32)
@@ -288,7 +287,7 @@ def _render(engine, scene, **kw):
 
 
 def test_render_builds_the_partition_once_and_never_the_stack():
-    """Native memory (RULINGS 2026-12-02): render() builds ONE row-lazy
+    """Native memory: render() builds ONE row-lazy
     FrontPartition and never the (F+1, H, W) stack through front_slab_weights."""
     real_cls = front_mod.FrontPartition
     real_fn = front_mod.front_slab_weights
@@ -323,7 +322,7 @@ def test_tiled_front_call_skips_holes_and_equals_the_legacy_path():
 
     def legacy(**kw):
         flags.append(kw.pop("_skip_holes", False))
-        return real(**kw)           # the holes path runs, as before C7b
+        return real(**kw)           # the holes path runs, as before
 
     eng_mod.tiled_layered_gather = legacy
     try:
@@ -339,7 +338,7 @@ def test_release_freed_memory_is_a_harmless_best_effort():
     front_mod._release_freed_memory()       # repeatable, never raises
 
 
-# --- reference V2b donor skip -----------------------------------------------
+# --- reference behind donor skip -----------------------------------------------
 
 class _NoSkip:
     """Stand-in for the ContextVar that never enables the donor skip."""
@@ -390,7 +389,7 @@ def test_reference_v2b_donor_skip_does_not_change_the_render():
 
 
 def test_reference_v2c_spectra_cache_cap_does_not_change_the_render():
-    """Above the cap the hoisted V2c spectra are built per call and dropped;
+    """Above the cap the hoisted inpaint spectra are built per call and dropped;
     at or below it they are cached across rows. Same bytes either way."""
     scene = fes.dense_block(dp=0.6, light=21)
     cached = _render("reference", scene)

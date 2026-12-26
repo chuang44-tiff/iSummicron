@@ -1,6 +1,6 @@
-"""Adversarial probes for Q-a R-eval-gates (``summicron.render._quality``).
+"""Adversarial probes for the evaluation gates (``summicron.render._quality``).
 
-FAST, synthetic arrays only. Post-mortem 1 wrong-polarity rule: every gate is
+FAST, synthetic arrays only. Wrong-polarity rule: every gate is
 checked to FIRE on its bad case and to stay quiet on its good case.
 """
 from __future__ import annotations
@@ -92,7 +92,7 @@ def test_band_blur_fires_q1_but_not_bg():
     assert not _pair(base, bad, ref, alpha, "nonband")["gates"]["Q1-N"]
     # Band-only change: bg stencil is eroded away from the band -> exactly 0.
     assert p["d_bg"] == 0.0 and p["gates"]["BG"]
-    # Good polarity: pull band toward ref -> both metrics rise, Q1-B passes.
+    # Good polarity: pull band toward ref -> both metrics rise, the band lever passes.
     good = np.where(band[..., None], base + 0.5 * (ref - base), base).astype(np.float32)
     g = _pair(base, good, ref, alpha, "band")
     assert g["d_ger"] > 0 and g["d_ssim"] > 0 and g["gates"]["Q1-B"]
@@ -150,7 +150,7 @@ def test_ch_is_report_only_not_a_gate():
     var = np.where(_band(alpha)[..., None], base + 0.25 * (ref - base), base).astype(np.float32)
     p = _pair(base, var, ref, alpha, "band")
     assert p["gates"]["Q1-B"]  # it IS a genuine (neutral) improvement
-    # CH cannot separate neutral levers from tints (ruling): reported, never gated.
+    # CH cannot separate neutral levers from tints: reported, never gated.
     assert "CH" not in p["gates"]
     assert p["d_ch"] > Q.GATE_CH and p["ch_flag"]
     assert all(p["gates"].values()), p["gates"]
@@ -324,7 +324,7 @@ def fake_pipeline(monkeypatch, tmp_path_factory):
     yy, xx = np.mgrid[:h, :w]
     depth = (0.7 + 0.004 * np.hypot(yy - h / 2, xx - w / 2)).astype(np.float32)
     monkeypatch.setattr(conv, "load_image", lambda p: img.copy())
-    # s39b item 4 (same pattern as TL6 in test_cli_1b_adversarial): the default
+    # Same pattern as in test_cli_1b_adversarial: the default
     # lens is a pinned registry entry, so the stand-in is a schema-2.0 tensor
     # whose stored shas are the pins.
     _p = tmp_path_factory.mktemp("fake_v2") / "fake_v2.npz"
@@ -342,7 +342,7 @@ def _opts(tmp_path, **kw):
     from summicron.render.api import RenderOptions
     return RenderOptions(image_path=tmp_path / "img.heic",
                          save=False,
-                         # s39b TL8: the original v1 tensor never ran the front pass (v1 folds); front_focus=False keeps this Q1-I exactness test on the same path with a v2 fixture
+                         # the original v1 tensor never ran the front pass (v1 folds); front_focus=False keeps this exactness test on the same path with a v2 fixture
                          front_focus=False,
                          return_linear=True, **kw)
 
@@ -359,12 +359,12 @@ def test_eval_sink_none_vs_dict_identical_result(fake_pipeline, tmp_path):
     assert np.array_equal(r0.output_linear, r1.output_linear)
     assert r0.diagnostics.focus_fidelity == r1.diagnostics.focus_fidelity
     assert set(sink) == {"keep", "alpha", "dmap", "ref_lin", "defocus_ratios", "bright_thresh",
-                       "knee_ratio", "dp"}  # S22 S1 additions
-    # Q1-I on the exported arrays: alpha==1 pixels are the reference exactly.
+                       "knee_ratio", "dp"}  # later additions
+    # Identity on the exported arrays: alpha==1 pixels are the reference exactly.
     a1 = sink["alpha"] == 1.0
     assert a1.any()
     assert float(np.abs(r1.output_linear - sink["ref_lin"])[a1].max()) == 0.0
-    # Diagnostics: focus_fidelity then resolved (Run 6) are the last fields.
+    # Diagnostics: focus_fidelity then resolved are the last fields.
     names = [f.name for f in dataclasses.fields(RenderDiagnostics)]
     assert names[-2:] == ["focus_fidelity", "resolved"]
     ff = r1.diagnostics.focus_fidelity

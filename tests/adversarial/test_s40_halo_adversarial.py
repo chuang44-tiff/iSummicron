@@ -1,14 +1,14 @@
-"""s40 (0.5.5, Part H): the must-fail mutants of locked-spec-r9.md section 5.
+"""The must-fail mutants for ``back_halo`` (added in 0.5.5).
 
-Each test installs a mutant by monkeypatching Coder A's functions and asserts that the
+Each test installs a mutant by monkeypatching the product functions and asserts that the
 named gate FAILS. A mutant that does not fail means the gate is too loose and must be
-redesigned before coding continues (spec section 5 preamble).
+redesigned.
 
-The mutants that need the kitchen scene (G-H2K "V2b unmasked", G-HSM "the r4 snap build")
-are run by ``scripts/s40/gates.py``; they need ``iphoneImage/Demo_input.HEIC`` and the
-research snap code.
+The mutants that need the kitchen scene (the unmasked behind-coverage pass, the earlier
+snap build) are run by ``scripts/s40/gates.py``; they need
+``iphoneImage/Demo_input.HEIC``.
 
-Patched names (Coder A's, looked up at call time by ``convolve``): ``_halo.spill_taper``,
+Patched names (looked up at call time by ``convolve``): ``_halo.spill_taper``,
 ``_halo.mask_weights``, ``_halo.coverage_combine`` and the ``src_mask`` keyword of
 ``convolve._layered_gather_diffuse`` (``emit_log=False`` marks the V2b gathers).
 """
@@ -127,11 +127,11 @@ def test_mutant_v2b_unmasked_fails_g_h3l_b(monkeypatch, lens, edge):
     assert not b, detail                       # [m] 1.027 .. 1.048 x today in S_b
 
 
-@pytest.mark.parametrize("lens", ["35", "petzval35"])
+@pytest.mark.parametrize("lens", ["35", "50"])
 def test_mutant_v2b_unmasked_fails_g_hseam(monkeypatch, lens):
     """On the 3-layer strap today's seam is 0.31 and the unmasked-V2b seam 0.14, so the literal
     "<= today" cannot discriminate there (the kitchen run in scripts/s40/gates.py is the literal
-    gate). The fixture gate is the tighter statement the spec's mechanism implies: with H on,
+    gate). The fixture gate is the tighter statement the mechanism implies: with the halo fix on,
     B_m equals back_out across S_b (<= 1e-5); the mutant breaks it."""
     on = ht.seam_values(lens, "hard", halo="on")
     assert on <= ht.SEAM_ON_MAX, "the unmutated gate must pass first"

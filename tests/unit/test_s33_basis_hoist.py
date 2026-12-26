@@ -1,7 +1,7 @@
-"""S33 WP3: radial basis as per-(ri, wedge) crops, built once per gather.
+"""Radial basis as per-(ri, wedge) crops, built once per gather.
 
 Oracle: the in-tree reference (``basis_hoist=False`` / ``basis_crops=None``,
-the per-slab dense build). Needs no runs/ goldens and no IMG_6915.
+the per-slab dense build). Needs no runs/ goldens and no bench photo.
 """
 from __future__ import annotations
 

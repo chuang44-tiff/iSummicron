@@ -1,17 +1,17 @@
-"""G1 — canonical bench back-compat SHOWSTOPPER (HYG-0 form).
+"""Canonical bench back-compat check.
 
 The md5 constant ``summicron.render._bench.G1_MD5`` IS the contract; the
-on-disk baseline ``runs/vibe_bench/IMG_6915_R2_layered.jpg`` is optional
+on-disk baseline JPG under ``runs/vibe_bench/`` is optional
 (gitignored) and only used for a max-abs diagnostic on failure.
 
 FAST tests (always run):
 - Baseline file, if present, has md5 == ``G1_MD5`` and decodes as uint8 RGB
   (skips with the exact ``cp`` restore command if absent).
 - Wheel-shipped tensor bytes md5 == ``TENSOR_MD5`` / ``TENSOR_MD5_50``.
-- ``--layered-gather`` flag is REMOVED from argparse (P1.10.4 C5).
+- ``--layered-gather`` flag is REMOVED from argparse.
 
 SLOW test (``-m slow``, 5 cases):
-- Re-run the canonical IMG_6915 bench (argv built from ``CANONICAL_FLAGS``,
+- Re-run the canonical bench (argv built from ``CANONICAL_FLAGS``,
   default 35 mm tensor) via both entrypoints x {OFF, ``--occlusion-compositing
   on``} and assert output md5 == ``G1_MD5`` / ``ON_MD5``; plus ``--lens 50``
   (convolve only) == ``LENS50_MD5``. On failure the message carries macOS
@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BASELINE_JPG = ROOT / "runs" / "vibe_bench" / "IMG_6915_R2_layered.jpg"
 CANONICAL_IMAGE = ROOT / G1_IMAGE
 RESTORE_CMD = (
-    "cp runs/vibe_bench/IMG_6915_G1_baseline_s47.jpg "
+    "cp runs/vibe_bench/IMG_6915_G1_baseline_s53.jpg "
     "runs/vibe_bench/IMG_6915_R2_layered.jpg  # a fresh canonical render, "
     "see runs/vibe_bench/README.md"
 )
@@ -116,7 +116,7 @@ def _env_diagnostics(out_path: Path | None = None) -> str:
 
 
 def test_backcompat_baseline_exists():
-    """Baseline JPG, if present, must be the G1-pinned bytes."""
+    """Baseline JPG, if present, must be the pinned bytes."""
     _skip_if_no_baseline()
     got = _md5(BASELINE_JPG)
     assert got == G1_MD5, (
@@ -138,7 +138,7 @@ def test_backcompat_baseline_readable():
 
 
 def test_default_tensor_md5_matches_pin():
-    """HYG-0 7b — wheel-shipped tensor bytes are the pinned artifact."""
+    """Wheel-shipped tensor bytes are the pinned artifact."""
     from summicron.render._artifacts import default_tensor_path
 
     for lens, pin in (("35", TENSOR_MD5), ("50", TENSOR_MD5_50)):
@@ -148,10 +148,10 @@ def test_default_tensor_md5_matches_pin():
 
 
 def test_layered_gather_flag_removed():
-    """P1.10.4 C5 — --layered-gather flag must be GONE from argparse;
+    """--layered-gather flag must be GONE from argparse;
     --target-R / --target-D must remain absent.
 
-    CLI-1a C3: the flags now live in ``_render_args.add_render_arguments``
+    The flags live in ``_render_args.add_render_arguments``
     (shared by both entrypoints), so introspect the built parsers plus the
     sources of both modules instead of grepping convolve.py alone.
     """
@@ -202,11 +202,11 @@ _CASES = [
 def test_backcompat_canonical_render_matches_baseline(
     tmp_path, entrypoint="convolve", mode="off"
 ):
-    """G1 SHOWSTOPPER — canonical render md5 must equal the pin exactly.
+    """Canonical render md5 must equal the pin exactly.
 
     argv == runs/vibe_bench/README.md primary command (both built from
     ``CANONICAL_FLAGS``); default wheel tensor (no ``--tensor``).
-    CLI-1a B2.4: parametrized over both entrypoints
+    Parametrized over both entrypoints
     (``python -m summicron.render.convolve`` and the ``isummicron render``
     console script) x {OFF -> ``G1_MD5``, ``--occlusion-compositing on`` ->
     ``ON_MD5``}.
@@ -249,8 +249,8 @@ def test_backcompat_canonical_render_matches_baseline(
     )
 
 
-# Plain callable (defaults = convolve/OFF, the pre-CLI-1a G1 form) so the
-# HYG-0 wrong-polarity probes in tests/adversarial/test_hyg0_adversarial.py
+# Plain callable (defaults = convolve/OFF) so the
+# wrong-polarity probes in tests/adversarial/test_hyg0_adversarial.py
 # can keep invoking it directly with ``(tmp_path)``; collection goes through
 # the parametrized wrapper below.
 test_backcompat_canonical_render_matches_baseline.__test__ = False
@@ -259,15 +259,15 @@ test_backcompat_canonical_render_matches_baseline.__test__ = False
 @pytest.mark.slow
 @pytest.mark.parametrize("entrypoint,mode", _CASES)
 def test_backcompat_canonical_render_md5(tmp_path, entrypoint, mode):
-    """CLI-1a B2.4 — {convolve, isummicron} x {OFF, ON}, plus --lens 50."""
+    """{convolve, isummicron} x {OFF, ON}, plus --lens 50."""
     test_backcompat_canonical_render_matches_baseline(tmp_path, entrypoint, mode)
 
 
 @pytest.mark.slow
 def test_kitchen_front_pin_render_md5(tmp_path):
-    """s35 Q14 — a pin that sees the front path: public kitchen, tap 0.90 0.60
+    """A pin that sees the front path: public kitchen, tap 0.90 0.60
     (99 % front pixels), canonical flags, default 35 mm tensor, front_focus on
-    by default. The IMG_6915 pins above have 0.77 % front pixels and may not move.
+    by default. The bench-photo pins above have 0.77 % front pixels and may not move.
     """
     img = ROOT / KITCHEN_FRONT_IMAGE
     if not img.exists():

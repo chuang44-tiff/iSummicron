@@ -1,11 +1,10 @@
 """Wheel-shipped tensor artifact resolver, and the checklist for adding a shipped lens.
 
 Ray-traced PSF tensors are bundled inside the wheel at ``summicron/_artifacts/``.
-Today four lenses ship: ``"35"`` (35 mm f/2, from the expired US patent 3,006,249,
+Today three lenses ship: ``"35"`` (35 mm f/2, from the expired US patent 3,006,249,
 Example II; the default), ``"50"`` (50 mm f/2 double-Gauss, optiland sample
-objective) and ``"petzval35"`` (35 mm f/2 Petzval, ray-traced from the expired US
-patent 2,500,046) and ``"petzval85"`` (85 mm f/2 Petzval from the same patent, a
-coarse-pitch build, refused above 2713 px long edge), all built by ``scripts/build_psf``. `default_tensor_path()` resolves a lens key to
+objective) and ``"petzval85"`` (85 mm f/2 Petzval, ray-traced from the expired US
+patent 2,500,046, a coarse-pitch build, refused above 2713 px long edge), all built by ``scripts/build_psf``. `default_tensor_path()` resolves a lens key to
 the bundled file via ``importlib.resources``; a missing artifact (mis-built
 wheel) raises a typed :class:`FileNotFoundError` with an actionable reinstall
 message.
@@ -30,7 +29,7 @@ Manual steps, each enforced by a test that stays red until it is done:
 * M1 (lens author): one ``_bench.EXTRA_ARTIFACT_MD5["<npz name>"]`` line, the
   whole-file md5. Test: ``tests/unit/test_artifact_provenance.py::test_file_md5``.
   (``35``/``50`` use ``_bench.TENSOR_MD5`` / ``TENSOR_MD5_50``.)
-* M2 (publication session): one reviewed line in ``privacy_gate.LENS_NPZ``,
+* M2 (release step): one reviewed line in ``privacy_gate.LENS_NPZ``,
   ``{rel: (None, md5)}``, equal to M1. Gate: ``privacy_gate`` P1 and the
   ``release_checks`` G-npz checks.
   ``privacy_gate`` only cross-checks the ``EXTRA_ARTIFACT_MD5`` line when it is
@@ -44,10 +43,16 @@ Manual steps, each enforced by a test that stays red until it is done:
   ``test_s39b_registry_contract.py::test_help_covers_keys`` and
   ``::test_descriptions_cover_keys``, ``test_public_docs.py::test_t5_*``.
 * M4 (lens author): the lens JSON with ``"lens_id": "<key>"`` in
-  ``scripts/build_psf/lenses/``. Gate: release check F5 (``release_checks.py
+  ``scripts/build_psf/lenses/``. Gate: a release check (``release_checks.py
   lens-jsons`` selects the shipped JSONs).
-* M5 (publication session): the NOTICE credit. No automated gate (legal text).
-* M6 (GUI session): the per-lens GUI icon ``summicron/gui/web/lenses/lens<key>.svg``.
+  Full field: the lens is traced over the whole field
+  of the photo format it is made for, ``half_field_deg`` = atan(half diagonal /
+  focal length); full frame: atan(21.633 mm / focal length), even past the
+  design's own field. Another format states ``"format_half_diagonal_mm"`` in
+  the JSON. Test: ``tests/unit/test_s51_full_field.py`` (0.05 deg; only the
+  lenses listed there, shipped before the rule, fall short).
+* M5 (release step): the NOTICE credit. No automated gate (legal text).
+* M6 (GUI): the per-lens GUI icon ``summicron/gui/web/lenses/lens<key>.svg``.
   Test: ``tests/unit/test_s36_gui_lens_layout.py::test_page_maps_every_lens_id_to_an_existing_svg``.
   Two GUI generators list the lenses by hand and need the new key too:
   ``scripts/s36/make_lens_layouts.py`` (``LENSES``) and
@@ -63,10 +68,23 @@ from pathlib import Path
 LENS_ARTIFACTS: dict[str, str] = {
     "35": "psf_lens35_us3006249_fu0.4.npz",
     "50": "psf_lens50_doublegauss_fu0.4.npz",
-    "petzval35": "psf_lenspetzval35_us2500046_fu0.4.npz",
     "petzval85": "psf_lenspetzval85_us2500046_fu0.4.npz",
 }
 DEFAULT_LENS = "35"
+
+# Lenses that used to ship, old key -> the lens to use instead (one line per removal).
+# Naming one is refused with :func:`removed_lens_message`, ahead of "unknown lens".
+REMOVED_LENSES: dict[str, str] = {
+    "petzval35": "petzval85",
+}
+
+
+def removed_lens_message(lens: object) -> str | None:
+    """The one refusal line for a removed lens key, else None."""
+    if not isinstance(lens, str) or lens not in REMOVED_LENSES:
+        return None
+    return (f"--lens {lens} was removed; use {REMOVED_LENSES[lens]}, or pass the {lens} "
+            "tensor file from an older release with --tensor")
 
 # Literal file name of the default artifact (read by the release privacy gate).
 _ARTIFACT_NAME = "psf_lens35_us3006249_fu0.4.npz"
@@ -76,8 +94,7 @@ _ARTIFACT_NAME = "psf_lens35_us3006249_fu0.4.npz"
 KERNELS_SHA256: dict[str, str] = {
     "35": "845f39137280fab1a4f3bdf50cb4033d84c3ecdbb965540e27f752ab5ba4bd84",
     "50": "3de1385cb1e6f02efb800082994b8afc93f7e573c8ee984a8e0401e502909046",
-    "petzval35": "829d60e8d441e46d3515a3516653293f68f471144b458abb3134dff8e3bc21e8",
-    "petzval85": "fae5dfa1ca7469476d8f43c0714f22b7242c29125cab5a1a3be5d9dae763f492",
+    "petzval85": "99b21142168395de2a789a38398caf2243f5fc2c3e7cc7b9ce2e94225d9af302",
 }
 
 # sha256 of the float32 ``kernels_front`` array of each shipped schema-2.0
@@ -85,8 +102,7 @@ KERNELS_SHA256: dict[str, str] = {
 KERNELS_FRONT_SHA256: dict[str, str] = {
     "35": "18ea0003b121f1a74c5ab7aa27978672ba6ebc0aa36809e4708603de79300636",
     "50": "69d557f0953cc130b6ac84c67aad2dee46c94889269db37c1f566dd6a6316c96",
-    "petzval35": "ba1807f92735eaa34e572e5e60efacbb677fb3e648d2a9f14373fe4cfc403783",
-    "petzval85": "318e90e6c355abfd5fdbc32aad096b23ed61aab16ca7ab3977c0afbceb04d436",
+    "petzval85": "27affd75e43448d1e5f91a3f90137886ceaa1c30decaef4b79bf72676c45eced",
 }
 
 
@@ -103,6 +119,8 @@ def default_tensor_path(lens: str = DEFAULT_LENS) -> Path:
         ``_artifacts`` npz files, or a working tree missing the file).
         Message includes a "reinstall" action.
     """
+    if removed_lens_message(lens):
+        raise ValueError(removed_lens_message(lens))
     if lens not in LENS_ARTIFACTS:
         raise ValueError(
             f"unknown lens {lens!r}; choose one of {sorted(LENS_ARTIFACTS)}"

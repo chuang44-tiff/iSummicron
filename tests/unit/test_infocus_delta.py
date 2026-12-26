@@ -1,5 +1,4 @@
-"""Q-b R-infocus-delta (flag removed by Q-b-legacy-removal): the strict d0
-delta detector is unconditional.
+"""The strict d0 delta detector is unconditional (its flag was removed).
 
 A STRICT delta (exactly one nonzero, finite and > 0, at (kH//2, kW//2))
 maps to an exact centred ``_make_delta(scaled_ksize)`` when pix_scale < 0.95.
@@ -8,7 +7,6 @@ d_t>0, pix_scale >= 0.95) takes the ordinary cubic zoom.
 
 Wrong-polarity discipline: every "does NOT fire" probe runs in a spy harness
 with a positive control that DOES fire.
-Spec: doc/plan/phase2/section14_infocus-delta/locked-spec-Q-b.md.
 """
 from __future__ import annotations
 
@@ -203,7 +201,7 @@ _SUBPIXEL_NODES_35 = {512: 1, 2048: 0, 2856: 0, 4096: 0}
 def test_d_ge1_untouched(tensor, spy, size):
     K = tensor["kernels"]
     ps, sk = _geom(183, size)
-    # R16.3: only nodes whose zoomed kernel MEASURES as a single pixel at this
+    # Only nodes whose zoomed kernel MEASURES as a single pixel at this
     # size are excluded (computed from the data, never by node index), and the
     # exact excluded count is asserted so the exclusion cannot silently grow.
     excluded = 0
@@ -267,7 +265,7 @@ def test_synthetic_render_uses_delta_branch(spy, occ):
     assert len(spy) > 0
 
 
-# --- proof of removal (Q-b-legacy-removal) ------------------------------------
+# --- proof of removal ------------------------------------
 
 def test_flag_rejected_by_convolve_parser(capsys):
     with pytest.raises(SystemExit) as ei:

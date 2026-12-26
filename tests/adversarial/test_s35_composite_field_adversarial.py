@@ -1,24 +1,24 @@
-"""s35 Tier B adversarial, FIELD lens: compositing did not flatten the field.
+"""Adversarial field tests: compositing did not flatten the field.
 
-locked-spec-s35-composite.md §2.3 (ONE additive front group, gap 1, field
-weights at the OUTPUT pixel, 12 radial bins x N_ANG = 8 wedges, rot_deg
-unchanged, front kernels as-is) and §2.5 (V2 + V2b + V2c, OB-1 ii, OB-10
-ramp, OB-11 clamp). The Tier A field file proves the front GATHER on a
+The front layers are ONE additive group with field weights at the OUTPUT pixel
+(12 radial bins x N_ANG = 8 wedges, rot_deg unchanged, front kernels as-is),
+followed by the front-over composite, the masked behind and the front
+inpaint. The field file of the front gather proves the GATHER on a
 whole-frame front mask; there A_F == 1, u == 0 and the composite collapses
-to C_F, so spill, coverage, V2b, V2c, S and S_b never run. Every test here
+to C_F, so spill, coverage, the behind gathers, S and S_b never run. Every test here
 uses a PARTIAL mask: isolated front lights (single pixels, a traced front
 node depth) over NON-front pixels at exactly the focus node (a sharp
 subject), so the composite itself is exercised.
 
 At a non-front pixel q (b = 1, m = 0, B' = the sharp subject because the
-back view is the focus delta and the V2b behind of an in-focus subject is
-the subject), with A_F <= 1 the ruled composite is
+back view is the focus delta and the behind of an in-focus subject is
+the subject), with A_F <= 1 the composite is
 
     out(q) = C_F(q) + (1 - A_F(q)) * lin(q)
     =>  out(q) - lin(q) = s * [G(L*M)(q) - G(M)(q) * lin(q)]
 
 where M is the light indicator, L the light value, s = (1 - a_f) * w_f[j]
-(1 at a deep node; fitted, then asserted ~1) and G is the Tier A field
+(1 at a deep node; fitted, then asserted ~1) and G is the field
 gather written out INDEPENDENTLY here: per radial bin ri and wedge a,
 conv(reflect_pad(src), rot_a(zoom(K_file[ri, j]))) weighted at the OUTPUT
 pixel by the two-tap radial bracket x [wedge == a], over the summed weights,
@@ -34,11 +34,11 @@ radial bins reversed, wedge index shifted, rot_deg sign flipped, front
 kernel mirrored, back kernel reused, front kernel cropped to the back box.
 
 Self-contained: small synthetic schema-2.0 files in ``tmp_path`` (R = 12,
-D = 11 back comets in a 61 px box, F = 12 FH2 front comets with an outer rim
+D = 11 back comets in a 61 px box, F = 12 front comets with an outer rim
 in a 183 px box; pix_scale 0.5). Reference engine, same process. No test
 asserts bit-identity across FFT batch sizes or engines. Known quirks are
 reproduced, not fixed: hard 45 deg wedges evaluated at the output pixel
-(the Tier A seam xfail), edge-midpoint r_centers, the < 0.01 skips.
+(the seam xfail), edge-midpoint r_centers, the < 0.01 skips.
 """
 from __future__ import annotations
 
@@ -240,7 +240,7 @@ def _subject(kind, seed=35):
 
 
 # ---------------------------------------------------------------------------
-# renderer call (partial front mask, the Tier B composite)
+# renderer call (partial front mask, the composite)
 # ---------------------------------------------------------------------------
 
 def _render(path, lights, *, subject="texture", node=NODE, occlusion="off",
@@ -290,7 +290,7 @@ def _rows(raw, j_node=NODE):
 def _gather(src, rows, provider, rc, *, wedge=None, rotate=fx.rotate_renorm,
             ri_map=None, box=HF):
     """G(src): single channel, the light's front rows, field weights at the
-    OUTPUT pixel (the ruled §2.3 / 11.5 form), reflect pad by the front pad,
+    OUTPUT pixel, reflect pad by the front pad,
     each row divided by its own summed weights (closed-form weight_sum)."""
     wedge = WEDGE if wedge is None else wedge
     K = max(3, int(round(box * PS)) | 1)
@@ -326,7 +326,7 @@ def _gather(src, rows, provider, rc, *, wedge=None, rotate=fx.rotate_renorm,
 
 def _gather_source_side(lights, rows, provider, rc):
     """MUTANT: field weights at the SOURCE (each light's whole spill uses the
-    light's own radial bracket and wedge): the flattening ruling 11.5 bans."""
+    light's own radial bracket and wedge): the flattening that is not allowed."""
     out = np.zeros((H, W))
     for (y, x) in lights:
         k = np.zeros((KF, KF))
@@ -406,7 +406,7 @@ def _chebyshev_masks(lights, r):
 def test_corner_front_lights_spill_equals_output_side_field_expectation(
         tensors, subject, occlusion):
     """12 front lights at radial_frac >= 0.9 on 12 azimuths, over a sharp
-    subject: every non-front pixel equals the ruled composite of the
+    subject: every non-front pixel equals the composite formula of the
     independent field expectation (all bins, all wedges, the file's kernel
     as-is incl. its 40 px rim), within FFT round-off; the weight scale is 1
     (deep node) and the footprint reaches beyond the back pad + 1."""
@@ -416,7 +416,7 @@ def test_corner_front_lights_spill_equals_output_side_field_expectation(
     lin, lin_in, mask, stats = _render(tensors["in"], lights, subject=subject,
                                        occlusion=occlusion)
     assert np.all(np.isfinite(lin))
-    assert stats["front_coverage_max"] <= 1.0      # linear regime (no OB-11 clamp)
+    assert stats["front_coverage_max"] <= 1.0      # linear regime (no A_F clamp)
     sel = np.broadcast_to(~mask[..., None], lin.shape)
     delta = lin - lin_in
     rows = _rows(raw)
@@ -438,7 +438,7 @@ def test_corner_spill_over_back_band_under_on_equals_field_expectation(tensors):
     right half of the frame at 5 m) behind two of the corner groups, so the
     ON compositor has a depth edge: B is the same scene rendered with the
     lights at the focus and an empty front mask (the back view; B' = B under
-    ON, OB-4), and every non-front pixel satisfies out - B = G(M) * (L - B)
+    ON), and every non-front pixel satisfies out - B = G(M) * (L - B)
     with G the independent output-side field expectation."""
     conv = _cv()
     path = tensors["in"]
@@ -580,7 +580,7 @@ def test_isolated_corner_light_renders_its_traced_per_unit_kernel(
     """(out - lin) / (L - lin) around each isolated corner light (rf 0.93)
     equals the traced per-unit kernel G(delta) of that light, channel by
     channel, over the whole front footprint (side KF), the light pixel
-    excluded (it is front; V2c acts there); its energy equals the
+    excluded (it is front; the inpaint acts there); its energy equals the
     expectation's (nothing cropped or clipped by the composite)."""
     for (p, kmeas, g, m, _o) in _unit_kernels(tensors["in"], occlusion, subject):
         for c in range(3):
@@ -634,7 +634,7 @@ def test_corner_front_tail_orientation_survives_compositing(tensors, occlusion):
 EDGE_X = 60      # the silhouette column crosses the +-135 deg seams, rf 0.5..1
 # 183 * 0.4973 rounds to 91 (odd): the zoomed front kernel is pasted centred.
 # At pix_scale 0.5 the zoomed box is even (92) and the known -0.5 px paste
-# (Tier A strict xfail, a pre-existing quirk shared by the back pass) shifts
+# (a strict xfail, a pre-existing quirk shared by the back pass) shifts
 # a centred kernel differently per wedge after rot_deg, which is a seam of
 # its own; it is reproduced in the expectation tests above and kept out of
 # the seam tests here by the odd scale.
@@ -683,7 +683,7 @@ SEAM_TOL = 1e-5   # measured 6.7e-7 (float32 FFT); comets 0.50, iso_r 0.051
 @pytest.mark.slow
 def test_isotropic_front_edge_has_no_wedge_or_bin_seam(tensors, occlusion, node):
     """Rotation-invariant, bin-independent front kernels: the front-over
-    composite (C_F, A_F, V2b, V2c inpaint) of a straight vertical silhouette
+    composite (C_F, A_F, masked behind, front inpaint) of a straight vertical silhouette
     whose column crosses two 45 deg wedge seams and every outer radial bin is
     column-invariant up to the order-1 rotation round-off. A wedge- or
     bin-dependent step in the composite's own normalisation shows here."""
@@ -817,9 +817,9 @@ def _mixed_scene(raw):
 def test_composite_feeds_every_front_and_back_node_bin_and_wedge(tensors, monkeypatch):
     """Spy on the live ``_apply_kernel`` / ``ndimage_rotate`` during one
     mixed render (OFF): every traced front node x every radial bin reaches
-    the front scatter as-is FOUR times (colour, coverage, V2c inpaint colour
+    the front scatter as-is FOUR times (colour, coverage, inpaint colour
     and coverage), every traced back node x every bin reaches the back pass,
-    the V2b colour and coverage gathers replay EXACTLY the back pass's
+    the behind colour and coverage gathers replay EXACTLY the back pass's
     kernel and rotation sequence, and front and back calls each rotate to
     all 8 wedge angles -(theta_a + 90 deg)."""
     conv = _cv()
@@ -894,7 +894,7 @@ def test_composite_feeds_every_front_and_back_node_bin_and_wedge(tensors, monkey
         seq.append((hits[0], tuple(ang)))
     assert {s[0] for s in seq if s[0] != "delta"} == set(want_b)
     assert {a for s in seq if s[0] != "delta" for a in s[1]} == all_angles
-    # main back pass, then V2b colour, then V2b coverage: three equal replays
+    # main back pass, then behind colour, then behind coverage: three equal replays
     n = len(seq)
     assert n % 3 == 0, n
     third = n // 3

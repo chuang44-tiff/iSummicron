@@ -1,32 +1,27 @@
-"""P1.10.5 — Adversarial hostile-probe coverage (round 1).
-
-Round 1 Adversarial pass over P1.10.5 cleanup carry-forward (kwarg
-DeprecationWarning + `_LAST_LAYERED_BRIGHT_MASK` deletion + sibling
-baseline rm + docstring + filterwarnings). Coder + fix-round shipped;
-FAST 100% green at HEAD `9d19165`.
+"""Hostile-probe coverage for the cleanup of the deprecated kwargs:
+DeprecationWarning, ``_LAST_LAYERED_BRIGHT_MASK`` deletion, sibling
+baseline removal, docstring and filterwarnings.
 
 Hostile probe categories:
   TestUnsetSentinelCollision    — caller passing `_UNSET` directly
   TestDeprecationFiresOnEveryValue — 3 kwargs × every value type
   TestNoDeprecationOnDefaultCall — default path is silent
-  TestMessageRegexFilterPrecision — C3 regex doesn't silence kwarg deprecations
+  TestMessageRegexFilterPrecision: the regex doesn't silence kwarg deprecations
   TestLastLayeredBrightMaskGone — `_LAST_LAYERED_BRIGHT_MASK` truly removed
   TestWrongPolarityFallbackProbe — dim-blob-on-bright fixture through fallback
   TestStackLevelAttribution     — DeprecationWarning attributes to caller
-  (TestSiblingBaselineSweep deleted in HYG-0 item 13 — ~135 s doc-tree scan.)
+  (TestSiblingBaselineSweep was deleted: a ~135 s doc-tree scan.)
   TestBitIdentityWithExplicit    — explicit-default vs omitted produces same
                                     bytes
-
-Locked spec: doc/plan/phase1/section19/locked-spec-P1_10_5.md
 
 Pre-flight:
 - `convolve._UNSET` is a private module-level `object()` sentinel; users
   passing it explicitly should NOT fire deprecation (it equals the default).
-- C3 message-regex filter targets the silent-fallback DeprecationWarning at
-  convolve.py:1140-1147; it MUST NOT silence the new C1 kwarg deprecations
+- The message-regex filter targets the silent-fallback DeprecationWarning in
+  convolve.py; it MUST NOT silence the new kwarg deprecations
   (different phrasing — `r_blend_strength=` vs `layered_gather=True
   requested ... falling back`).
-- This file ALSO stamps the silent-fallback regex filter (per C3 pattern)
+- This file ALSO stamps the silent-fallback regex filter (same pattern)
   because some probes deliberately exercise the fallback branch with no
   depth_m to surface stacklevel + polarity bugs.
 """
@@ -51,7 +46,7 @@ from summicron.render.convolve import render
 
 
 def _tiny_tensor(R=4, D=4, ksize=33, with_object_distances=True, sigma=4.0):
-    """Minimal valid tensor with S2 delta guard at d=0.
+    """Minimal valid tensor with a delta guard at d=0.
 
     Mirrors test_p1_10_4_hostile.py::_tiny_tensor.
     """
@@ -92,7 +87,7 @@ def _tiny_defocus(H=32, W=32, fill=0.3):
 
 
 def _kwarg_dep_warnings(record_list, kwarg_name):
-    """Filter recorded warnings for the C1 kwarg-deprecation message
+    """Filter recorded warnings for the kwarg-deprecation message
     (NOT the silent-fallback message)."""
     return [
         w for w in record_list
@@ -130,7 +125,7 @@ def _silent_fallback_warnings(record_list):
 
 class TestNoDeprecationOnDefaultCall:
     """The default-call path (`render(img, tensor, depth_m=...)`) must
-    produce ZERO C1 kwarg deprecation warnings. The silent-fallback
+    produce ZERO kwarg deprecation warnings. The silent-fallback
     warning is a separate concern (filterwarnings-stamped above)."""
 
     def test_no_kwargs_passed_no_kwarg_dep(self):
@@ -177,7 +172,7 @@ class TestNoDeprecationOnDefaultCall:
 
 
 class TestLastLayeredBrightMaskGone:
-    """C2 deletion: both `globals()["_LAST_LAYERED_BRIGHT_MASK"] = ...`
+    """Deletion: both `globals()["_LAST_LAYERED_BRIGHT_MASK"] = ...`
     assignments must be gone, AND no test or production source should
     import / globals-access the symbol."""
 
@@ -224,7 +219,7 @@ class TestLastLayeredBrightMaskGone:
     def test_no_prod_file_references_symbol_outside_doc_comments(self):
         """Production code must not use `_LAST_LAYERED_BRIGHT_MASK` as
         an active symbol. The convolve.py file mentions it ONLY in
-        deletion-history comments (P1.10.5 C2 marker)."""
+        deletion-history comments."""
         prod_root = Path(__file__).resolve().parent.parent.parent / "summicron"
         offenders = []
         for path in prod_root.rglob("*.py"):
@@ -247,7 +242,7 @@ class TestLastLayeredBrightMaskGone:
 
 
 # ---------------------------------------------------------------------------
-# Category 6 — Wrong-polarity fixture (Post-mortem 1 mandate)
+# Category 6: Wrong-polarity fixture (required wrong-polarity probe)
 # ---------------------------------------------------------------------------
 
 

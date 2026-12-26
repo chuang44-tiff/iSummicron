@@ -1,6 +1,6 @@
-"""S33 Tier B WP3: the --engine switch (names, refusals, ON note, CLI contract).
+"""The --engine switch (names, refusals, ON note, CLI contract).
 
-Small synthetic frames only; no runs/ and no IMG_6915.
+Small synthetic frames only; no runs/ and no bench photo.
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Measured input-tone LUT for ``--tonemap input-lut`` (S1 tone fix G).
+"""Measured input-tone LUT for ``--tonemap input-lut``.
 
 The iPhone Portrait HEIC carries an SDR base and an HDR gain map. The pair
 (``expandToHDR`` image, base SDR image) *is* the Apple tone mapping; this module
@@ -6,7 +6,6 @@ fits a monotone luma LUT ``H -> S`` from that pair and applies it to the render
 buffer, so the render reproduces the input's OWN SDR tone. No curve is authored.
 
 numpy only (no Quartz); importable on any platform.
-Spec: ``doc/plan/phase2/section20_depth-diopter/locked-spec-S1-plumbing-tone.md`` s4.
 """
 from __future__ import annotations
 
@@ -44,7 +43,7 @@ def _srgb_encode(linear: np.ndarray) -> np.ndarray:
 
 
 def _prep(hdr, sdr, hmax):
-    """Shared binning for the LUT and saturation fits (byte-exact, WP5).
+    """Shared binning for the LUT and saturation fits (byte-exact).
 
     Returns ``(hy, sy, edges, bins)`` where ``bins[i]`` (i = 1..64) holds the
     flat pixel indices, in ascending pixel order, of
@@ -122,7 +121,7 @@ def _identity_sat() -> tuple[np.ndarray, np.ndarray]:
 
 
 def fit_input_sat(hdr_lin: np.ndarray, sdr_lin: np.ndarray, _bins=None) -> tuple[np.ndarray, np.ndarray]:
-    """Fit the per-luma-bin saturation scale ``(kx, kk)`` (rev 3, C3).
+    """Fit the per-luma-bin saturation scale ``(kx, kk)``.
 
     Apple's HDR->SDR mapping is not luma-only: the SDR base is ~15% less
     saturated than the HDR expansion. Per luma bin (same bins/rules as
@@ -214,7 +213,7 @@ def apply_input_lut(
     finalize path. Negatives clamp to 0 (FFT ringing); NaN -> 0, +Inf -> large
     finite so the result is always finite.
 
-    ``sat=(kx, kk)`` (from :func:`fit_input_sat`) adds the rev 3 chroma
+    ``sat=(kx, kk)`` (from :func:`fit_input_sat`) adds the chroma
     correction: unit-luma ratios ``r = rgb / Y`` become
     ``max(1 + k(Y) * (r - 1), 0)`` (``k`` interpolated in log Y), the colour is
     scaled to ``LUT(Y)`` and its luma restored per pixel. ``sat=None`` is the

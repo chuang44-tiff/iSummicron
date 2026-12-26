@@ -1,4 +1,4 @@
-"""s41: the page's clampXsize() must restore the user's export size after a capped lens (node-driven).
+"""The page's clampXsize() must restore the user's export size after a capped lens (node-driven).
 
 The real source lines (``lens``, ``lensOverCap``, ``clampXsize``) are cut out of app.js and run in node
 against a stub state S. Skipped when node is absent.

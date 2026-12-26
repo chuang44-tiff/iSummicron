@@ -1,7 +1,7 @@
-"""CLI-1b C4 -- in-process canonical bench via ``RenderOptions.canonical_bench``.
+"""In-process canonical bench via ``RenderOptions.canonical_bench``.
 
 SLOW (real HEIC + Core Image). ``render_image(canonical_bench(...))`` must
-reproduce the pinned CLI md5s (G1 OFF / ON), surface non-zero diagnostics,
+reproduce the pinned CLI md5s (occlusion OFF / ON), surface non-zero diagnostics,
 plumb ``center_ssim`` (Q-a: ``== focus_fidelity['ssim_band']``), and ``return_linear``
 must not perturb the u8 output.
 """

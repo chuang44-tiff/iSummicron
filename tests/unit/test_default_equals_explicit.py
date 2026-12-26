@@ -2,7 +2,7 @@
 
 The default look (physical gain, l1 bright stamp, diopter mapping under
 LiDAR) must be byte-identical to spelling every flag out against the same
-shipped artifact. Compared on IMG_6915 (canonical flags) and on the kitchen
+shipped artifact. Compared on the bench photo (canonical flags) and on the kitchen
 image (flagless, HDR auto), for both lenses: JPEG md5 and ``output_linear``
 max abs difference 0.
 """
@@ -61,8 +61,8 @@ def test_default_equals_explicit(tmp_path, scene, lens):
 
 
 def test_front_focus_false_differs_from_default_on_front_scene(tmp_path):
-    """s35 REPIN negative control: the default is front_focus=True, so turning
-    it off must change the render on a scene with front pixels (kitchen tap
+    """Negative control: the default is front_focus=True, so turning it off
+    must change the render on a scene with front pixels (kitchen tap
     0.90 0.60 has 99 % of its pixels nearer than the focus)."""
     if sys.platform != "darwin":
         pytest.skip("needs macOS (HDR loader)")
@@ -81,7 +81,7 @@ def test_front_focus_false_differs_from_default_on_front_scene(tmp_path):
 
 
 def test_flip_defaults_are_tent_and_odd():
-    """s37 REPIN: RenderOptions flips both switches; render() keeps legacy (R11.5 O-7b)."""
+    """RenderOptions flips both switches; render() keeps legacy."""
     import inspect
 
     from summicron.render.api import RenderOptions
@@ -97,7 +97,7 @@ def test_flip_defaults_are_tent_and_odd():
 
 @pytest.mark.parametrize("switch", ["back_blend", "box_parity"])
 def test_legacy_switch_differs_from_default(tmp_path, switch):
-    """s37 REPIN negative control (one per switch): the default is tent + odd, so passing
+    """Negative control (one per switch): the default is tent + odd, so passing
     the legacy value of either switch must change the render on the kitchen image
     (tap 0.40 0.39, lens 35, 2048 px)."""
     if sys.platform != "darwin":

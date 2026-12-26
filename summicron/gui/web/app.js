@@ -192,6 +192,22 @@ const FOC = (() => {
   return { next, click, keyArms, wheelFactor, WHEEL_K, WHEEL_CLAMP };
 })();
 /* </input-logic> */
+/* <limit-logic> What this Mac's memory allows, and which crash sentence applies. Pure: no DOM, no strings. */
+const LIM = (() => {
+  /* v: "full" | "4096" | "2048"; lensCap and memMax are 0 when there is none. 2048 is always offered. */
+  function allowed(v, longEdge, lensCap, memMax) {
+    if (v === "2048") return true;
+    if (lensCap && longEdge > lensCap) return false;
+    return !(memMax && (v === "full" ? longEdge : +v) > memMax);
+  }
+  const pick = (want, longEdge, lensCap, memMax) =>
+    allowed(want, longEdge, lensCap, memMax) ? want : allowed("4096", longEdge, lensCap, memMax) ? "4096" : "2048";
+  /* the renderer (guard) or the automatic start (memory-cap) made this render smaller on a memory-limited Mac */
+  const memoryReduced = (R, memMax) => !!(memMax && R && R.scale < 0.999 && (R.reducedBy === "guard" || R.reducedBy === "memory-cap"));
+  const crashId = (hasPicture) => (hasPicture ? "S-ERR-INTERNAL" : "S-ERR-INTERNAL-FIRST");
+  return { allowed, pick, memoryReduced, crashId };
+})();
+/* </limit-logic> */
 const url = (u) => u; /* image URLs arrive from the bridge and are used as given */
 
 /* ================= 3. state ================= */
@@ -205,7 +221,7 @@ const S = {
   armed: false, /* one focus pick is armed (button or key A); never on by itself */
   autoOff: false, /* Esc cancelled the automatic full size: it waits for the next tap, lens switch or opened photo */
   barDone: 0, /* until this time the bar shows 100 % for the run that just finished */
-  fmode: "auto", fsNoFit: false, retried: {}, ended: new Set(), lastFullTime: null,
+  fmode: "auto", fsNoFit: false, noFit: "", retried: {}, ended: new Set(), lastFullTime: null,
   view: { z: 0, cx: 0.5, cy: 0.5 }, /* z: device px per full-size px; 0 is Fit; cx, cy: view centre as fractions of the frame */
   rings: false, surround: 0, railOn: true,
   problem: null, took: null, notes: [], unknown: 0,
@@ -218,7 +234,9 @@ const lens = () => S.lenses.find((l) => l.id === S.lensId) || null;
 /* a coarse-tensor lens carries maxLongEdge (2048): above it a photo renders at that size only */
 const lensOverCap = () => { const l = lens(); return !!(l && l.maxLongEdge && S.photo && Math.max(S.photo.w, S.photo.h) > l.maxLongEdge); };
 /* xwant is the size the user picked; a capped lens shows 2048, and any other lens restores the pick */
-function clampXsize() { S.xsize = lensOverCap() ? "2048" : S.xwant; }
+const memMax = () => (S.photo && S.photo.memMaxPx) || 0;
+const sizeAllowed = (v) => { const l = lens(); return LIM.allowed(v, S.photo ? Math.max(S.photo.w, S.photo.h) : 0, (l && l.maxLongEdge) || 0, memMax()); };
+function clampXsize() { S.xsize = lensOverCap() ? "2048" : S.xwant; if (S.photo && S.photo.memMaxPx) S.xsize = LIM.pick(S.xsize, Math.max(S.photo.w, S.photo.h), 0, S.photo.memMaxPx); }
 const fullMatch = () => { const r = S.full[S.lensId]; return r && eq(r.focus, S.focus) ? r : null; };
 /* the full-size result whose pixels the viewer can still fetch */
 const zoomFull = () => { const r = fullMatch(); return r && !deadJobs.has(r.jobId) ? r : null; };
@@ -526,7 +544,7 @@ function updateRail() {
   });
   /* focus readout */
   const fd = $("fdist"), fs = $("fsub"), fu = $("fused");
-  if (!S.photo || !S.focus) { fd.innerHTML = "&ndash;"; fd.className = "n none"; fs.textContent = S.photo ? plain("S-FOCUS-TAP") : ""; fu.innerHTML = ""; }
+  if (!S.photo || !S.focus) { fd.innerHTML = "&ndash;"; fd.className = "n none"; fs.textContent = S.photo ? plain(S.armed ? "S-ARMED-HINT" : S.missed ? "S-FOCUS-PRESS-FIRST" : "S-FOCUS-PRESS") : ""; fu.innerHTML = ""; }
   else if (S.depthM === null) { fd.innerHTML = "&ndash;"; fd.className = "n none"; fs.textContent = plain("S-FOCUS-NODEPTH"); }
   else if (typeof S.depthM === "number") { fd.className = "n"; fd.innerHTML = esc(dist(S.depthM)) + '<span class="u">m</span>'; fs.textContent = plain("S-FOCUS-SUB"); }
   else { fd.className = "n"; }
@@ -536,11 +554,13 @@ function updateRail() {
     fu.innerHTML = "<span>" + esc(STR["S-FOCUS-USED"]) + '</span><span class="n">' + esc(dist(S.anchor.m)) + '<span class="u">m</span></span>';
   } else fu.innerHTML = "";
   const fb = $("fset"); fb.disabled = !S.photo; fb.setAttribute("aria-pressed", String(S.armed));
+  if (S.armed && S.focus) fs.textContent = plain("S-FOCUS-REPICK"); /* choosing a new spot: the old distance stays until the click */
+  document.body.classList.toggle("nofocus", !!S.photo && !S.focus);
   updateExport();
 }
 /* --- the focus button: arms ONE focus pick; nothing else ever sets the focus by a plain click --- */
 function setArmed(on) {
-  S.armed = !!on && !!S.photo;
+  S.armed = !!on && !!S.photo; S.missed = false; document.body.classList.remove("missed");
   document.body.classList.toggle("armed", S.armed);
   updateRail(); updateStatus();
 }
@@ -597,12 +617,13 @@ function baseMessage() {
   if (S.autoAt && S.autoAt > now()) return { h: fmt("S-FS-COUNTDOWN", { n: PROG.countdown(S.autoAt - now()) }) };
   const R = sr();
   if (R && R.reducedBy === "lens-limit") return { h: fmt("S-FS-LENSLIMIT", { px: Math.max(R.w, R.h) }) }; /* outranks TOOSMALL */
-  if (R && R.scale < 0.999 && Math.max(R.w, R.h) < 4096) return { h: fmt("S-FS-TOOSMALL") };
+  if (LIM.memoryReduced(R, memMax())) return { h: fmt("S-FS-MEMSMALL", { px: Math.max(R.w, R.h) }) };
+  if (R && R.scale < 0.999 && Math.max(R.w, R.h) < 4096) return { h: fmt(memMax() ? "S-FS-TOOSMALL-MEM" : "S-FS-TOOSMALL") };
   if (R && R.reducedBy === "memory-cap") return { h: fmt("S-FS-CAPHINT") };
   if (S.noFullAsset) return { h: fmt("S-DEMO-NOFULL") };
   if (S.fsNoFit && !R) return { h: fmt("S-FS-PRESSF") };
   if (S.rings) return { h: fmt("S-RINGS-ON") };
-  if (S.photo && !S.focus) return { h: fmt("S-FOCUS-PRESS") };
+  if (S.photo && !S.focus) return { h: fmt(S.missed ? "S-FOCUS-PRESS-FIRST" : "S-FOCUS-PRESS") };
   if (S.took) {
     if (S.took.kind === "full" && S.took.px) return { h: fmt("S-FS-READY-REDUCED", { px: S.took.px, s: secs(S.took.s) }) };
     return { h: fmt(S.took.kind === "full" ? "S-FS-READY" : "S-PREVIEW-TOOK", { s: secs(S.took.s) }) };
@@ -663,7 +684,7 @@ function zoomCaption() {
   const r = zoomFull(), z = S.view.z;
   if (z > 0 && !r) {
     const p = pickPicture(); /* a stale-picture warning (the grade line) outranks the preview-pixels caption */
-    return p && p.kind.indexOf("stale") === 0 ? "" : "<div>" + esc(STR["S-ZOOM-PREVIEW"]) + "</div>";
+    return p && p.kind.indexOf("stale") === 0 ? "" : "<div>" + esc(STR[memMax() ? "S-ZOOM-PREVIEW-MEM" : "S-ZOOM-PREVIEW"]) + "</div>";
   }
   if (r && r.scale < 0.999) {
     const cap = r.reducedBy === "lens-limit" ? "<div>" + fmt("S-FS-LENSLIMIT", { px: Math.max(r.w, r.h) }) + "</div>" : "";
@@ -735,11 +756,11 @@ function updateExport() {
   $("xsum").innerHTML = l ? fmt("S-X-SUMMARY", { focal: l.focalMm, n: fnum(l.fNumber), dist: S.depthM ? dist(S.depthM) : "" }).replace(/ f\/(?=,)/, "") : "";
   const lim = lensOverCap();
   $("xseg").innerHTML = [["full", "S-X-FULL"], ["4096", "S-X-4096"], ["2048", "S-X-2048"]].map(([v, id]) => {
-    const off = lim && v !== "2048";
-    return '<button type="button" role="radio" data-v="' + v + '" aria-checked="' + (S.xsize === v) + '"' + (off ? " disabled" : "") + ' title="' + esc(plain(off ? "T-SEG-LENSLIMIT" : "T-SEG")) + '">' + esc(STR[id]) + "</button>";
+    const off = !sizeAllowed(v);
+    return '<button type="button" role="radio" data-v="' + v + '" aria-checked="' + (S.xsize === v) + '"' + (off ? " disabled" : "") + ' title="' + esc(plain(off ? (lim ? "T-SEG-LENSLIMIT" : "T-SEG-MEMLIMIT") : "T-SEG")) + '">' + esc(STR[id]) + "</button>";
   }).join("");
   $("xseg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { if (b.disabled) return; S.xsize = S.xwant = b.dataset.v; updateExport(); }));
-  $("xedge").innerHTML = fmt("S-X-LONGEDGE", { px: longEdge() });
+  $("xedge").innerHTML = fmt("S-X-LONGEDGE", { px: longEdge() }) + (memMax() && !lim ? "<br>" + fmt("S-X-MEMLIMIT", { px: memMax() }) : "");
   const held = S.photo && S.focus && heldForExport();
   let hh = fmt(held ? "S-X-HELD" : "S-X-NEW");
   if (srStale() === "focus" || (S.photo && S.focus && pickPicture() && pickPicture().kind.indexOf("stale") === 0)) hh += " " + fmt("S-X-STALE");
@@ -860,7 +881,7 @@ async function loadLenses() {
 }
 function selectLens(id) {
   if (id === S.lensId || !lensById(id)) return;
-  userAction(); S.lensId = id; S.autoOff = false; clampXsize();
+  userAction(); S.lensId = id; S.autoOff = false; S.noFit = ""; clampXsize();
   const P = S.prev[id];
   if (S.photo && S.focus && !(P && eq(P.focus, S.focus))) schedulePreview(0); else scheduleAuto();
   drawAll();
@@ -904,20 +925,24 @@ function startFullNow(size, exact, prev) {
   const run = PROG.inherit(stampRun({ kind: "full", jobId: null, lensId: S.lensId, focus: S.focus.slice(), t0: now(), stage: "read-photo", size, exact: !!exact, bg: size === "auto" }, size), prev);
   S.run = run;
   B.startFullSize({ imageId: S.photo.imageId, lensId: run.lensId, focusXY: run.focus, size, exact: !!exact, forExport: false }).then((r) => {
-    if (r && r.error) { jobEnded(run); showError({ kind: r.error }); updateStatus(); return; }
+    if (r && r.error) { refused(run); jobEnded(run); showError({ kind: r.error }); updateStatus(); return; }
     if (!r || r.jobId == null) {
-      jobEnded(run);
-      if (size === "auto") S.fsNoFit = true; else showError({ kind: "internal" });
+      refused(run); jobEnded(run);
+      if (size !== "auto") showError({ kind: "internal" });
       updateStatus(); return;
     }
     run.jobId = r.jobId; if (run.cancelNow) B.cancel(run.jobId).catch(() => {});
-  }).catch((e) => { jobEnded(run); showError({ kind: "internal", exc: (e && e.name) || "Error" }); });
+  }).catch((e) => { refused(run); jobEnded(run); showError({ kind: "internal", exc: (e && e.name) || "Error" }); });
   updateRail(); updateStatus();
 }
+/* An automatic full size that failed (run.bg, kept by its retries). Call before anything that schedules the next automatic
+   start, or the countdown repeats for ever. A stopped or replaced run is not a failure. */
+function refused(run) { if (run.bg && !run.stopReq) { S.fsNoFit = true; S.noFit = [run.lensId, run.focus].join(); } }
 function scheduleAuto() {
   cancelAuto();
   if (S.fmode !== "auto" || S.autoOff || !S.photo || !S.focus || S.run) return;
   if (fullMatch() || S.pendingPrev || S.pvTimer) return;
+  if (S.noFit === [S.lensId, S.focus].join()) return; /* already refused: the status says to press F */
   const P = S.prev[S.lensId]; if (!(P && eq(P.focus, S.focus))) return;
   S.autoAt = now() + 3000; /* the status line counts down to it (3, 2, 1) */
   S.autoTimer = setTimeout(() => { S.autoAt = 0; if (!S.run && !fullMatch()) startFull("auto"); else updateStatus(); }, 3000);
@@ -947,7 +972,7 @@ function showError(e) {
   else if (k === "unreadable") S.problem = fmt("S-UNREADABLE");
   else if (k === "no-depth") S.problem = fmt("S-NODEPTH-1") + " " + fmt("S-NODEPTH-2");
   else if (k === "bad-input") S.problem = fmt("S-ERR-BADINPUT");
-  else { S.problem = fmt("S-ERR-INTERNAL"); internal = true; }
+  else { S.problem = fmt(LIM.crashId(!!(S.lastPrev || S.lastFull))); internal = true; }
   /* the exception class name goes into the log line only */
   logLine(internal ? fmt("S-LOG-ERR-INTERNAL", { exc: e.exc || "Error" }) : S.problem); updateStatus();
 }
@@ -974,7 +999,7 @@ async function onDone(evt, run) {
   /* full size or export */
   const R = { jobId: evt.jobId, lensId: run.lensId, focus: run.focus, w: evt.w, h: evt.h, scale: evt.scale != null ? evt.scale : 1,
     anchorM: evt.anchorM, reducedBy: evt.reducedBy || null, settings: evt.settings || {}, elapsedS: elapsed };
-  if (evt.demoNoFull || (!evt.w && !evt.h)) { S.noFullAsset = true; S.run = null; afterEnd(); return; }
+  if (evt.demoNoFull || (!evt.w && !evt.h)) { S.noFullAsset = true; refused(run); S.run = null; afterEnd(); return; }
   learnIt();
   S.full[run.lensId] = R; S.lastFull = R;
   if (R.anchorM != null) S.anchor = { focus: run.focus, m: R.anchorM };
@@ -1032,6 +1057,7 @@ function handleEvent(evt) {
     jobEnded(run); updateAll(); return;
   }
   if (evt.type === "error") {
+    if (run.kind === "full" && run.stopReq) { jobEnded(run); updateAll(); return; } /* stopped or replaced: as if cancelled */
     const k = evt.kind;
     if (k === "memory" && evt.suggestionPx && run.kind !== "preview" && !run.retried && !S.retried[run.jobId]) {
       S.retried[run.jobId] = true;
@@ -1044,14 +1070,14 @@ function handleEvent(evt) {
     }
     if (k === "tiled-refused" && !run.exact) {
       logLine(fmt("S-LOG-EXACT-RETRY")); S.run = null;
-      if (run.kind === "preview") startPreviewNow(true); else if (run.kind === "full") startFullNow(run.size, true);
+      if (run.kind === "preview") startPreviewNow(true); else if (run.kind === "full") { startFullNow(run.size, true); S.run.bg = run.bg; } /* run.size can be a retry's px */
       else startExportJob({ row: run.row, size: run.exportSize, exact: true, lensId: run.lensId, focus: run.focus });
       return;
     }
     if (run.row) run.row.state = "failed";
     if (k === "tiled-refused") { S.problem = fmt("S-ERR-INTERNAL"); logLine(fmt("S-LOG-ERR-INTERNAL", { exc: evt.exc || "Error" })); }
     else showError(evt);
-    jobEnded(run); updateAll();
+    refused(run); jobEnded(run); updateAll();
   }
 }
 
@@ -1076,10 +1102,10 @@ async function openPath(path) {
   if (S.run && S.run.kind !== "export" && S.run.jobId != null) B.cancel(S.run.jobId).catch(() => {});
   if (S.run && S.run.kind !== "export") S.run = null;
   lastTap = null;
-  S.photo = { imageId: r.imageId, name: r.name || base, w: r.w, h: r.h, originalUrl: r.originalUrl };
+  S.photo = { imageId: r.imageId, name: r.name || base, w: r.w, h: r.h, originalUrl: r.originalUrl, memMaxPx: r.memMaxPx || 0 };
   S.emptyMode = null; S.focus = null; S.depthM = undefined; S.anchor = null; S.autoOff = false; setArmed(false);
   S.prev = {}; S.lastPrev = null; S.full = {}; S.lastFull = null; S.took = null; S.problem = null;
-  S.view = { z: 0, cx: 0.5, cy: 0.5 }; S.noFullAsset = false; S.fsNoFit = false; S.pendingPrev = false; S.pendingFull = null; S.retried = {};
+  S.view = { z: 0, cx: 0.5, cy: 0.5 }; S.noFullAsset = false; S.fsNoFit = false; S.noFit = ""; S.pendingPrev = false; S.pendingFull = null; S.retried = {};
   tiles.clear(); failCount.clear(); deadJobs.clear(); S.pbox = null;
   document.title = S.photo.name;
   picWanted = null; layout(); showPicture();
@@ -1088,7 +1114,7 @@ async function openPath(path) {
 /* --- focus --- */
 let focusSeq = 0;
 function setFocus(fx, fy, noPreview) {
-  userAction(); S.autoOff = false;
+  userAction(); S.autoOff = false; S.noFit = "";
   S.focus = [clamp(fx, 0, 1), clamp(fy, 0, 1)]; S.depthM = S.depthM === undefined ? undefined : S.depthM;
   const f = S.focus.slice(), seq = ++focusSeq;
   B.focusInfo(S.photo.imageId, f[0], f[1]).then((r) => {
@@ -1181,6 +1207,7 @@ function onTap(e) {
     lastTap = null; setArmed(false); setFocus(img[0], img[1]); return;
   }
   if (c.action === "zoom") { lastTap = null; toggleZoom({ img, box }); return; }
+  if (!S.focus) { S.missed = true; document.body.classList.add("missed"); updateRail(); updateStatus(); } /* before the first focus only: point at the button; nothing arms, nothing renders */
   lastTap = { t: tNow, x: e.clientX, y: e.clientY }; /* a plain click while not armed does nothing but time a possible double-click */
 }
 function bindPhoto() {

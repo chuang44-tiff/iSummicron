@@ -1,6 +1,6 @@
 """Unit tests for summicron.depth.estimate (Day 5 depth-based defocus).
 
-Tests S8, S9, S10 from the spec. No OpenCV. Float32 throughout.
+Flat depth, gradient depth and estimate_depth post-processing. No OpenCV. Float32 throughout.
 """
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import pytest
 
 
 # ---------------------------------------------------------------------------
-# S8: Flat depth map -> near-zero defocus
+# Flat depth map -> near-zero defocus
 # ---------------------------------------------------------------------------
 
 class TestBuildDepthDefocusMap:
-    """Tests for build_depth_defocus_map (S4)."""
+    """Tests for build_depth_defocus_map."""
 
     def test_flat_depth_returns_near_zero_defocus(self):
-        """S8: constant depth 0.5 everywhere -> max defocus < 0.02."""
+        """Constant depth 0.5 everywhere -> max defocus < 0.02."""
         from summicron.depth.estimate import build_depth_defocus_map
 
         depth = np.full((100, 100), 0.5, dtype=np.float32)
@@ -44,14 +44,14 @@ class TestBuildDepthDefocusMap:
 
 
 # ---------------------------------------------------------------------------
-# S9: Gradient depth map -> defocus increases away from anchor
+# Gradient depth map -> defocus increases away from anchor
 # ---------------------------------------------------------------------------
 
 class TestGradientDefocus:
-    """Tests for gradient depth -> defocus pattern (S9)."""
+    """Tests for gradient depth -> defocus pattern ."""
 
     def test_gradient_defocus_increases_from_anchor(self):
-        """S9: linear 0->1 left-to-right, anchor near left -> defocus grows rightward."""
+        """Linear 0->1 left-to-right, anchor near left -> defocus grows rightward."""
         from summicron.depth.estimate import (
             build_depth_defocus_map,
             find_anchor_depth,
@@ -93,11 +93,11 @@ class TestGradientDefocus:
 
 
 # ---------------------------------------------------------------------------
-# S10: estimate_depth post-processing with synthetic input (mock-based)
+# estimate_depth post-processing with synthetic input (mock-based)
 # ---------------------------------------------------------------------------
 
 class TestEstimateDepthPostProcessing:
-    """S10: Test estimate_depth output shape and range via mock pipeline."""
+    """Test estimate_depth output shape and range via mock pipeline."""
 
     def test_estimate_depth_shape_and_range(self, monkeypatch):
         """Mock the HF pipeline and verify post-processing produces correct
@@ -156,7 +156,7 @@ class TestEstimateDepthPostProcessing:
 
 
 # ---------------------------------------------------------------------------
-# S3: find_anchor_depth
+# find_anchor_depth
 # ---------------------------------------------------------------------------
 
 class TestFindAnchorDepth:
@@ -179,7 +179,7 @@ class TestFindAnchorDepth:
 
 
 # ---------------------------------------------------------------------------
-# S7: estimate_and_build_defocus convenience wrapper
+# estimate_and_build_defocus convenience wrapper
 # ---------------------------------------------------------------------------
 
 class TestEstimateAndBuildDefocus:

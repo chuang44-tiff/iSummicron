@@ -1,19 +1,17 @@
-"""P1.10.4 C4a — Basis-mode ring-artifact suppression coverage.
+"""Basis-mode ring-artifact suppression coverage.
 
-Ports G9 envelope check from killswitch file (deleted in C4b) so
-ring-artifact suppression coverage survives slab path deletion.
-
-Locked spec: doc/plan/phase1/section18/locked-spec-P1_10_4.md § 9 + § 11.
+Ports the second-derivative envelope check from the deleted kill-switch test
+file so ring-artifact suppression coverage survives the slab path deletion.
 
 Source ported (verbatim envelope assertion):
-  tests/unit/test_radial_blend_mode_killswitch.py:211-258
+  tests/unit/test_radial_blend_mode_killswitch.py
   (TestG9XfailFlip.test_gradient_second_derivative_bounded_basis_mode)
 
 The original sibling was an `xfail-strict` that flipped to xpass once the
 per-pixel basis blend removed the slab-boundary discontinuity at its source.
-With slab now the deleted foil and basis the SOLE render kernel (P1.10.4
-C3a, SHA `75a1f51`), this test is XFAIL-strict (regression-tracking marker —
-see xfail reason for details).
+With the slab path deleted and basis the SOLE render kernel (commit
+`75a1f51`), this test is XFAIL-strict (regression-tracking marker; see the
+xfail reason for details).
 """
 from __future__ import annotations
 
@@ -33,7 +31,7 @@ def _make_gaussian_tensor(R=4, D=4, ksize=33, sigma=4.0):
     g = np.exp(-((yy - cy) ** 2 + (xx - cx) ** 2) / (2.0 * sigma * sigma))
     g = g.astype(np.float32) / g.sum()
     kernels = np.tile(g[None, None, :, :], (R, D, 1, 1))
-    # Pure delta at d=0 to mirror S2 guard semantics.
+    # Pure delta at d=0 to mirror the delta guard semantics.
     delta = np.zeros((ksize, ksize), dtype=np.float32)
     delta[cy, cx] = 1.0
     kernels[:, 0] = delta
@@ -65,7 +63,7 @@ def test_gradient_second_derivative_bounded_basis_mode():
 
     Load-bearing ring-artifact suppression assertion: per-pixel basis blend
     must remove slab-boundary discontinuity at its source. Verbatim envelope
-    from the original G9 sibling (killswitch line 253).
+    from the original sibling test.
     """
     sz = 256
     cy, cx = sz // 2, sz // 2

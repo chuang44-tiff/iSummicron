@@ -1,6 +1,5 @@
-"""P1.10 region-aware bright-pass — unit tests T1-T7.
+"""Region-aware bright-pass unit tests T1-T7.
 
-Spec: ``doc/plan/phase1/section16/locked-spec-P1_10.md`` § 7.
 
 T1: kill-switch bit-identity (region_size=0 → bare smoothstep).
 T2: flat-bright suppression (top-hat suppresses uniform bright).
@@ -38,7 +37,7 @@ def _blur_tensor(k: int = 33) -> dict:
 
 
 def _inline_smoothstep(lum: np.ndarray, T: float, K: float) -> np.ndarray:
-    """Reference: the inline smoothstep formula that lived at L880 pre-P1.10."""
+    """Reference: the inline smoothstep formula used before region gating."""
     bw = np.clip((lum - (T - K)) / (2.0 * K + 1e-12), 0.0, 1.0)
     bw = bw * bw * (3.0 - 2.0 * bw)
     return bw.astype(np.float32)

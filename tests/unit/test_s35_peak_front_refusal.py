@@ -1,5 +1,5 @@
-"""OB-16 ruling A (user 2026-12-02, RULINGS STOP-EYE item 7): the peak bright
-stamp is refused when the front pass runs.
+"""The peak bright stamp is refused when the front pass runs.
+
 
 (a) the pure helper truth table; (b) direct render() on all engines, before
 any gather; (c) the API on the kitchen (slow); (d) the CLI one-line exit 2;

@@ -1,7 +1,8 @@
-"""Unit tests for the GUI anchor picker (P1.10).
+"""Unit tests for the GUI anchor picker.
 
-Covers gates G1, G3, G4, G5, G6. G2 is manual; G7 (clean exit) and G8 (ruff)
-are process gates not testable here.
+Covers the identity contract, co-planar gating, idempotent emitter and
+no-import-side-effect checks. The manual check, clean exit and ruff are not
+testable here.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from summicron.tools.anchor_picker import (
 )
 
 
-# --- G5: idempotent emitter ------------------------------------------------
+# --- idempotent emitter ------------------------------------------------
 
 def test_command_emitter_idempotent():
     a = emit_canonical_command("iphoneImage/IMG_6651.HEIC", 0.5, 0.75)
@@ -42,10 +43,10 @@ def test_canonical_template_constant_keys():
     assert "{Y:.4f}" in CANONICAL_TEMPLATE
 
 
-# --- G1: identity contract for the canonical pixel -------------------------
+# --- identity contract for the canonical pixel -------------------------
 
 def test_focus_xy_identity_for_canonical_pixel():
-    # IMG_6651.HEIC storage: W=4284, H=5712. Canonical anchor (0.5, 0.75).
+    # Test photo storage: W=4284, H=5712. Canonical anchor (0.5, 0.75).
     x_norm, y_norm = _normalize_click(2142.0, 4284.0, 4284, 5712)
     assert pytest.approx(x_norm, abs=1e-9) == 0.5
     assert pytest.approx(y_norm, abs=1e-9) == 0.75
@@ -53,7 +54,7 @@ def test_focus_xy_identity_for_canonical_pixel():
     assert "--focus-xy 0.5000 0.7500" in cmd
 
 
-# --- G3, G4: depth probe co-planar gating ----------------------------------
+# --- depth probe co-planar gating ----------------------------------
 
 def _make_depth(center_val: float, ring_val: float, h: int = 256, w: int = 256,
                 cx: int = 128, cy: int = 128) -> np.ndarray:
@@ -63,9 +64,8 @@ def _make_depth(center_val: float, ring_val: float, h: int = 256, w: int = 256,
 
 
 def test_depth_probe_flat_046_warns_per_spec():
-    """Flat 0.46m satisfies the co-planar rule per the LOCKED SPEC
+    """Flat 0.46m satisfies the co-planar rule
     (|center-annulus|<0.05 AND 0<center<1.0), so the warn IS expected.
-    The Coder task brief's inverse phrasing is a typo vs the spec; the spec wins.
     """
     depth = np.full((256, 256), 0.46, dtype=np.float32)
     out = probe_depth(depth, px=128, py=128)
@@ -87,7 +87,7 @@ def test_depth_probe_flat_zero_no_warn_when_lidar_missing():
 
 
 def test_depth_probe_coplanar_warn():
-    """G3: center 21px disk = 0.46m, annulus = 0.49m -> WARN."""
+    """Center 21px disk = 0.46m, annulus = 0.49m -> WARN."""
     depth = _make_depth(center_val=0.46, ring_val=0.49)
     out = probe_depth(depth, px=128, py=128)
     assert out["coplanar_warn"] is True
@@ -96,7 +96,7 @@ def test_depth_probe_coplanar_warn():
 
 
 def test_depth_probe_subject_isolated_no_warn():
-    """G4: center=0.46m, annulus=1.20m -> NO WARN."""
+    """Center=0.46m, annulus=1.20m -> NO WARN."""
     depth = _make_depth(center_val=0.46, ring_val=1.20)
     out = probe_depth(depth, px=128, py=128)
     assert out["coplanar_warn"] is False
@@ -109,7 +109,7 @@ def test_depth_probe_iqr_nonzero():
     assert out["iqr"] > 0.0
 
 
-# --- G6: no module-import side effects -------------------------------------
+# --- no module-import side effects -------------------------------------
 
 def test_module_import_no_backend():
     for name in list(sys.modules):

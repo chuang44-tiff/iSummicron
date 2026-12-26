@@ -86,7 +86,7 @@ class TestEnergyConservation:
 class TestMemoryGuard:
     """Images exceeding the byte-budget envelope must be rejected.
 
-    P1.audit Item 6: ``_memory_guard`` signature now takes a third ``d``
+    ``_memory_guard`` signature takes a third ``d``
     (D-axis size from the loaded tensor) for byte-budget projection.
     The 36 MP fast-path early-gate is preserved.
     """
@@ -97,9 +97,8 @@ class TestMemoryGuard:
             _memory_guard(7000, 7000, d=11)
 
     def test_acceptable_size(self):
-        # R-native-mem (locked-spec-mem.md §8): the honest estimator admits
-        # 4096x3072 D=11 (the old 6000x6000 D=1 case was deleted; its estimate
-        # is recorded in coder-mem-report.md).
+        # The honest estimator admits 4096x3072 D=11 (the old 6000x6000 D=1
+        # case was deleted).
         _memory_guard(4096, 3072, d=11)
 
 

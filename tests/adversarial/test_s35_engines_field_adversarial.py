@@ -1,8 +1,7 @@
-"""s35 Tier C adversarial (FIELD lens): the tiled and gpu engines keep field
+"""Adversarial (field dependence): the tiled and gpu engines keep field
 dependence for the FRONT layers.
 
-locked-spec-s35-engines.md §2.1 (Route A), §2.2, §2.7 (field dependence,
-forbidden list), §4 G-C4 / G-C5. The existing G-C4 test
+The existing bank test
 (``tests/unit/test_s35_front_bank.py``) compares engine and reference bank
 HASHES; both sides build through the same ``_build_basis_kernel`` /
 ``slab_bank`` lines, so a defect shared by both would hash equal. This file
@@ -845,12 +844,12 @@ def test_engine_geometry_centre_tile_end_clamps_seams_gpu():
 
 
 # ===========================================================================
-# Round 2 (after C7 / C7b / C6R / CF): the lazy row buffers, the omega row
-# helper, the front K from the kernel side, the holes skip of the front calls
+# Later additions: the lazy row buffers, the omega row helper, the front K
+# from the kernel side, the holes skip of the front calls
 # ===========================================================================
 #
-# 6. **Row <-> signed node pairing against an independent expectation.** C7b
-#    rebuilds row j's source weight through ``plan["omega_row"](j)`` (a
+# 6. **Row <-> signed node pairing against an independent expectation.** Row
+#    j's source weight is rebuilt through ``plan["omega_row"](j)`` (a
 #    closure over ``front_source_weight_row``) and the row buffers are a
 #    non-caching lazy dict. The reference shares ``_front_row_buffers`` with
 #    both engines, so a row-index slip there hashes equal and passes
@@ -861,17 +860,18 @@ def test_engine_geometry_centre_tile_end_clamps_seams_gpu():
 #    test's own ``rotate_renorm`` of node k's kernel, for every node 1..12,
 #    on the reference AND on the engine. A planted ``omega_row`` off-by-one
 #    must fail it.
-# 7. **pix_scale < 0.95** (the shipped regime; CF FIX-2 touched the front-K
-#    derivation): every banked front kernel equals ``scaled_kernel`` (zoom to
+# 7. **pix_scale < 0.95** (the shipped regime, where the front K is derived
+#    from a zoomed kernel): every banked front kernel equals
+#    ``scaled_kernel`` (zoom to
 #    K = round(31 ps) | 1) then ``rotate_renorm``; row 0 is the exact centred
 #    K x K delta; all 12 bins x 8 wedges x 13 rows x 4 kinds are banked; the
 #    corner comets still render inward; the ceilings hold.
-# 8. **Holes skip (C7b).** The front calls now skip the gather's holes path
+# 8. **Holes skip.** The front calls now skip the gather's holes path
 #    (tiled ``_skip_holes=True``, gpu ``_SKIP_HOLES`` context var). Forcing
 #    the old path must change nothing: every front-call ``acc_alpha`` is
 #    >= 0.02 inside its read region and the render equals the forced-holes
 #    render; a planted in-region hole is caught.
-# 9. **FIX-2 / FIX-3 contracts on the engines.** A front ``box`` that
+# 9. **Contracts on the engines.** A front ``box`` that
 #    disagrees with the kernel side is refused on every engine (never a
 #    clipped support); the tiled front call returns ``weight_sum`` zeroed
 #    outside its read region, equal to the gpu one.
@@ -921,7 +921,7 @@ NODE_LIGHTS = _field_lights(0.88)
 
 
 def _node_w(t, z):
-    """The Q2c plateau weights of one front depth (RULINGS 2026-11-17: a
+    """The plateau weights of one front depth (a
     depth exactly on node k is shared 0.5 / 0.5 by rows k - 1 and k; there
     is no depth that selects one node alone). Taken from the production
     partition: this check is about which KERNEL each row carries, not about
@@ -936,7 +936,7 @@ def _node_w(t, z):
 
 def node_scene(k):
     """Whole frame in front EXACTLY on traced node k + 1 (dp FRONT_DP[k]):
-    rows k and k + 1 share it (Q2c), so over k = 0..11 every row 0..12 is
+    rows k and k + 1 share it, so over k = 0..11 every row 0..12 is
     exercised; black image with 1-px unit lights."""
     img = np.zeros((H, W, 3), dtype=np.float32)
     for (y, x), _kind in NODE_LIGHTS:
@@ -946,8 +946,8 @@ def node_scene(k):
 
 
 def _node_alpha(t, dp):
-    """Front identity alpha of a front depth, rewritten from the ruled form
-    (Q2c-b): the BACK defocus curve at |dD| (piecewise linear over the back
+    """Front identity alpha of a front depth, rewritten from the formula:
+    the BACK defocus curve at |dD| (piecewise linear over the back
     nodes, linearly extrapolated past the last), alpha = cos^2(pi/2 *
     min(dmap / D_KNEE_LAYERED, 1)); it rides on row 0 (omega_0 = a + (1 -
     a) w_0, omega_j = (1 - a) w_j)."""
@@ -1016,7 +1016,7 @@ def _check_node_pairing(engine, nodes=range(F)):
     worst = []
     for k in nodes:
         # bright pass OFF here: row 0 (the focus delta) takes no stamp gain
-        # (the reproduced is_delta / S2 shortcut), rows >= 1 would, which
+        # (the reproduced is_delta shortcut), rows >= 1 would, which
         # only re-weights the mixture; the stamped bank is check 1's job.
         res = _render(engine, node_scene(k), bright_thresh=1e9)
         m = _measure(_lum(res), NODE_LIGHTS)
@@ -1068,7 +1068,7 @@ def test_planted_omega_row_off_by_one_is_caught(engine, monkeypatch):
 
 
 def test_front_source_weight_row_equals_the_stack_row():
-    """C7b: ``front_source_weight_row(j)`` is byte-equal to row j of
+    """``front_source_weight_row(j)`` is byte-equal to row j of
     ``front_source_weights`` for every row, including a_f outside [0, 1]
     (the clip) and a partial mask."""
     rng = np.random.default_rng(5)
@@ -1085,7 +1085,7 @@ def test_front_source_weight_row_equals_the_stack_row():
 
 
 def test_front_slab_weights_partition_per_signed_node():
-    """Per signed node (Q2c plateau partition, C7b in-place normalisation):
+    """Per signed node (plateau partition, in-place normalisation):
     a depth exactly on node k is shared 0.5 / 0.5 by rows k - 1 and k; at
     most three ADJACENT rows are non-zero anywhere; active pixels sum to 1;
     non-front and beyond pixels are all zero; the mean row index rises
@@ -1231,7 +1231,7 @@ def test_front_comets_inward_at_pix_scale_06_gpu():
 
 
 # ---------------------------------------------------------------------------
-# 8. holes skip of the front calls (C7b)
+# 8. holes skip of the front calls
 # ---------------------------------------------------------------------------
 
 def _holes_scene():
@@ -1244,7 +1244,7 @@ def _holes_scene():
 def _run_holes(engine, *, force_old, plant_hole=False):
     """Render with the front calls' gathers spied: record per call the
     INTENDED read region (before any plant) and the returned acc_alpha;
-    ``force_old`` runs the gathers with the holes path ON (pre-C7b)."""
+    ``force_old`` runs the gathers with the holes path ON (the old behaviour)."""
     rec = []
     if engine == "tiled":
         real = eng_mod.tiled_layered_gather
@@ -1330,13 +1330,13 @@ def test_planted_in_region_hole_is_caught():
 
 
 # ---------------------------------------------------------------------------
-# 9. FIX-2 / FIX-3 contracts on every engine
+# 9. box and weight_sum contracts on every engine
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("engine", ["reference", "tiled",
                                     pytest.param("gpu", marks=pytest.mark.gpu)])
 def test_front_box_metadata_mismatch_is_refused(engine):
-    """CF FIX-2: front ``box`` 29 with 31-sided kernels (a clipped support
+    """Front ``box`` 29 with 31-sided kernels (a clipped support
     if box were trusted) is a ValueError on every engine, never a render."""
     if engine == "gpu":
         _need_gpu()
@@ -1350,7 +1350,7 @@ def test_front_box_metadata_mismatch_is_refused(engine):
 @pytest.mark.parametrize("engine", ["tiled",
                                     pytest.param("gpu", marks=pytest.mark.gpu)])
 def test_front_weight_sum_zero_outside_region(engine):
-    """CF FIX-3: the front call's ``weight_sum`` is zero outside its read
+    """The front call's ``weight_sum`` is zero outside its read
     region (tiled and gpu alike) and positive on every region pixel that
     a banked unit reaches."""
     if engine == "gpu":
@@ -1383,14 +1383,14 @@ def test_front_weight_sum_zero_outside_region(engine):
 
 
 # ===========================================================================
-# Round 3 (after CF2): what rounds 1 and 2 left unproven
+# Later additions: what the checks above left unproven
 # ===========================================================================
 #
-# 10. **The planted field mutants on the GPU engine, at the Tier C ceilings.**
-#     Check 4 planted them on tiled only, against tier B; the gpu ceilings are
-#     10x looser (max e 1e-4, p99.9 1e-5). The same five mutants, planted
+# 10. **The planted field mutants on the GPU engine, at the TIERS["C"] ceilings.**
+#     Check 4 planted them on tiled only, against TIERS["B"]; the gpu ceilings
+#     are 10x looser (max e 1e-4, p99.9 1e-5). The same five mutants, planted
 #     through the ``gpu_front_call`` kwargs and the shared rotation, must fail
-#     tier C, and the corner-confined ones must trip the ANNULUS.
+#     TIERS["C"], and the corner-confined ones must trip the ANNULUS.
 # 11. **Portrait frame (H > W).** iSummicron renders iPhone Portrait photos;
 #     every earlier field check ran on the landscape 145 x 217. On 217 x 145:
 #     the independent bank check (all 13 rows x 12 bins x 8 wedges x 4 kinds)
@@ -1455,7 +1455,7 @@ def _render_planted(engine, scene, mut, *, rot_flip=False, small=True):
 
 
 # ---------------------------------------------------------------------------
-# 10. planted field mutants on gpu at tier C
+# 10. planted field mutants on gpu at the TIERS["C"] ceilings
 # ---------------------------------------------------------------------------
 
 @pytest.mark.gpu

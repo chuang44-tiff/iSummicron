@@ -1,4 +1,4 @@
-"""Adversarial: tone LUT numerics/polarity and diopter mapping polarity (S1)."""
+"""Adversarial: tone LUT numerics/polarity and diopter mapping polarity."""
 from __future__ import annotations
 
 import warnings

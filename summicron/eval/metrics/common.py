@@ -12,7 +12,7 @@ import numpy as np
 from scipy.ndimage import sobel
 
 
-# Ellipse-fit degeneracy thresholds (LOCKED SPEC §3).
+# Ellipse-fit degeneracy thresholds.
 MIN_SUPPORT_PX = 20
 MIN_MINOR_PX = 0.5
 ROI_THRESHOLD_FRAC = 0.1  # threshold = frac * ROI.max()

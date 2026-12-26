@@ -1,5 +1,5 @@
-"""s38 WP-A adversarial: ``--lens-key`` / ``--first-build`` identity, ``G-B-D0``, ``gates_pass``,
-the s38 transition-ceilings reader and public wording. Synthetic inputs and monkeypatching only
+"""Adversarial builder tests: ``--lens-key`` / ``--first-build`` identity, ``G-B-D0``, ``gates_pass``,
+the transition-ceilings reader and public wording. Synthetic inputs and monkeypatching only
 (no optiland, no ray trace).
 """
 from __future__ import annotations
@@ -16,17 +16,24 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.fixtures.lenses import PETZVAL_LENS, write_newlens
+
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_DIR = ROOT / "scripts" / "build_psf"
 BUILD_PY = BUILD_DIR / "build_raytrace_tensor.py"
 S38_DIR = ROOT / "scripts" / "s38"
-LENS_JSON = BUILD_DIR / "lenses" / "us2500046_fig2.json"
+LENS_JSON: Path          # an unpinned lens, written per module by _newlens_file
 LENS35_JSON = BUILD_DIR / "lenses" / "us3006249_ex2.json"
-P1_NPZ = ROOT / "runs" / "s38" / "tensor" / "psf_lenspetzval35_us2500046_fu0.4.npz"
 if not (BUILD_DIR / "_gates.py").is_file() or not S38_DIR.is_dir():
     pytest.skip("scripts/build_psf or scripts/s38 absent (release tree)", allow_module_level=True)
 sys.path.insert(0, str(BUILD_DIR))
 import _gates as g  # noqa: E402
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _newlens_file(tmp_path_factory):
+    global LENS_JSON
+    LENS_JSON = write_newlens(tmp_path_factory.mktemp("newlens"))
 
 FRONT = "0.1,0.2,0.3,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0"
 BACK_LIST = [0.1, 0.2, 0.3]
@@ -42,7 +49,7 @@ def pins(name):
     raise AssertionError(name)
 
 
-# These tests model the P1 state (petzval35 not yet pinned); since P3 the registry carries it.
+# The pin tables of lenses 35 and 50; "newlens" below is a lens that is not pinned.
 KP = {k: v for k, v in pins("KERNELS_SHA256").items() if k in ("35", "50")}
 FP = {k: v for k, v in pins("KERNELS_FRONT_SHA256").items() if k in ("35", "50")}
 
@@ -53,7 +60,7 @@ def delta_block(box=183, r=12):
     return d
 
 
-def fb_gates(key="petzval35", block=None, kernels_pins=None, front_pins=None):
+def fb_gates(key="newlens", block=None, kernels_pins=None, front_pins=None):
     return g.assemble_gb_gates(BACK_LIST, False, None, "a" * 64, "0" * 64, "b" * 64, key,
                                FP if front_pins is None else front_pins, first_build=True,
                                kernels_pins=KP if kernels_pins is None else kernels_pins,
@@ -73,9 +80,6 @@ def brt(monkeypatch):
     spec = importlib.util.spec_from_file_location("_s38_adv_build_raytrace_tensor", str(BUILD_PY))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    _real_pins = mod.read_artifact_pins
-    # P1 state: the builder sees the registry without the (since P3) shipped petzval35 entry
-    mod.read_artifact_pins = lambda name: {k: v for k, v in _real_pins(name).items() if k != "petzval35"}
     return mod
 
 
@@ -123,10 +127,10 @@ def test_adv_empty_or_wildcard_key_refused(key):
 
 
 def test_adv_case_variant_of_a_pinned_key_cannot_first_build():
-    kp = {**KP, "petzval35": "c" * 64}
-    fp = {**FP, "petzval35": "d" * 64}
+    kp = {**KP, "newlens": "c" * 64}
+    fp = {**FP, "newlens": "d" * 64}
     with pytest.raises(SystemExit):
-        g.check_lens_identity("Petzval35", "Petzval35", True, 2, True, kp, fp)
+        g.check_lens_identity("Newlens", "Newlens", True, 2, True, kp, fp)
 
 
 def test_adv_padded_key_refused_by_main(brt, monkeypatch, tmp_path):
@@ -157,34 +161,34 @@ def test_adv_first_build_without_key_refused_in_gates_and_main(brt, monkeypatch,
 @pytest.mark.parametrize("table", ["KERNELS_SHA256", "KERNELS_FRONT_SHA256", "FAR_NODE_SHA256"])
 def test_adv_first_build_refused_when_pinned_in_exactly_one_table(monkeypatch, table):
     kp, fp = dict(KP), dict(FP)
-    {"KERNELS_SHA256": kp, "KERNELS_FRONT_SHA256": fp}.get(table, {})["petzval35"] = "e" * 64
+    {"KERNELS_SHA256": kp, "KERNELS_FRONT_SHA256": fp}.get(table, {})["newlens"] = "e" * 64
     if table == "FAR_NODE_SHA256":
-        monkeypatch.setitem(g.FAR_NODE_SHA256, "petzval35", "e" * 64)
+        monkeypatch.setitem(g.FAR_NODE_SHA256, "newlens", "e" * 64)
     with pytest.raises(SystemExit, match="first-build refused"):
-        g.check_lens_identity("petzval35", "petzval35", True, 2, True, kp, fp)
+        g.check_lens_identity("newlens", "newlens", True, 2, True, kp, fp)
     with pytest.raises(SystemExit, match="first-build refused"):
         fb_gates(kernels_pins=kp, front_pins=fp)
 
 
 def test_adv_far_pinned_but_no_kernels_pin_is_a_stop(monkeypatch):
-    monkeypatch.setitem(g.FAR_NODE_SHA256, "petzval35", "e" * 64)
+    monkeypatch.setitem(g.FAR_NODE_SHA256, "newlens", "e" * 64)
     with pytest.raises(SystemExit, match="G-B STOP.*KERNELS_SHA256"):
-        g.check_lens_identity("petzval35", "petzval35", False, 2, True, KP, FP)
+        g.check_lens_identity("newlens", "newlens", False, 2, True, KP, FP)
 
 
 def test_adv_kernels_pinned_but_no_far_pin_is_a_stop_for_custom_back():
-    kp, fp = {**KP, "petzval35": "c" * 64}, {**FP, "petzval35": "d" * 64}
+    kp, fp = {**KP, "newlens": "c" * 64}, {**FP, "newlens": "d" * 64}
     with pytest.raises(SystemExit, match="FAR_NODE_SHA256"):
-        g.check_lens_identity("petzval35", "petzval35", False, 2, True, kp, fp)
+        g.check_lens_identity("newlens", "newlens", False, 2, True, kp, fp)
     with pytest.raises(SystemExit, match="G-B STOP"):
-        g.assemble_gb_gates(BACK_LIST, True, None, "a" * 64, "0" * 64, "d" * 64, "petzval35", fp,
+        g.assemble_gb_gates(BACK_LIST, True, None, "a" * 64, "0" * 64, "d" * 64, "newlens", fp,
                             kernels_pins=kp)
 
 
 def test_adv_assemble_first_build_needs_the_kernels_table():
     """A first build that omits kernels_pins must not be treated as 'no back pin exists'."""
     with pytest.raises((SystemExit, TypeError)):
-        g.assemble_gb_gates(BACK_LIST, False, None, "a" * 64, "0" * 64, "b" * 64, "petzval35", FP,
+        g.assemble_gb_gates(BACK_LIST, False, None, "a" * 64, "0" * 64, "b" * 64, "newlens", FP,
                             first_build=True, d0_block=delta_block())
 
 
@@ -197,7 +201,7 @@ def test_adv_shipped_key_never_first_builds_in_assemble(key, custom):
 
 
 def test_adv_miskeyed_35_with_custom_back_cannot_pass():
-    """Foreign (Petzval) bytes keyed '35': G-B is N/A under a custom list (s37 rule), so the
+    """Foreign (Petzval) bytes keyed '35': G-B is N/A under a custom list (by rule), so the
     exit hinges on G-B-FAR / G-B-FRONT. Both must fail and the build must not pass."""
     out = g.assemble_gb_gates(BACK_LIST, False, None, "f" * 64, g.D0_DELTA_SHA256, "b" * 64,
                               "35", FP)
@@ -211,14 +215,14 @@ def test_adv_miskeyed_35_with_custom_back_cannot_pass():
 def test_adv_efl_near_35_never_borrows_lens35_pin_when_keyed(brt):
     assert brt.gb_expected_sha(35.2, None) == (KP["35"], "35")          # today's EFL path
     with pytest.raises(SystemExit, match="G-B STOP"):
-        brt.gb_expected_sha(35.2, "petzval35")
+        brt.gb_expected_sha(35.2, "newlens")
     with pytest.raises(SystemExit, match="G-B STOP"):
-        brt.gb_expected_sha(35.0, "petzval35")
+        brt.gb_expected_sha(35.0, "newlens")
 
 
 # --------------------------------------------------------------------------- --patent-lens / lens_id
 def test_adv_patent_lens_35_with_petzval_key_refused(brt, monkeypatch, tmp_path):
-    msg = refused(brt, monkeypatch, tmp_path, "--lens", str(LENS_JSON), "--lens-key", "petzval35",
+    msg = refused(brt, monkeypatch, tmp_path, "--lens", str(LENS_JSON), "--lens-key", "newlens",
                   "--first-build", "--patent-lens", str(LENS35_JSON))
     assert "--patent-lens" in msg
 
@@ -227,11 +231,11 @@ def test_adv_patent_lens_alone_with_key_becomes_lens(brt, monkeypatch, tmp_path)
     """No --lens: --patent-lens is the lens; it is still identity-checked."""
     with pytest.raises(_Reached):
         run_main(brt, monkeypatch, tmp_path, "--patent-lens", str(LENS_JSON),
-                 "--lens-key", "petzval35", "--first-build")
+                 "--lens-key", "newlens", "--first-build")
     other = tmp_path / "second"
     other.mkdir()
     assert "lens_id" in refused(brt, monkeypatch, other, "--patent-lens", str(LENS35_JSON),
-                                "--lens-key", "petzval35", "--first-build")
+                                "--lens-key", "newlens", "--first-build")
 
 
 def test_adv_symlinked_patent_lens_is_the_same_file(brt, monkeypatch, tmp_path):
@@ -239,16 +243,16 @@ def test_adv_symlinked_patent_lens_is_the_same_file(brt, monkeypatch, tmp_path):
     link.symlink_to(LENS_JSON)
     with pytest.raises(_Reached):
         run_main(brt, monkeypatch, tmp_path, "--lens", str(LENS_JSON), "--patent-lens", str(link),
-                 "--lens-key", "petzval35", "--first-build")
+                 "--lens-key", "newlens", "--first-build")
 
 
 @pytest.mark.parametrize("fields", [{}, {"lens_id": None}, {"lens_id": "petzval50"},
-                                    {"lens_id": "petzval35 "}, {"lens_id": "PETZVAL35"},
-                                    {"lens_id": 35}, {"lens_id": ["petzval35"]}])
+                                    {"lens_id": "newlens "}, {"lens_id": "NEWLENS"},
+                                    {"lens_id": 35}, {"lens_id": ["newlens"]}])
 def test_adv_json_lens_id_missing_null_or_mismatched_refused(brt, monkeypatch, tmp_path, fields):
     lj = lens_file(tmp_path, **fields)
     assert "lens_id" in refused(brt, monkeypatch, tmp_path, "--lens", lj, "--lens-key",
-                                "petzval35", "--first-build")
+                                "newlens", "--first-build")
 
 
 def test_adv_int_lens_id_does_not_match_string_key_35():
@@ -288,9 +292,9 @@ def test_adv_pinned_path_d0_follows_the_tensor_box(monkeypatch):
     d = delta_block(201)
     d0_sha = hashlib.sha256(np.ascontiguousarray(d).tobytes()).hexdigest()
     assert fb_gates(block=d)["G-B-D0"] is True                     # first build: PASS at 201
-    monkeypatch.setitem(g.FAR_NODE_SHA256, "petzval35", "e" * 64)
-    out = g.assemble_gb_gates(BACK_LIST, True, None, "e" * 64, d0_sha, "d" * 64, "petzval35",
-                              {**FP, "petzval35": "d" * 64}, kernels_pins={**KP, "petzval35": "c"},
+    monkeypatch.setitem(g.FAR_NODE_SHA256, "newlens", "e" * 64)
+    out = g.assemble_gb_gates(BACK_LIST, True, None, "e" * 64, d0_sha, "d" * 64, "newlens",
+                              {**FP, "newlens": "d" * 64}, kernels_pins={**KP, "newlens": "c"},
                               d0_block=d)
     assert out["G-B-FAR"] is True
 
@@ -427,43 +431,7 @@ def test_adv_name_scanner_catches_a_planted_name():
 
 
 def test_adv_lens_json_has_no_names():
-    doc = json.loads(LENS_JSON.read_text())
+    doc = json.loads((BUILD_DIR / "lenses" / f"{PETZVAL_LENS}.json").read_text())
     hits = [s for s in _strings(doc) if name_hits(s) or PERSON.search(s)]
     assert not hits, hits
     assert doc["citation"] == "ray-traced from the expired US patent 2,500,046, using optiland"
-
-
-def test_adv_p1_npz_strings_have_no_names():
-    if not P1_NPZ.is_file():
-        pytest.skip("P1 tensor not built here")
-    z = np.load(P1_NPZ, allow_pickle=False)
-    hits = [(k, str(z[k])) for k in z.files if z[k].dtype.kind in "US" and (name_hits(str(z[k])) or PERSON.search(str(z[k])))]
-    assert not hits, hits
-    assert str(z["lens_citation"]) == "ray-traced from the expired US patent 2,500,046, using optiland"
-
-
-def p3_identity(path):
-    """What P3 item 11 compares (ruling 2026-12-07): never the npz bytes, because ``front_build``
-    embeds the git sha."""
-    with np.load(path, allow_pickle=False) as z:
-        sha = {k: hashlib.sha256(np.ascontiguousarray(z[k]).tobytes()).hexdigest()
-               for k in ("kernels", "kernels_front")}
-        assert str(z["kernels_sha256"]) == sha["kernels"]
-        assert str(z["kernels_front_sha256"]) == sha["kernels_front"]
-        return (sha["kernels"], sha["kernels_front"],
-                tuple(float(v) for v in z["back_diopters"]), str(z["lens_citation"]))
-
-
-def test_adv_p1_npz_is_reproducible_after_rebase(tmp_path):
-    if not P1_NPZ.is_file():
-        pytest.skip("P1 tensor not built here")
-    want = p3_identity(P1_NPZ)
-    assert want[2] == pytest.approx((0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1 / 0.7 - 1 / 20))
-    assert want[3] == "ray-traced from the expired US patent 2,500,046, using optiland"
-    with np.load(P1_NPZ, allow_pickle=False) as z:
-        rebased = {k: z[k] for k in z.files}
-    rebased["front_build"] = np.array(str(rebased["front_build"]).replace("git ", "git 0"))
-    other = tmp_path / "rebased.npz"
-    np.savez_compressed(other, **rebased)
-    assert other.read_bytes() != P1_NPZ.read_bytes()
-    assert p3_identity(other) == want

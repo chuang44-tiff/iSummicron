@@ -1,4 +1,4 @@
-"""R-release-build / R-release-0.4 — Adversarial round (privacy gate holes, shipped-tree leaks).
+"""Release build adversarial tests: privacy gate holes and shipped-tree leaks.
 
 Two halves:
 
@@ -417,7 +417,7 @@ def test_release_scripts_never_amend_rebase_tag_or_reset():
         if p.suffix not in (".sh", ".py"):
             continue
         if p.name == "publish_release.sh":
-            continue  # needs `git tag -a` and `push --no-verify`; test_publish_release_adversarial T14d bans the dangerous forms
+            continue  # needs `git tag -a` and `push --no-verify`; test_publish_release_adversarial bans the dangerous forms
         txt = p.read_text()
         for bad in ("--amend", "rebase", "git tag", "reset --hard", "push --force", "--no-verify"):
             code = [ln for ln in txt.splitlines() if bad in ln and not ln.lstrip().startswith("#")]
@@ -544,7 +544,7 @@ def test_build_with_build_psf_payload_lists_it_as_present(tmp_path):
     assert "build_psf NOT shipped" in log and "vibe_sheet.py" in log, log
     stage = tmp_path / "rel" / sha[:12] / "stage"
     assert not (stage / "scripts/build_psf/vibe_sheet.py").exists()
-    assert not (stage / "scripts/s24").exists()      # the retired s24 location is never archived
+    assert not (stage / "scripts/s24").exists()      # the retired location is never archived
 
 
 def test_build_fails_at_g_tool_when_a_worktree_script_drifted_from_the_ref(tmp_path):
@@ -557,7 +557,7 @@ def test_build_fails_at_g_tool_when_a_worktree_script_drifted_from_the_ref(tmp_p
 
 @pytest.mark.slow
 def test_dry_run_lists_independent_failures_and_never_writes_the_marker(tmp_path):
-    repo, sha, env = _mini_repo(tmp_path)          # no overlay (B3) and no commit-summary (G-msg)
+    repo, sha, env = _mini_repo(tmp_path)          # no overlay and no commit-summary
     r = _build(repo, sha, env, "--dry-run")
     w = tmp_path / "rel" / sha[:12]
     verdicts = (w / "dryrun-verdicts.txt").read_text().splitlines()
@@ -590,7 +590,7 @@ def test_overlay_disclaimer_and_lens_facts():
 
 @pytest.mark.skipif(not OVERLAY.is_dir(), reason="no overlay")
 def test_overlay_quickstart_command_matches_canonical_flags():
-    """A1: the README quick-start flags equal summicron.render._bench.CANONICAL_FLAGS."""
+    """The README quick-start flags equal summicron.render._bench.CANONICAL_FLAGS."""
     from summicron.render._bench import CANONICAL_FLAGS
 
     rd = (OVERLAY / "README.md").read_text()
@@ -887,7 +887,7 @@ def test_static_nopush_check_catches_real_push_forms(tmp_path, planted):
     assert "static grep found" not in r.stdout, r.stdout
 
 
-# ── fix round 1: npz zip-structure holes, dot-directory GPS, duplicate keys, schemeless share links ──
+# ── npz zip-structure holes, dot-directory GPS, duplicate keys, schemeless share links ──
 @pytest.mark.parametrize("n", [43, 44, 45, 46, 47, 48, 49, 50, 51, 52])
 def test_fix_round_seeds_are_caught_with_the_right_ids(tmp_path, tokens, n):
     t = _tree(tmp_path)
@@ -1028,7 +1028,7 @@ def _ltree(tmp: Path, md5_35: str | None = None, md5_50: str | None = None, swap
 
 
 def _s24_bench(m35: str, m50: str, key50: str = "TENSOR_MD5_50", extra: str | None = None) -> str:
-    """The s24-shaped _bench.py: TENSOR_MD5 + the lens-50 pin + EXTRA_ARTIFACT_MD5 for the lens-50 file."""
+    """The two-lens _bench.py: TENSOR_MD5 + the lens-50 pin + EXTRA_ARTIFACT_MD5 for the lens-50 file."""
     e = extra if extra is not None else f'{{"{Path(LENS50_REL).name}": "{m50}"}}'
     return f'TENSOR_MD5 = "{m35}"\n{key50} = "{m50}"\nEXTRA_ARTIFACT_MD5 = {e}\n' + RENDER_PINS
 
@@ -1062,7 +1062,7 @@ def test_lens_layout_flag_forces_the_rules_without_tensor_md5_50(tmp_path, token
     assert any("TENSOR_MD5_50 not found" in f for f in rep.fails), rep.fails
 
 
-# S1: the layout switch must fail CLOSED. Any way of hiding the TENSOR_MD5_50 line, with the lens files present,
+# The layout switch must fail CLOSED. Any way of hiding the TENSOR_MD5_50 line, with the lens files present,
 # must still fail P1 in AUTO mode (no flag), including the hostile re-pinned payload.
 def _hide(variant: str, m35: str, m50: str) -> str:
     base = _s24_bench(m35, m50)
@@ -1201,7 +1201,7 @@ def test_seed_count_depends_on_the_stage_layout_or_the_flag(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     assert _count(empty) == "52"
-    assert _count(empty, "--lens-layout") == "59"       # the flag forces the full set (S1)
+    assert _count(empty, "--lens-layout") == "59"       # the flag forces the full set
     assert _count(_ltree(tmp_path)) == "59"
     # a lens file with a hidden TENSOR_MD5_50 line is still a two-lens stage
     hidden = _ltree(tmp_path / "h", bench='TENSOR_MD5 = "' + "0" * 32 + '"\n')
@@ -1223,7 +1223,7 @@ def test_release_checks_version_profile():
     assert not rc.version_needs_lens_layout("0.4.0") and not rc.version_needs_lens_layout(None)
     assert rc.version_needs_lens_layout("0.5.0") and rc.version_needs_lens_layout("1.2.3")
     assert not rc.version_needs_lens_layout("0.5") and not rc.version_needs_lens_layout("v0.5.0")   # malformed
-    assert not hasattr(rc, "LENS_PROFILE")                 # S4: render pins come from the staged _bench.py
+    assert not hasattr(rc, "LENS_PROFILE")                 # render pins come from the staged _bench.py
 
 
 @pytest.mark.parametrize("ver,out,rc_", [("0.4.9", "0", 0), ("0.5.0", "1", 0), ("0.10.0", "1", 0),
@@ -1254,7 +1254,7 @@ def test_lens_layout_problems_derives_render_pins_from_the_stage(tmp_path):
 
 @needs_real_lens
 def test_lens_layout_problems_empty_on_the_dev_tree():
-    """Pin drift between s24 (_bench.py + the npz) and the tooling shows up here, not first at build time."""
+    """Pin drift between the package (_bench.py + the npz) and the tooling shows up here, not first at build time."""
     import release_checks as rc
     assert rc.lens_layout_problems(ROOT) == []
 
@@ -1280,9 +1280,10 @@ def test_versions_below_0_5_0_refuse_the_0_5_payload(tmp_path):
 def test_build_psf_ship_list_names_the_shipped_lens_jsons():
     txt = (REL / "build_release.sh").read_text()
     m = re.search(r"^BUILD_PSF_SHIP_RE='(.*)'$", txt, re.M)
-    assert m and "(us3006249_ex2|optiland_doublegauss_50f2|us2500046_fig2|petzval85)" in m.group(1) and "[a-z0-9_]+\\.json" not in m.group(1)
+    assert m and "(us3006249_ex2|optiland_doublegauss_50f2|petzval85)" in m.group(1) and "[a-z0-9_]+\\.json" not in m.group(1)
     ships = lambda name: re.search(m.group(1), f"scripts/build_psf/lenses/{name}") is not None
     assert ships("petzval85.json")
+    assert not ships("us2500046_fig2.json")   # petzval35, removed in 0.6.1
     for near_miss in ("petzval850.json", "petzval85.json.bak", "xpetzval85.json"):
         assert not ships(near_miss), near_miss
 

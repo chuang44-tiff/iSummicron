@@ -1,4 +1,4 @@
-"""s37 B3 (locked-spec-s37-blend.md section 3.3): the memory guard never sees the s37 switches.
+"""The memory guard never sees the back_blend / box_parity switches.
 
 * ``_estimate_peak_breakdown`` / ``_memory_guard`` take no switch argument; a render under
   each of the four (back_blend x box_parity) combinations hands the guard byte-identical

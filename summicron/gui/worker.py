@@ -1,13 +1,11 @@
-"""s36 GUI render worker: a recycled spawn-subprocess pool (one child, one job at a time).
-
-Contract: ``doc/plan/phase2/section36_gui/locked-W-addendum.md`` section 2.
+"""GUI render worker: a recycled spawn-subprocess pool (one child, one job at a time).
 
 * The parent holds no render arrays. The child renders, writes a lossless PNG to ``out_png``
   (temp name + ``os.replace``) and sends back a small JSON-safe dict.
 * Cancel: set the token; if the child has not finished ``grace_s`` later it is killed and
   replaced. A crash (child dies) is ``{status: "error", error: {kind: "internal", ... "WorkerDied"}}``.
-* The child is replaced after ``recycle_every`` finished jobs (render stack leaks natively,
-  S0-1 FAIL / S0-1b PASS). The replacement is spawned eagerly; the old one is reaped off-thread.
+* The child is replaced after ``recycle_every`` finished jobs (the render stack leaks
+  native memory). The replacement is spawned eagerly; the old one is reaped off-thread.
 
 Module level imports are stdlib only: the spawned child imports this module first and must stay
 cheap and ``webview``-free. Everything heavy is imported inside functions.

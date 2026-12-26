@@ -1,4 +1,4 @@
-"""Unit tests for slab-boundary taper and d-axis ceiling fix (Coder A: Smoothness).
+"""Unit tests for slab-boundary taper and d-axis ceiling fix.
 
 T1: Taper continuity at slab boundaries.
 T2: d=0 delta fidelity (center-crop SSIM).
@@ -23,7 +23,7 @@ from tests.fixtures.defocus import render_with_defocus
 
 def _make_delta_tensor_d0(ksize: int = 33) -> dict:
     """Build a synthetic tensor where every kernel is a centered delta,
-    and defocus_ratios starts at 0.0 (post-Item-2 convention).
+    and defocus_ratios starts at 0.0.
     """
     R, D = 6, 4
     kernels = np.zeros((R, D, ksize, ksize), dtype=np.float32)

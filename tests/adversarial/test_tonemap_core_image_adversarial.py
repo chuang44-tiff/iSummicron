@@ -83,7 +83,7 @@ def test_non_contiguous_input():
 
 @MACOS_ONLY
 def test_ldr_input_not_darkened_artificially():
-    """POST-MORTEM-1 WRONG-POLARITY FIXTURE: a uniform LDR array (max=0.5)
+    """MANDATORY WRONG-POLARITY FIXTURE: a uniform LDR array (max=0.5)
     passed through CI tonemap must NOT come out visibly darker than
     `linear_to_srgb(0.5)*255 ≈ 188`. A too-eager tonemap that compresses
     below the headroom threshold would fail this."""
@@ -97,7 +97,7 @@ def test_ldr_input_not_darkened_artificially():
 
 
 # ---------------------------------------------------------------------------
-# P1.8.1 Round-2 adversarial additions — probes for edge cases the Coder's
+# Adversarial additions: probes for edge cases the
 # synthetic fixtures did NOT cover.
 # ---------------------------------------------------------------------------
 
@@ -209,7 +209,7 @@ def test_rgba_input_raises_but_message_is_cryptic():
 def test_uint8_input_behaviour():
     """uint8 input (already-LDR) — not in the signature's contract.
 
-    We test what CURRENTLY happens. The Coder's implementation forces
+    We test what CURRENTLY happens. The implementation forces
     ``np.ascontiguousarray(rgb_hdr, dtype=np.float32)`` which will coerce
     uint8 [0..255] to float32 [0..255] (NOT [0, 1]). That means a uint8
     input of 128 becomes 128.0 linear, max=255 → headroom=32.0, and the
@@ -235,7 +235,7 @@ def test_uint8_input_behaviour():
 
 @MACOS_ONLY
 def test_realistic_ldr_scene_wrong_polarity():
-    """POST-MORTEM-1 WRONG-POLARITY (second fixture): a realistic LDR scene
+    """WRONG-POLARITY (second fixture): a realistic LDR scene
     with NON-uniform content (dark background + bright-highlight region,
     max=0.95, mean ~0.3). The render pipeline's assumption is "HDR input
     with possibly > 1.0"; the opposite polarity is "non-HDR HEIC passed
@@ -253,7 +253,7 @@ def test_realistic_ldr_scene_wrong_polarity():
     assert rgb.min() >= 0.0 and rgb.max() <= 1.0
     # For reference: uniform-0.3 input → ~148 uint8 via linear_to_srgb;
     # this scene is much darker (mean 0.05 + small bright patch) →
-    # expected mean band is [60, 130] as described in the brief.
+    # expected mean band is [60, 130] as expected.
     out = tonemap_core_image(rgb)
     assert out.shape == (H, W, 3)
     assert out.dtype == np.uint8
@@ -344,7 +344,7 @@ def test_lazy_import_not_leaked_on_none_path(tmp_path, monkeypatch):
     )
 
     # Build a minimal tensor file.
-    # P1.10.2 Cut 5: include object_distances_m + focus_distance_m so the
+    # include object_distances_m + focus_distance_m so the
     # new default --depth-source=lidar pipeline can interp depth_m → defocus.
     tensor_path = tmp_path / "tensor.npz"
     R, D, K = 3, 4, 11
@@ -364,7 +364,7 @@ def test_lazy_import_not_leaked_on_none_path(tmp_path, monkeypatch):
 
     out_path = tmp_path / "out.jpg"
 
-    # P1.10.2 Cut 5: mock LiDAR extraction. Image is real HEIC downresed
+    # mock LiDAR extraction. Image is real HEIC downresed
     # to 64x48 (long-edge 64). Match the post-downres shape.
     depth_fake = np.full((64, 48), 0.7, dtype=np.float32)
 

@@ -1,20 +1,19 @@
-"""P1.10.4 C6 — Basis-mode chroma battery (5 fixtures x 3 gates).
+"""Basis-mode chroma battery (5 fixtures x 3 gates).
 
-Per locked-spec-P1_10_4.md § 5 + memory feedback_adversarial_chromaticity_gate.md:
-mandatory chroma fixture battery covers warm/cool/magenta/green saturated HDR
-inputs + achromatic control under basis-default path. Compensates for the
-P1.10.2 § 8 trigger override (>=3 distinct user scenes structurally
-unsatisfiable per iphoneImage/ — only 2 usable HEICs).
+Mandatory chroma fixture battery: warm/cool/magenta/green saturated HDR
+inputs + achromatic control under the basis-default path. Stands in for a
+check on three or more distinct user scenes, which was not possible with
+only 2 usable HEICs in iphoneImage/.
 
 Gates:
-- G_CHROMA_HUE: <=1% hue drift (mirrors test_p1_10_1_chromaticity.py threshold
-  at lines 79, 82, 93, 96, 141, 142). Skipped on the achromatic control.
-- G_CHROMA_BITID: no NaN/Inf, sane output range (no negative blow-ups,
+- Hue: <=1% hue drift (mirrors test_p1_10_1_chromaticity.py threshold).
+  Skipped on the achromatic control.
+- Sanity: no NaN/Inf, sane output range (no negative blow-ups,
   no astronomical highlights).
-- G_CHROMA_DELTA-SAFETY: S2 delta-guard preservation at defocus_map=0; subject
+- Delta safety: focus delta-guard preservation at defocus_map=0; subject
   region must satisfy max-abs-diff < 0.05 in linear space.
 
-The basis+layered render path is the now-default (P1.10.2). These tests pass
+The basis+layered render path is the default. These tests pass
 explicit `radial_blend_mode="basis"` + `layered_gather=True` to be stable
 against any future default flips.
 """
@@ -35,10 +34,10 @@ from tests.fixtures.defocus import render_with_defocus
 
 def _make_gaussian_tensor(R: int = 4, D: int = 4, ksize: int = 33,
                           sigma: float = 4.0) -> dict:
-    """Tiny Gaussian tensor with S2 delta guard at d=0.
+    """Tiny Gaussian tensor with a delta guard at d=0.
 
-    Mirrors the fixture in `tests/adversarial/test_basis_quality.py:26-48`
-    and `tests/adversarial/test_p1_10_1_chromaticity.py:22-40`.
+    Mirrors the fixture in `tests/adversarial/test_basis_quality.py`
+    and `tests/adversarial/test_p1_10_1_chromaticity.py`.
     """
     cy, cx = ksize // 2, ksize // 2
     yy, xx = np.mgrid[:ksize, :ksize]
@@ -47,7 +46,7 @@ def _make_gaussian_tensor(R: int = 4, D: int = 4, ksize: int = 33,
     kernels = np.tile(g[None, None, :, :], (R, D, 1, 1))
     delta = np.zeros((ksize, ksize), dtype=np.float32)
     delta[cy, cx] = 1.0
-    kernels[:, 0] = delta  # S2 delta guard at d=0
+    kernels[:, 0] = delta  # delta guard at d=0
     return {
         "kernels": kernels,
         "radial_edges": np.linspace(0.0, 1.0, R + 1).astype(np.float64),
@@ -148,17 +147,16 @@ def _render_basis(img: np.ndarray, defocus_value: float = 0.0) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Gate 1 — G_CHROMA_HUE  (<=1% hue drift)
+# Gate 1: hue (<=1% hue drift)
 # ---------------------------------------------------------------------------
 
 
 def test_chroma_hue_drift_le_1pct(chroma_fixture):
-    """G_CHROMA_HUE: input hue at bright-spot center preserved within 1%.
+    """Input hue at bright-spot center preserved within 1%.
 
-    Mirrors the 1% threshold enforced by `test_p1_10_1_chromaticity.py:79,
-    82, 93, 96, 141, 142`. Skipped on achromatic control (no hue to drift).
+    Mirrors the 1% threshold enforced by `test_p1_10_1_chromaticity.py`. Skipped on achromatic control (no hue to drift).
 
-    NB: defocus=0 keeps the spot in-focus through the S2 delta guard; this
+    NB: defocus=0 keeps the spot in-focus through the delta guard; this
     measures hue at the kernel-center sample, the strictest possible test.
     """
     name, hue_in_deg, img = chroma_fixture
@@ -183,12 +181,12 @@ def test_chroma_hue_drift_le_1pct(chroma_fixture):
 
 
 # ---------------------------------------------------------------------------
-# Gate 2 — G_CHROMA_BITID  (no NaN / no Inf / sane range)
+# Gate 2: sanity (no NaN / no Inf / sane range)
 # ---------------------------------------------------------------------------
 
 
 def test_chroma_no_nan_inf(chroma_fixture):
-    """G_CHROMA_BITID: render output finite, non-negative, non-astronomical.
+    """Render output finite, non-negative, non-astronomical.
 
     Saturated HDR inputs at peak ~3.0 must not produce NaN, Inf, negative
     pixels, or values >= 1e3 through the basis path.
@@ -205,18 +203,17 @@ def test_chroma_no_nan_inf(chroma_fixture):
 
 
 # ---------------------------------------------------------------------------
-# Gate 3 — G_CHROMA_DELTA-SAFETY  (S2 delta guard at defocus=0)
+# Gate 3: delta safety (delta guard at defocus=0)
 # ---------------------------------------------------------------------------
 
 
 def test_chroma_delta_safety_in_focus(chroma_fixture):
-    """G_CHROMA_DELTA-SAFETY: at defocus=0, output ≈ input (S2 delta guard).
+    """At defocus=0, output ≈ input (delta guard).
 
-    The S2 delta guard installed at `kernels[:, 0]` makes every radial bin
+    The delta guard installed at `kernels[:, 0]` makes every radial bin
     a pure single-pixel delta at d=0; convolving with a delta is the
     identity, so subject-region max-abs-diff must stay below 0.05 in linear
-    space. Memory `project_s2_delta_guard_subject_safety.md`: subject
-    preservation is "mathematically guaranteed" at d=0.
+    space: subject preservation is "mathematically guaranteed" at d=0.
     """
     name, _hue, img = chroma_fixture
     out_lin = _render_basis(img, defocus_value=0.0)

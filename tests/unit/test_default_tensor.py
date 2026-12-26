@@ -1,4 +1,4 @@
-"""Wheel-shipped tensor resolver (P1.audit Item 7).
+"""Wheel-shipped tensor resolver.
 
 Asserts ``default_tensor_path()`` returns the bundled artifact and the
 canonical render tensor loads with R=12, D=11. Missing-artifact case is

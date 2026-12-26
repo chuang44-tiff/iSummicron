@@ -1,10 +1,9 @@
-"""S33 Tier B WP1: tiled engine core (not wired into render()).
+"""Tiled engine core (not wired into render()).
 
-Needs no ``runs/`` goldens and no IMG_6915: the oracle is the in-tree reference
+Needs no ``runs/`` goldens and no bench photo: the oracle is the in-tree reference
 gather (``convolve._layered_gather_diffuse``) and a float64 ``fftconvolve``.
-Gates covered: G-B3 (bank identity, FAST part), G-B3b (geometric halo oracle),
-G-B5 always-run oracle, G-B7 (threads, crops, holes and tie, cancel, import,
-trace).
+Covered: kernel bank identity (FAST part), a geometric halo oracle, an
+always-run oracle, threads, crops, holes and tie, cancel, import and trace.
 """
 from __future__ import annotations
 
@@ -135,7 +134,7 @@ def _assert_tier_b(ref5, got5, what=""):
     res_d = tol.evaluate(ref5[0], got5[0], "B")
     assert res_d["ok"], f"{what} (diffuse): {tol.summary(res_d)}"
     # the bright image alone is sparse (an annulus can hold ~0 energy), so only
-    # the pointwise ceiling applies to it; Tier B proper is the total above.
+    # the pointwise ceiling applies to it; the full ceilings are checked on the total above.
     eb = np.abs(got5[1].astype(np.float64) - ref5[1]) / np.maximum(ref5[1], 1.0)
     assert float(eb.max()) <= tol.TIERS["B"]["max_e"], f"{what} (bright)"
     for i, name in ((2, "weight_sum"), (3, "delta_weight_sum"), (4, "acc_alpha")):
@@ -189,7 +188,7 @@ def test_pad_mismatch_is_not_available():
 
 
 # --------------------------------------------------------------------------
-# G-B3b geometric halo oracle (golden-free, full-support kernels)
+# geometric halo oracle (golden-free, full-support kernels)
 # --------------------------------------------------------------------------
 
 def _halo_case(K, N, H, W, seed=1):
@@ -293,12 +292,12 @@ def _chart(h, w, amp, rf_list=(0.3, 0.65, 0.95), n_az=6):
 @pytest.mark.parametrize("hw", [(260, 220), (220, 260)])
 @pytest.mark.parametrize("amp,gain", [(1.0, None), (16.0, 2.0)])
 def test_chart_matches_reference_field_character(hw, amp, gain):
-    """Always-run FAST variant of the G-B5 chart: LDR 1.0 peak stamp and HDR
+    """Always-run FAST variant of the field chart: LDR 1.0 peak stamp and HDR
     16x L1 gain 2, 3x3 lights on 6 azimuths at 3 radii (rf 0.3 to 0.95), depths
     cycling over the slab nodes plus between-node values, K=67 with >= 3x3
     non-multiple tiles, reference computed in-test. The light density is the
-    spec's realistic range: a 48-light peak chart on this small frame is the
-    dense-highlight stress family (float32 round-off, R-B2): it is gated by the
+    realistic range: a 48-light peak chart on this small frame is the
+    dense-highlight stress family (float32 round-off): it is gated by the
     stress ratio (``test_s33_tiled_stress_ratio.py``), not by the hard ceilings."""
     img, depth, centers = _chart(*hw, amp)
     kw = _gather_kwargs(img, depth, K=67, thresh=0.5, bright_stamp_gain=gain)
@@ -329,7 +328,7 @@ def test_second_geometry_k183_n512():
 
 
 # --------------------------------------------------------------------------
-# G-B3 kernel bank identity
+# kernel bank identity
 # --------------------------------------------------------------------------
 
 def _sha(a):
@@ -429,7 +428,7 @@ def test_kernel_spectra_places_kxk_block_at_origin():
     for k, g in zip(ks, got):
         # the bank's spectra are float64 transforms rounded once to complex64
         want = F.rfft2(k.astype(np.float64), s=(40, 40)).astype(np.complex64)
-        # Bit-equal on the dev machine; the CI runner's FFT backend rounds a
+        # Bit-equal on the dev machine; the CI machine's FFT backend rounds a
         # batched transform differently in the last bit, so the promise is
         # float rounding scale relative to the spectrum magnitude.
         np.testing.assert_allclose(
@@ -479,7 +478,7 @@ def test_rotation_sign_on_asymmetric_kernel():
 
 
 # --------------------------------------------------------------------------
-# G-B7 determinism and exactness of parts
+# determinism and exactness of parts
 # --------------------------------------------------------------------------
 
 def test_thread_count_invariance_bit_level():
@@ -753,7 +752,7 @@ def test_tolerance_fixture_rejects_a_miss():
 
 
 def test_image_side_ffts_are_float32_complex64():
-    """Spec amendment (section 12): only the KERNEL spectra may be float64
+    """Only the KERNEL spectra may be float64
     transforms; the image-side FFT path stays float32 -> complex64."""
     from summicron.render import _engine_tiled as et
     from summicron.render import _tile_schedule as ts

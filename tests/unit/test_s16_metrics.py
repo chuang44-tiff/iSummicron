@@ -1,4 +1,4 @@
-"""Unit tests for scripts/s16_metrics.py helpers (Q-d S0, spec section 7 item 11)."""
+"""Unit tests for scripts/s16_metrics.py helpers."""
 from __future__ import annotations
 
 import importlib.util
@@ -16,7 +16,7 @@ _spec.loader.exec_module(M)
 
 # Re-pinned in 0.5.0 on the shipped 35 mm optiland tensor (the old vector was the removed
 # legacy tensor's, a different and ~2x smaller blur); measured with M.r90_vector, 2-dp rounding.
-# s37 REPIN (0.5.4): re-pinned on the v3 retrace tensor (back nodes on the diopter list); the far node is
+# Re-pinned in 0.5.4 on the v3 retrace tensor (back nodes on the diopter list); the far node is
 # byte-identical to 0.5.3, so the last value is unchanged.
 EXPECT_R90 = [0.71, 1.65, 2.76, 3.77, 4.8, 5.75, 6.92, 9.1, 11.27, 13.52, 15.57]
 BRIGHT_LINE = (

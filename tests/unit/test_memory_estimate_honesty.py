@@ -1,10 +1,9 @@
-"""R-native-mem honesty tests for the structural memory estimator (spec
-``doc/plan/phase2/section17_native-memory/locked-spec-mem.md`` §3.9c / §3.9d).
+"""Honesty tests for the structural memory estimator.
 
 ``tracemalloc`` counts exactly the numpy bytes a render allocates, so the
 estimator's numpy-side phase terms (``max(prep, gather, over)``) can be checked
 against a measured peak deterministically (no allocator-lag noise). The OS-level
-check (estimate >= measured ``phys_footprint``) is the G5 probe gate, not here.
+check (estimate >= measured ``phys_footprint``) is a separate probe, not here.
 """
 from __future__ import annotations
 
@@ -189,8 +188,8 @@ def test_fft_geometry_matches_build_image_fft_state(h, w, k):
 # ---------------------------------------------------------------------------
 
 def test_largest_fast_suite_shape_is_far_below_cap(monkeypatch):
-    """1024x1024, D=22, k=183, ON bounds every render in the FAST suite (the
-    Coder verified no FAST test renders larger). The numpy-model part of the
+    """1024x1024, D=22, k=183, ON bounds every render in the FAST suite (no
+    FAST test renders larger). The numpy-model part of the
     estimate (everything but the fixed PLATFORM_BASE) must stay within 10% of
     the cap, so the CI path can never trip the guard."""
     est = _estimate_peak_bytes(1024, 1024, 22, occlusion=True, kernel_size=183, n_radial=12)

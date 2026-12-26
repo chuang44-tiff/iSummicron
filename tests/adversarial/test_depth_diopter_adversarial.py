@@ -1,7 +1,7 @@
-"""Adversarial tests for summicron.depth.diopter (Q-d S0).
+"""Adversarial tests for summicron.depth.diopter.
 
-The SLOW meters-path-isolation / harness-wrapper polarity tests of spec
-section 7 need scripts/probe_s16_diopter.py (Round 2) and are added then.
+The SLOW meters-path-isolation / harness-wrapper polarity tests
+need scripts/probe_s16_diopter.py and are added then.
 """
 from __future__ import annotations
 

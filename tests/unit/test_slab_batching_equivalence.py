@@ -1,26 +1,25 @@
-"""R-perf-1 I1+I2 — slab-batching + streaming-holes-fill equivalence proof.
+"""Slab-batching + streaming-holes-fill equivalence proof.
 
-Killer-risk gate per locked-spec-R-perf-1.md § I2 ("Coder must prove
-streaming-equivalence to the global argmin(dist_masked, axis=0) +
-take_along_axis path on a 256² synthetic with D=11, INCLUDING tie-break
-behavior, BEFORE running the canonical bench").
+The streaming path must be proven equivalent to the global
+argmin(dist_masked, axis=0) + take_along_axis path on a 256² synthetic with
+D=11, INCLUDING tie-break behavior, before running the canonical bench.
 
 The streaming holes-fill maintains a running per-pixel argmin of
 ``|d - argmax_d|`` over a validity-masked scan instead of materializing
 the full ``(D, H, W, 3)`` per-slab output buffers. Strict ``<`` in the
 streaming update + near→far slab iteration guarantee that ties resolve
-to the SMALLEST-d slab — bit-exact match to ``np.argmin(dist_masked,
+to the SMALLEST-d slab: bit-exact match to ``np.argmin(dist_masked,
 axis=0)`` (which itself returns the smallest tie-breaking index).
 
 This file exercises the path two ways:
 
-1. ``test_streaming_argmin_matches_global_argmin_synthetic`` — pure-numpy
+1. ``test_streaming_argmin_matches_global_argmin_synthetic``: pure-numpy
    shadow of the streaming + global paths on a hand-crafted (D=11, 256²)
    ``slab_w`` + per-slab output volume. Confirms streaming's running
    argmin reproduces ``np.argmin(dist_masked, axis=0)`` and the gathered
    color matches ``take_along_axis(per_slab_outputs_d, ...)`` bit-exactly.
 
-2. ``test_render_invariant_to_slab_batch_size`` — drives the real
+2. ``test_render_invariant_to_slab_batch_size``: drives the real
    ``render()`` entrypoint on the same 256² synthetic with several
    batch sizes (1, 2, 4, 11) and asserts every output is bit-identical to
    the batch_size=D_gate=11 reference (which is the pre-batching path
@@ -56,7 +55,7 @@ def _synthetic_tensor_d11():
     k = 33
     kern = np.zeros((R, D, k, k), dtype=np.float32)
     c = k // 2
-    # d=0 is a delta kernel (P1.9 S2 delta-guard convention).
+    # d=0 is a delta kernel (delta-guard convention).
     kern[:, 0, c, c] = 1.0
     ys, xs = np.mgrid[-c:c + 1, -c:c + 1].astype(np.float32)
     for di in range(1, D):
@@ -82,7 +81,7 @@ def _global_argmin_holes_fill(
     """Reference (pre-batching) holes-fill: global argmin on a (D, H, W, 3)
     output volume.
 
-    Mirrors lines 1619-1640 of the pre-R-perf-1 convolve.py exactly:
+    Mirrors the old unbatched loop in convolve.py exactly:
 
         validity = (slab_w > _EMPTY_SKIP_THRESH) & (per_slab_alpha > 0.0)
         argmax_d = np.argmax(slab_w, axis=0)
@@ -125,7 +124,7 @@ def _streaming_argmin_holes_fill(
     """Pure-numpy shadow of the in-place streaming-holes-fill the renderer
     runs after each batch. Iterates slabs near→far in batches of
     ``batch_size``, updating running ``best_d_dist / best_d_color_*`` with
-    strict ``<`` so ties resolve to the smallest-d slab — bit-exact to
+    strict ``<`` so ties resolve to the smallest-d slab, bit-exact to
     ``np.argmin(dist_masked, axis=0)``."""
     D, H, W = slab_w.shape
     HUGE = np.int32(D * 10)
@@ -173,14 +172,14 @@ def test_streaming_argmin_matches_global_argmin_synthetic(batch_size):
     rng = np.random.default_rng(0xBADD0FF1)
     H = W = 256
     D = 11
-    # Synthetic depth — uniform random across the full [0.7, 20] range so
+    # Synthetic depth, uniform random across the full [0.7, 20] range so
     # most slabs have non-empty support.
     depth_m = rng.uniform(0.5, 25.0, (H, W)).astype(np.float32)
     slab_w = compute_slab_weights(depth_m, _OD_D11)
     assert slab_w.shape == (D, H, W)
     # NOTE on tie-break: with the validity definition `(slab_w > thresh)`,
     # tie-break in `argmin(dist_masked, axis=0)` is structurally vacuous
-    # at the pixel level — the argmax_d slab is always valid (it has the
+    # at the pixel level: the argmax_d slab is always valid (it has the
     # max value at that pixel, so it's also above threshold whenever any
     # slab is), giving dist=0 and a unique min. Tie-break still matters at
     # the IMPLEMENTATION level: the streaming path uses strict `<` while
@@ -225,7 +224,7 @@ def test_streaming_argmin_matches_global_argmin_synthetic(batch_size):
 
 
 def _global_argmin_tiebreak(validity, argmax_d, per_d, per_b, D):
-    """Reference: argmin(dist_masked, axis=0) — first wins on ties."""
+    """Reference: argmin(dist_masked, axis=0): first wins on ties."""
     H, W = argmax_d.shape
     HUGE = D * 10
     D_idx = np.arange(D, dtype=np.int32)
@@ -265,14 +264,14 @@ def _streaming_argmin_tiebreak(validity, argmax_d, per_d, per_b, D, batch_size):
 
 @pytest.mark.parametrize("batch_size", [1, 2, 3, 4, 7, 11])
 def test_streaming_tiebreak_matches_argmin_first_wins(batch_size):
-    """Hand-crafted validity mask that produces argmin ties — streaming
+    """Hand-crafted validity mask that produces argmin ties: streaming
     must pick the SAME (smallest-d) winner as `np.argmin`."""
     rng = np.random.default_rng(0xCAFEFEED)
     H = W = 64
     D = 11
     # All slabs valid uniformly except where we tie-break.
     validity = np.ones((D, H, W), dtype=bool)
-    # argmax_d = 5 everywhere — but we INVALIDATE slab 5 + neighbors at
+    # argmax_d = 5 everywhere, but we INVALIDATE slab 5 + neighbors at
     # one column, so dist=2 ties between slab 3 and slab 7 there.
     argmax_d = np.full((H, W), 5, dtype=np.int32)
     validity[5, :, 0] = False
@@ -319,7 +318,7 @@ def test_render_invariant_to_slab_batch_size(batch_size):
     rng = np.random.default_rng(20260506)
     H = W = 256
     img = rng.uniform(0.0, 0.8, (H, W, 3)).astype(np.float32)
-    # Wide depth that activates most slabs so I1+I2 are exercised.
+    # Wide depth that activates most slabs so batching and holes-fill are exercised.
     depth_m = rng.uniform(0.7, 20.0, (H, W)).astype(np.float32)
     tensor = _synthetic_tensor_d11()
 

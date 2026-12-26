@@ -180,7 +180,7 @@ def test_no_front_pixels_means_no_hold(tmp_path, monkeypatch):
     b._close()
 
 
-# ---- W-5: a lens added to the registry flows through the rack and the worker
+# ---- a lens added to the registry flows through the rack and the worker
 
 def _register_third_lens(monkeypatch):
     from summicron.render import _artifacts
@@ -194,7 +194,7 @@ def test_a_third_lens_flows_through_list_lenses_and_the_request(tmp_path, monkey
     _register_third_lens(monkeypatch)
     b, pool, o = make_real(tmp_path, monkeypatch)
     ids = [e["id"] for e in b.listLenses()]
-    assert ids[:2] == ["35", "50"] and "60" in ids  # s39b TL10: the shipped pair is the required subset
+    assert ids[:2] == ["35", "50"] and "60" in ids  # the shipped pair is the required subset
     from summicron.render import _artifacts as _art
     assert ids == list(_art.LENS_ARTIFACTS)  # the registry (which includes the injected 60), in order
     r = b.startPreview({**_req(o["imageId"]), "lensId": "60"})
@@ -228,7 +228,7 @@ def test_a_third_lens_reaches_render_options_in_the_worker_function(tmp_path, mo
     assert got["opts"].tensor_path == _artifacts.default_tensor_path("60")
 
 
-# ---- W-7: the memory retry at the renderer's own suggestion
+# ---- the memory retry at the renderer's own suggestion
 
 def _memory_then_ok(sug=3584):
     calls = []

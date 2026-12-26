@@ -1,4 +1,4 @@
-"""s36 Phase W adversarial tests: the subprocess pool, RealBridge races, error mapping, estimate and export.
+"""Adversarial tests for the GUI worker side: the subprocess pool, RealBridge races, error mapping, estimate and export.
 
 Each test names the rule it attacks. Tests marked ``slow`` run the real renderer (kitchen, 1024-2048 px).
 """
@@ -169,7 +169,7 @@ def test_no_stopping_event_after_the_cancelled_terminal(tmp_path, monkeypatch):
 
 
 def test_storm_of_ten_taps_never_touches_a_protected_export(tmp_path, monkeypatch):
-    """Rule 1 + gate (a): an export plus 10 previews in 2 s: the export is never cancelled, one preview runs (the
+    """An export plus 10 previews in 2 s: the export is never cancelled, one preview runs (the
     last), the other nine end as cancelled."""
     hold = threading.Event()
     b, pool, o = make_real(tmp_path, monkeypatch, pool=FakePool(hold=hold, shape=(240, 320)))
@@ -283,7 +283,7 @@ def test_clean_error_rejects_foreign_shapes():
 @needs_kitchen
 def test_estimate_equals_the_renderer_second_guard(monkeypatch):
     """``_core.estimate_peak_bytes`` must be the renderer's own guard estimate for the same frame
-    (s42: the edge layers' guard, which the kitchen's depth step selects)."""
+    (the edge layers' guard, which the kitchen's depth step selects)."""
     from summicron.render import convolve
     from summicron.render.api import RenderOptions, render_image
 
@@ -353,7 +353,7 @@ def test_write_jpeg_is_the_convolve_call_and_atomic(tmp_path):
 @pytest.mark.slow
 @needs_kitchen
 def test_real_pool_memory_error_carries_suggestion_across_the_process(tmp_path, monkeypatch):
-    """W-7 via the pool: the memory guard raises in the child; the mapped record keeps suggestionPx."""
+    """Via the pool: the memory guard raises in the child; the mapped record keeps suggestionPx."""
     # 3.5 GiB is this scenario's input, not a product limit: the edge layers' estimate plus its blend term
     # has a floor of about 3 GiB, and the budget must leave room for some smaller size to be suggested
     monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(int(3.5 * 2**30)))   # read by the spawned child
@@ -370,7 +370,7 @@ def test_real_pool_memory_error_carries_suggestion_across_the_process(tmp_path, 
 @needs_kitchen
 def test_real_bridge_preview_stages_and_sharpness_note(tmp_path):
     """One real preview through RealBridge + RenderPool: the stage never goes back after blur, the front-pass
-    window stays at blur. s42: the edge layers have no pre-snap output, so no 'Center SSIM' warning
+    window stays at blur. The edge layers have no pre-snap output, so no 'Center SSIM' warning
     (page note ``sharpness``) comes from this photo. A warning crossing the pool into a page note is
     pinned by test_real_pool_warning_reaches_the_page_as_a_note."""
     b = bridge.RealBridge(tmp_root=tmp_path)

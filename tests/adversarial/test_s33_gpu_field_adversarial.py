@@ -1,11 +1,11 @@
-"""S33 Tier C adversarial (field lens): prove that field dependence survived
+"""Adversarial (field dependence): prove that field dependence survived
 the MLX gpu engine.
 
-Self-contained: no ``runs/``, no goldens, no IMG_6915, no other checkout. The
+Self-contained: no ``runs/``, no goldens, no photos, no other checkout. The
 oracle is the in-tree reference gather (``convolve._layered_gather_diffuse``),
 run in-test, and kernels rebuilt here from the reference's own primitives
 (``_build_basis_kernel``, ``ndimage_rotate``, ``_bright_stamp``). Ceilings are
-the Tier C ceilings from ``tests/fixtures/tolerance.py`` plus the R-C12
+the TIERS["C"] ceilings from ``tests/fixtures/tolerance.py`` plus a
 per-impulse metric (e_imp <= 1e-4 on the K x K box, L1 within 1e-5, centroid
 within 0.01 px, tail sign equal). None is loosened.
 
@@ -65,7 +65,7 @@ _GPU_REASON = eg.availability()
 _REQUIRE_GPU = os.environ.get("ISUMMICRON_REQUIRE_GPU") == "1"
 _C = tol.TIERS["C"]
 
-E_IMP = 1e-4        # R-C12 per-impulse ceilings (spec G-C5a); never loosened
+E_IMP = 1e-4        # per-impulse ceilings; never loosened
 L1_REL = 1e-5
 CENTROID_PX = 0.01
 
@@ -185,7 +185,7 @@ def _exact_parts(ref5, got5, what):
 
 
 # --------------------------------------------------------------------------
-# per-impulse judge (R-C12)
+# per-impulse judge
 # --------------------------------------------------------------------------
 
 def imp_metrics(ref, got, centers, K):
@@ -215,7 +215,7 @@ def imp_metrics(ref, got, centers, K):
 
 
 def judge(ref5, got5, centers, K):
-    """Returns (failing indices, metric rows, Tier C result)."""
+    """Returns (failing indices, metric rows, TIERS["C"] result)."""
     ms = imp_metrics(_total(ref5), _total(got5), centers, K)
     fails = [i for i, m in enumerate(ms)
              if not (m[0] <= E_IMP and m[1] <= L1_REL and m[2] <= CENTROID_PX and m[3])]
@@ -635,7 +635,7 @@ def _assert_grid_coverage(kw, lights, h, w):
 
 
 GRID_CASES = [
-    # (h, w, K, tile_n, amp, gain)  -- hard Tier C: lights <= 6.8x, gain <= 4
+    # (h, w, K, tile_n, amp, gain)  -- hard TIERS["C"]: lights <= 6.8x, gain <= 4
     (301, 301, 17, 40, 4.0, 2.0),      # odd square, centre pixel, forced seams
     (240, 320, 17, 44, 4.0, 4.0),      # even landscape, gain 4
     (321, 240, 17, None, 1.0, None),   # portrait LDR peak stamp, production N
@@ -797,7 +797,7 @@ def _func(name):
 def test_gpu_engine_has_no_resample_crop_flip_rotate_or_low_rank_call():
     """No forbidden-looking call at all. The radial bracket's index clamp (it
     clamps a bin INDEX, not PSF values) is in ``ts._tile_compact``, which
-    ``_compact_basis`` calls (s43); the next test checks both of its ends."""
+    ``_compact_basis`` calls; the next test checks both of its ends."""
     bad = [(_call_name(n), n.lineno) for n in ast.walk(_EG_TREE)
            if isinstance(n, ast.Call) and _call_name(n) in _FORBIDDEN_CALLS]
     assert bad == [], bad
@@ -883,7 +883,7 @@ def test_gpu_engine_counts_are_the_references():
 def test_gpu_gather_accepts_every_reference_argument_and_render_passes_them():
     ref = inspect.signature(cv._layered_gather_diffuse).parameters
     gpu = inspect.signature(eg.gpu_layered_gather).parameters
-    # s40 T1: ``src_mask`` (back_halo H-a) is reference-only until the gpu port (T2).
+    # ``src_mask`` (back_halo) was reference-only until the gpu port.
     missing = [p for p in ref if p not in gpu and p != "src_mask"]
     assert not missing, missing
     extra = [p for p in gpu if p not in ref]

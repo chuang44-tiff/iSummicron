@@ -1,9 +1,9 @@
-"""S33 Tier C: opt-in MLX (Apple GPU) engine for the layered gather.
+"""Opt-in MLX (Apple GPU) engine for the layered gather.
 
 ``gpu_layered_gather`` takes the kwargs of ``convolve._layered_gather_diffuse``
 (plus test-only ``threads``, ``_tile_n``, ``_pairs``, ``_tile_chunk``,
-``_host_acc``, ``_cache_limit``) and returns the same 5-tuple. It is the Tier B
-tiled schedule with the executor moved to the GPU:
+``_host_acc``, ``_cache_limit``) and returns the same 5-tuple. It is the
+tiled engine's schedule with the executor moved to the GPU:
 
 * Every decision (tile plan, statistics, joint support, kernel bank, skips,
   holes, donors) is made on the CPU by ``_tile_schedule`` / ``_engine_tiled``,
@@ -12,7 +12,7 @@ tiled schedule with the executor moved to the GPU:
 * The SAME kernel bank: the same K x K float32 kernels from the same bank
   units. Their spectra are float32 transforms computed ON the GPU
   (``_gpu_kernel_spectra``, one ``mx.fft.rfft2`` over the zero-padded stack;
-  user ruling 2026-11-14, precision per engine: gpu float32, tiled float64).
+  per-engine precision: gpu float32, tiled float64).
   ``_engine_tiled._kernel_spectra`` (CPU float64) is not used by this engine.
 * FFT sides are 324 or 512 (``_tile_schedule.tile_n_for_ksize``), never more.
 * ``mlx`` is imported only inside functions: the package imports and renders
@@ -21,8 +21,6 @@ tiled schedule with the executor moved to the GPU:
   batch-invariant, so the output is deterministic per configuration).
 * Accumulation is scatter-free (a take-based dense add): one IEEE float32 add
   per pixel, in the reference unit order.
-
-Spec: doc/plan/phase2/section33_speed-052/locked-spec-S33-gpu.md.
 """
 from __future__ import annotations
 
@@ -40,17 +38,16 @@ from summicron.render import _engine_tiled as et
 from summicron.render import _tile_schedule as ts
 from summicron.render import convolve as _cv
 
-# C7b: set only by ``gpu_front_call`` around its gather — the front calls zero
+# Set only by ``gpu_front_call`` around its gather: the front calls zero
 # every pixel outside their read region themselves, so the gather's holes
 # donors (~14 full planes at native) are never built for them. A ContextVar
-# (not a signature change) avoids a signature edit; the holes-skip lines
-# themselves WERE added inside the 0.5.2 gather ``_gather_body`` (two
-# ``_SKIP_HOLES.get()`` branches; departure DC-17, ACCEPTED BY USER
-# 2026-12-01). The body runs in the caller's thread, so the value is always visible.
+# (not a signature change) avoids a signature edit; ``_gather_body`` has two
+# ``_SKIP_HOLES.get()`` branches that skip the holes work. The body runs in the
+# caller's thread, so the value is always visible.
 _SKIP_HOLES = contextvars.ContextVar("_gpu_skip_holes", default=False)
 
-# Fixed batching constants, a pure function of N (spec 2.4). Provisional cache
-# limits (spec 2.6, ruling R-C2).
+# Fixed batching constants, a pure function of N. Provisional cache
+# limits.
 _PAIRS_SMALL, _CHUNK_SMALL, _HOST_ACC_SMALL, _CACHE_SMALL = 64, 16, False, 1 << 30
 _PAIRS_LARGE, _CHUNK_LARGE, _HOST_ACC_LARGE, _CACHE_LARGE = 16, 8, True, 1 << 29
 
@@ -61,18 +58,17 @@ _PROFILE_SPLIT = False      # tests/probes only: evaluate contributions before t
 _WS_BLOCK = 64              # tiles per block of the weight-sum graphs
 _STAT_BLOCK = 8             # tiles per block of the planning maxima
 
-# s40 H-a constants, imported from ``_halo`` (numpy / scipy only) so they cannot drift.
+# Coverage constants, imported from ``_halo`` (numpy / scipy only) so they cannot drift.
 from summicron.render._halo import COV_FLOOR as _HALO_FLOOR  # noqa: E402
 from summicron.render._halo import COV_RAMP_LO as _HALO_RAMP_LO  # noqa: E402
 from summicron.render._halo import COV_RAMP_WIDTH as _HALO_RAMP_W  # noqa: E402
 
-# User ruling 2026-11-14: gpu kernel spectra are float32 transforms computed on
-# the GPU. The constant exists so the contract is one greppable switch; False
-# is not supported by the shipped engine (it would reintroduce the CPU float64
-# path the ruling retired).
+# gpu kernel spectra are float32 transforms computed on the GPU. The constant
+# exists so the contract is one greppable switch; False is not supported by the
+# shipped engine (it would reintroduce the CPU float64 path).
 _GPU_F32_SPECTRA = True
 
-# Cache-limit guard (audit r1 bug 2): overlapping gathers must restore the
+# Cache-limit guard: overlapping gathers must restore the
 # caller's MLX cache limit exactly once, by the last one out.
 _CACHE_LOCK = threading.Lock()
 _CACHE_DEPTH = 0
@@ -181,7 +177,7 @@ def _compact_basis(radial_frac_map, r_centers, tiles, *, wedge_idx=None, T=None,
     nt = len(tiles)
     if T is None:
         T = max(max(t[1] - t[0], t[3] - t[2]) for t in tiles)
-    blend = wedge_idx is not None and wedge_idx.dtype.kind == "f"     # s44
+    blend = wedge_idx is not None and wedge_idx.dtype.kind == "f"     # blended wedges
     wi = wedge_idx if wedge_idx is not None else np.zeros(np.shape(radial_frac_map), np.uint8)
     o_ri = np.zeros((nt, T, T), np.uint8)
     o_lo = np.zeros((nt, T, T), np.float32)
@@ -206,7 +202,7 @@ def _compact_basis(radial_frac_map, r_centers, tiles, *, wedge_idx=None, T=None,
     return o_ri, o_lo, o_hi, (o_wd if wedge_idx is not None else None)
 
 
-# s43: planning statistics on the GPU, from the uploaded compact planes. The
+# Planning statistics on the GPU, from the uploaded compact planes. The
 # basis is >= 0, so a max over a (bin, wedge) set also tells whether any of it
 # is positive; maxima and flags are exact.
 
@@ -279,7 +275,7 @@ def _pair_weights(rilo, wlo, whi, wedge, tid, ri, a):
     rl = mx.take(rilo, tid, axis=0).astype(mx.int32)
     wl = mx.take(wlo, tid, axis=0)
     wh = mx.take(whi, tid, axis=0)
-    blend = wedge.dtype == mx.float32                   # s44: angular positions
+    blend = wedge.dtype == mx.float32                   # angular positions
     wd = mx.take(wedge, tid, axis=0)
     if not blend:
         wd = wd.astype(mx.int32)
@@ -450,11 +446,11 @@ def gpu_layered_gather(
 ):
     """MLX counterpart of ``convolve._layered_gather_diffuse``.
 
-    s42: ``img_lin`` / the padded images may carry any number of channels (the
+    ``img_lin`` / the padded images may carry any number of channels (the
     edge layers pass colour + opacity); the bright pair may have its own count.
     ``src_mask`` needs exactly 3.
 
-    s40 H-a (``back_halo``, locked-spec-r9.md §1, item 10): ``src_mask`` is
+    ``back_halo`` (per-slab source mask): ``src_mask`` is
     ``None`` (today's code path, byte-identical) or the tensor's
     ``object_distances_m`` (array, or dict with key ``"od"``); see
     ``_gather_body`` for the masked tile pass.
@@ -464,12 +460,12 @@ def gpu_layered_gather(
     ``(output, output_bright, weight_sum, delta_weight_sum, acc_alpha)``.
     The underscore keywords are test-only.
     """
-    # s37 C3: ``box_parity`` / ``_bank_node`` are validated here (same messages
+    # ``box_parity`` / ``_bank_node`` are validated here (same messages
     # as ``ts.slab_bank``) and reach ``slab_bank`` ONLY under odd; under
     # legacy every call list is the 0.5.3 one. The node keyword carries a
     # leading underscore (a front-call-only hook, like ``_tile_n``) because
-    # the unedited E6 signature test requires every non-reference extra
-    # parameter of this gather to be ``threads`` or underscore-prefixed.
+    # a signature test requires every non-reference extra parameter of this
+    # gather to be ``threads`` or underscore-prefixed.
     if not isinstance(box_parity, str) or box_parity not in ("legacy", "odd"):
         raise ValueError("box_parity must be 'legacy' or 'odd'")
     if _bank_node is not None and (
@@ -501,7 +497,7 @@ def gpu_layered_gather(
     if src_mask is not None and (img_lin.shape[2] != 3 or img_bright_padded.shape[2] != 3):
         raise ValueError("src_mask needs 3-channel images")
 
-    # s40 H-a: padded source offsets (same reflect pad as the image) and the
+    # source mask: padded source offsets (same reflect pad as the image) and the
     # per-slab D_d; nothing is built when src_mask is None.
     halo = None
     if src_mask is not None:
@@ -615,9 +611,9 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
     local to this call, so it is released when it returns."""
     from summicron.render.api import CancelledError
 
-    blend = wedge_idx.dtype.kind == "f"                     # s44: 64 blended wedges
+    blend = wedge_idx.dtype.kind == "f"                     # 64 blended wedges
     NA = _cv.N_ANG_BLEND if blend else _cv.N_ANG
-    C, Cb = img_lin.shape[2], img_bright_padded.shape[2]     # s42: any channel count
+    C, Cb = img_lin.shape[2], img_bright_padded.shape[2]     # any channel count
     if halo is not None:
         from summicron.render import _halo
     T, tiles = ts.plan_tiles(H, W, K, N)
@@ -625,7 +621,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
     ny, nx = (H + T - 1) // T, (W + T - 1) // T
     if ny * nx != nt:
         raise RuntimeError("gpu engine: tile grid mismatch (internal error)")
-    # C7b: front and layer calls never read donors
+    # front and layer calls never read donors
     holes_predicted = (not _SKIP_HOLES.get()
                        and ts.predict_holes(slab_w, _cv._EMPTY_SKIP_THRESH))
 
@@ -662,7 +658,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
 
     t0 = time.perf_counter()
     if blend:
-        # s44: a pixel is in two wedges and a tile spans dozens, so the
+        # a pixel is in two wedges and a tile spans dozens, so the
         # schedule's sort-based statistics (CPU threads) beat GPU reductions
         stats = ts.assemble_stats(list(ex.map(
             lambda tile: ts.tile_stats_row(
@@ -754,7 +750,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
             raise ValueError(_retag(str(e))) from None
         _t("bank_build", t0)
 
-        # Kernel spectra: float32 transforms computed on the GPU (ruling 2026-11-14).
+        # Kernel spectra: float32 transforms computed on the GPU.
         t0 = time.perf_counter()
         bank = [u for u in units if u.bank]
         kidx_d, kidx_b = {}, {}
@@ -877,7 +873,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
         def _compute(chunk, mwin):
             """One tile subset: ``(o, ob, cov)`` mx arrays, already divided by the
             closed-form weight sum. ``mwin`` is None (today's job) or a dict
-            tile -> source-mask window (s40 H-a: masked image spectra plus a
+            tile -> source-mask window (back_halo: masked image spectra plus a
             coverage channel on the diffuse stack; the bright stack is masked
             and NOT renormalised); ``cov`` is then the (c, T, T) masked coverage."""
             c = len(chunk)
@@ -896,7 +892,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                     continue
                 # masked: d/f carry the coverage as a 4th channel (4-ch stack),
                 # the bright stack stays 3-ch and is NOT renormalised.
-                # s42: a bright stack of another channel count is its own too.
+                # a bright stack of another channel count is its own too.
                 w3 = kind == "b" and (masked or Cb != C)
                 win = (_windows_masked(g, img, need, mwin, kind != "b") if masked
                        else _windows(g, img, need))
@@ -936,10 +932,10 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
             return o[:, :3], ob, o[:, 3]
 
         def _combine(chunk, o3, ob, cov):
-            """H-a: coverage division and the unmasked fallback (only where read)."""
+            """back_halo: coverage division and the unmasked fallback (only where read)."""
             c = len(chunk)
             cids = mx.array(np.array(chunk, dtype=np.int32))
-            r = mx.minimum(mx.maximum((cov - _HALO_RAMP_LO) / _HALO_RAMP_W, 0.0), 1.0)  # (no clip: the field-adversarial AST gate)
+            r = mx.minimum(mx.maximum((cov - _HALO_RAMP_LO) / _HALO_RAMP_W, 0.0), 1.0)  # (no clip: a static test forbids clip calls)
             o = o3 * (1.0 / mx.maximum(cov, _HALO_FLOOR))[:, None]
             sw_c = mx.take(g_sw, cids, axis=0)
             need = (r < 1.0) & (sw_c != 0)
@@ -1038,7 +1034,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
     t0 = time.perf_counter()
     if host_acc:
         # each accumulator is freed as soon as its frame exists; without a bright
-        # pixel the bright frame is all zeros and is never written (memory, s42)
+        # pixel the bright frame is all zeros and is never written (saves memory)
         output = from_tiles(h_output, ny, nx, T, H, W, ex)
         h_output = None
         output_bright = (from_tiles(h_output_b, ny, nx, T, H, W) if any_bright
@@ -1090,7 +1086,7 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
 def gpu_layers_gather(*, _skip_holes, exact_empty_skip, slab_w, on_progress=None, **kw):
     """:func:`gpu_layered_gather` under the keyword names of
     ``_engine_tiled.tiled_layered_gather``, so that ``_layers.blur_surface`` has
-    one gather call for both engines (s42). Holes must be skipped.
+    one gather call for both engines. Holes must be skipped.
 
     ``exact_empty_skip``: the gather skips a slab whose largest weight is below
     ``_EMPTY_SKIP_THRESH``; the layers need every non-zero slab. Its output is
@@ -1119,24 +1115,20 @@ def gpu_layers_gather(*, _skip_holes, exact_empty_skip, slab_w, on_progress=None
 
 
 # ---------------------------------------------------------------------------
-# s35 Tier C, package C3 (locked-spec-s35-engines.md §2.1 Route A, §3 C3):
-# the gpu front call. Everything below is an addition. Inside the 0.5.2
-# function ``_gather_body`` the only edit is the C7b ``_SKIP_HOLES`` ContextVar
-# holes-skip (two branches; departure DC-17, ACCEPTED BY USER 2026-12-01); the
-# 0.5.2 gather and every helper above are otherwise REUSED UNCHANGED here. This function reaches the front convolution through
+# The gpu front call. It reaches the front convolution through
 # ``gpu_layered_gather`` alone and calls no reference convolution entry
-# point (fact 5: never ``_apply_kernel``,
+# point (never ``_apply_kernel``,
 # ``_scatter_one_slab_fixed_d_basis``, ``_layered_gather_diffuse``,
 # ``_build_image_fft_state``, ``_fftconvolve_hoisted``, ``_irfft2_rows`` or
-# ``_kernel_rfft2_staged``). mlx stays a lazy import (spec: "mlx is
-# imported only inside functions"): the package imports and the reference
+# ``_kernel_rfft2_staged``). mlx stays a lazy import (mlx is
+# imported only inside functions): the package imports and the reference
 # path renders without it, and the front call inherits the gather's own
 # ``import mlx.core`` — the batch constants and the re-entrant cache-limit
-# guard of 0.5.2 (``_config_for(N)`` at the resolved front N, ``_CACHE_LOCK``
+# guard (``_config_for(N)`` at the resolved front N, ``_CACHE_LOCK``
 # inside ``gpu_layered_gather``) apply unchanged to every front gather,
-# because this function calls that gather EXACTLY as it is (fact 6: the
+# because this function calls that gather EXACTLY as it is (the
 # front pass may run at a different N than the back pass in one render; the
-# configuration switches per gather exactly as in 0.5.2).
+# configuration switches per gather).
 # ---------------------------------------------------------------------------
 
 def gpu_front_call(
@@ -1152,8 +1144,8 @@ def gpu_front_call(
     _tile_n=None,
     box_parity="legacy",
 ):
-    """One front call of the gpu engine (Route A, locked-spec-s35-engines.md
-    §2.1 / §3 C3): the UNCHANGED 0.5.2 :func:`gpu_layered_gather` driven
+    """One front call of the gpu engine:
+    the UNCHANGED :func:`gpu_layered_gather` driven
     with a ONE-ROW indicator weight stack and the kernel slice
     ``kf_all[:, j:j+1]`` — the gpu mirror of
     :func:`summicron.render._engine_tiled.tiled_front_call`.
@@ -1164,45 +1156,42 @@ def gpu_front_call(
     ``(0, ri, a | "delta", "diffuse" | "bright")`` and
     ``_gpu_kernel_spectra`` is not patched in production).
 
-    Route A facts (spec §0, facts 3-5):
+    How it works:
 
     * ``slab_w`` is the read-region indicator (float32 1.0 inside
       ``region``, 0.0 outside), shape ``(1, H, W)``: inside the region the
       gather's ``out * sw_tile`` multiply is by exactly 1.0, so the tile
       output equals the reference's ``Σ w_ang·conv / max(Σ w_ang, 1e-8)``
       up to FFT round-off. The joint-support flags ``(w_ang > 0) & (sw != 0)``
-      then cannot clip spill (fact 3); the exact V2c output-side skip comes
-      free (fact 5, §2.2). No per-tile threshold, never a slab weight other
-      than the indicator (§2.2 forbidden list).
+      then cannot clip spill; the exact output-side skip comes free.
+      No per-tile threshold, never a slab weight other than the indicator.
     * ``kf_all[:, j:j+1]`` is a VIEW, never a copy of a different row and
       never a mirrored/flipped/reused back kernel: slab index 0 carries no
-      special meaning (fact 4) — the shared bank's basis builder with ``use_idx=True``
-      reads ``kernels[ri, 0] == kf_all[ri, j]``, and the S2 delta / is_delta
+      special meaning: the shared bank's basis builder with ``use_idx=True``
+      reads ``kernels[ri, 0] == kf_all[ri, j]``, and the focus-delta / is_delta
       branches are keyed on content under legacy and on the node index
-      ``j`` under odd (s37 C3), so row 0 (``_make_delta(Hf)``) still
+      ``j`` under odd, so row 0 (``_make_delta(Hf)``) still
       maps to the exact ``_make_delta(front_scaled)`` delta unit. The kernel
       bank is the reference bank by construction (both stamp transforms go
-      through the same ``ts.slab_bank`` lines; gpu spectra are the ruled
-      float32 transforms computed on the GPU, ``_gpu_kernel_spectra``).
+      through the same ``ts.slab_bank`` lines; gpu spectra are float32
+      transforms computed on the GPU, ``_gpu_kernel_spectra``).
     * Front geometry only: ``K = front_scaled``, ``pad = front_pad``, its
       own N from ``tile_n_for_ksize`` and its own tile plan — never the
-      back pass's K/pf/pb/pad or tile plan (fact 6, §2.3).
+      back pass's K/pf/pb/pad or tile plan.
     * Outside the read region the gather's holes path writes a donor or
-      ``img_lin`` (fact 5): ALL returned arrays — ``D``, ``Bt`` AND the
-      closed-form ``W_j`` — are ZEROED there (``np.where(region, x, 0)``,
-      by branch, never the holes donor or ``img_lin``) before returning,
-      as the §2.1 "Executor output contract" requires for ``D_j``,
-      ``Bt_j`` "(and ``W_j``)". The gather's closed-form sum inside the
-      region is returned unchanged; the §2.3 pair byte-equality gate
-      compares the two calls of one pair (same region, same unit set), so
-      zeroing outside the shared region preserves it exactly — both sides
-      are 0.0 outside.
+      ``img_lin``: ALL returned arrays (``D``, ``Bt`` AND the
+      closed-form ``W_j``) are ZEROED there (``np.where(region, x, 0)``,
+      by branch, never the holes donor or ``img_lin``) before returning.
+      The gather's closed-form sum inside the region is returned unchanged;
+      a test compares the two calls of one pair byte for byte (same region,
+      same unit set), so zeroing outside the shared region preserves that:
+      both sides are 0.0 outside.
 
     Returns ``(D, Bt, W_j)``: the diffuse result and the separate bright-stamp
     result of the one gather, each already ``max(wsum, 1e-8)``-divided by
     the gather itself (the executor must NOT divide again), and the
-    closed-form ``weight_sum`` (zeroed outside the read region per §2.1)
-    for the §2.3 checks. ``threads`` / ``_tile_n`` are the gather's
+    closed-form ``weight_sum`` (zeroed outside the read region).
+    ``threads`` / ``_tile_n`` are the gather's
     test-only hooks, passed through.
     """
     region = np.asarray(region, dtype=bool)
@@ -1239,7 +1228,7 @@ def gpu_front_call(
                 active_slab_cap=None,
                 threads=threads,
                 _tile_n=_tile_n,
-                # s37 C3: under odd the call knows the node (kernels is a
+                # under odd the call knows the node (kernels is a
                 # one-row view, so the gather always sees d = 0).
                 **({} if box_parity == "legacy" else
                    {"box_parity": box_parity, "_bank_node": int(j)}),
@@ -1247,9 +1236,9 @@ def gpu_front_call(
         )
     finally:
         _SKIP_HOLES.reset(_tok)
-    # Zero outside the read region (§2.1; never the holes-path donor or
-    # img_lin). Inside, the ×1.0 indicator multiply is exact (fact 3).
-    # C7b: ``np.where`` already yields float32 (no second copy); the gather
+    # Zero outside the read region (never the holes-path donor or
+    # img_lin). Inside, the ×1.0 indicator multiply is exact.
+    # ``np.where`` already yields float32 (no second copy); the gather
     # outputs die as soon as they are zeroed.
     D = np.where(region[..., None], output, 0).astype(np.float32, copy=False)
     del output

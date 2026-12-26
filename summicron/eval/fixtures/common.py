@@ -1,7 +1,6 @@
 """Shared synthesis helpers for eval fixtures.
 
-Annotation contract (flat dict, <=5 top-level keys per fixture family,
-per LOCKED SPEC Section 9 / P0.3 §7):
+Annotation contract (flat dict, <=5 top-level keys per fixture family):
 
 - ``scene``: str, one of {"bubble_grid", "bubble_random", "usaf_depth"}.
 - ``frame_hw``: [int, int] — (H, W), always [1024, 1024] in v0.
@@ -32,7 +31,7 @@ import numpy as np
 
 # Tensor-native in-scope depths (from
 # summicron/psf_model/ray_kernel.py → OBJECT_DISTANCES_M, restricted
-# to the 9 values the LOCKED SPEC §1 uses for PSF-QC discs).
+# to the 9 values used for PSF-QC discs).
 TENSOR_DEPTHS_M: tuple[float, ...] = (
     0.70, 0.98, 1.37, 1.91, 2.68, 3.74, 5.23, 7.32, 10.23,
 )
@@ -54,7 +53,7 @@ def draw_disc(img: np.ndarray, cx: int, cy: int, diameter: int) -> None:
     """Rasterize a binary disc (value=1.0 on all 3 channels, no AA).
 
     Mutates ``img`` in place. No-op if the disc lands fully off-frame;
-    partial clipping at edges is allowed but LOCKED SPEC §2.1 discs are
+    partial clipping at edges is allowed but the deterministic grid discs are
     all well inside the frame.
     """
     if img.ndim != 3 or img.shape[2] != 3:

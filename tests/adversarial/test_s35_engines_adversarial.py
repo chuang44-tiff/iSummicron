@@ -1,6 +1,6 @@
-"""s35 Tier C adversarial (engines lens): break the tiled and gpu FRONT path.
+"""Adversarial tests that try to break the tiled and gpu FRONT path.
 
-locked-spec-s35-engines.md §2-§4 (G-C3 .. G-C11). Every comparison is a
+Every comparison is a
 tolerance (the frozen 0.5.2 ceilings through ``tests/fixtures/tolerance.py``,
 never loosened), never bit-identity across engines, batch or chunk sizes.
 Synthetic, hand-built schema-2.0 tensor dicts only (``front_engine_scenes``),
@@ -23,7 +23,7 @@ Attacks:
 * slab ORDER and RANK with signed nodes: non-contiguous active rows, one
   distinct kernel per row, call order per row, a planted row swap must fail;
 * the full-frame omega row skip: a row with ``w_f`` near 0.5 but ``omega`` <
-  0.01 everywhere runs NO call (fact 2);
+  0.01 everywhere runs NO call;
 * partial fallback: exact gather/front-call counts, reference entry points
   patched to raise, the engine not bit-identical to the reference inside S;
 * the gpu executor wiring simulated in FAST (no mlx): every front call goes
@@ -33,7 +33,7 @@ Attacks:
   monotone; the front-box metadata vs the kernel side;
 * cancel during V2b and during the third call of a row;
 * the stress family with a front light at the N 512 tile corner (slow; the
-  RULINGS 2026-11-25 max() rule with the gather-level ratio measured here).
+  max() ratio rule with the gather-level ratio measured here).
 """
 from __future__ import annotations
 
@@ -173,7 +173,7 @@ def seam_scene(h=320, w=320, *, box_f=fes.BOX_F, corner=(SEAM, SEAM)):
 
 def sparse_rows_scene(n=96):
     """Pixels on the nodes +0.2, +0.6, +1.4 D: the active front rows are
-    non-contiguous (the ruled partition shares a node with its neighbour
+    non-contiguous (the partition shares a node with its neighbour
     row; rows in between stay empty)."""
     tensor = fes.make_engine_tensor(n)
     u8 = fes.scene_image(n, seed=67)
@@ -186,7 +186,7 @@ def sparse_rows_scene(n=96):
 
 def omega_skip_scene(n=96):
     """A patch at +0.08 D: ``w_f[1]`` about 0.48 but ``omega[1]`` < 0.01
-    everywhere (a_f near 1), so row 1 must run NO call (fact 2); plus a
+    everywhere (a_f near 1), so row 1 must run NO call; plus a
     +0.6 D patch so the front pass has a non-trivial row."""
     tensor = fes.make_engine_tensor(n)
     u8 = fes.scene_image(n, seed=71)
@@ -296,7 +296,7 @@ def test_seam_coverage_stats_are_per_frame(name):
 @pytest.mark.slow
 def test_seam_progress_lines_parity():
     """on_progress: same line sequence (labels), non-convolved lines
-    text-identical; front calls add no sink line (§2.4)."""
+    text-identical; front calls add no sink line."""
     _, ref, til = _pair("square_320", _SEAM_BUILDS["square_320"], **LDR_KW)
     lab = [ln.split("=")[0] for ln in ref["lines"]]
     lab_t = [ln.split("=")[0] for ln in til["lines"]]
@@ -444,7 +444,7 @@ def test_omega_skipped_row_runs_no_call_tiled(monkeypatch):
     calls = _spy_front_calls(monkeypatch, eng_mod, "tiled_front_call")
     til = _render("tiled", scene, **LDR_KW)
     p = plans[-1]
-    # precondition (fact 2): row 1 has w_f up to ~0.48 but omega < 0.01
+    # precondition: row 1 has w_f up to ~0.48 but omega < 0.01
     assert float(p["w_f32"][1].max()) > 0.4
     assert float(p["omega"][1].max()) < convolve._EMPTY_SKIP_THRESH
     assert 1 not in p["rows"] and 5 in p["rows"]
@@ -508,7 +508,7 @@ def test_exact_call_counts_and_no_partial_fallback_tiled(monkeypatch):
 
 def _simulate_gpu(monkeypatch, *, fail_at=None):
     """availability() -> usable; the gpu gathers stand in by the tiled ones
-    (same Route A contract), counted. ``fail_at``: the gpu_front_call index
+    (same contract), counted. ``fail_at``: the gpu_front_call index
     that raises a simulated device failure."""
     from summicron.render import _engine_gpu as gmod
     monkeypatch.setattr(gmod, "availability", lambda: None)
@@ -712,9 +712,9 @@ def test_cancel_at_third_call_of_a_row_tiled(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _stress_corner_scene(box_f=219, val=100.0, n=400):
-    """100x HDR lights (the s33 stress family, gain 2): one ON the front tile
+    """100x HDR lights (the stress family, gain 2): one ON the front tile
     corner (294, 294) inside a +1.0 D front block, plus four +2.0 D corner
-    lights (radial_frac > 0.9, the Q12d corner)."""
+    lights (radial_frac > 0.9, the field-edge corner)."""
     tensor = fes.make_engine_tensor(n, box_f=box_f)
     img = np.full((n, n, 3), 0.02, dtype=np.float32)
     depth = np.full((n, n), FOCUS, dtype=np.float32)
@@ -737,8 +737,8 @@ def _err_vs_truth(x, truth, mask):
 
 def _gather_level_ratio(engine, scene, kw, rows):
     """The 0.5.2 GATHER-level p99.9 ratio for the SAME light image through
-    each front kernel row used by the scene (RULINGS 2026-11-25 rule (2)),
-    max over the rows, per region."""
+    each front kernel row used by the scene, max over the rows, per
+    region."""
     from tests.fixtures.truth import stress_ratio
     from tests.unit.test_s33_tiled_core import (
         _gather_kwargs, _run_ref, _run_tiled)
@@ -811,7 +811,7 @@ def _stress_corner(engine, base_ceiling, box_f):
 def test_stress_front_light_on_tile_corner_tiled(box_f):
     """box 31 -> N 324, box 219 -> N 512 (both T = 294). Measured at
     authoring (box 219): front ratio full 1.551 vs gather-level 1.552 —
-    inside the 2026-11-25 max() rule by ~0.001 (synthetic lens)."""
+    inside the max() rule by ~0.001 (synthetic lens)."""
     _stress_corner("tiled", 1.5, box_f)
 
 
@@ -903,7 +903,7 @@ def test_gpu_cancel_during_v2b_gather(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 10. round 2 (after C7b / C6R / CF): the lazy front plan, the per-row V2c
+# 10. later additions: the lazy front plan, the per-row V2c
 #     rebuilds, the skip-holes front gathers, the field-edge tile corner,
 #     empty front slabs and the per-frame intermediates
 # ---------------------------------------------------------------------------
@@ -1046,7 +1046,7 @@ def test_field_edge_tile_corner_front_lights_gpu(monkeypatch):
 # --- empty / degenerate front slabs ---------------------------------------
 
 def near_focus_only_scene(n=96, dp=0.004):
-    """Every front pixel a hair in front of focus (the IMG_6915 class,
+    """Every front pixel a hair in front of focus (as on the bench photo,
     max 0.004 D): every row j >= 1 is omega-skipped, only the focus delta
     row runs."""
     tensor = fes.make_engine_tensor(n)
@@ -1067,7 +1067,7 @@ def single_pixel_scene(n=96, dp=1.0):
 
 
 def beyond_last_node_scene(n=96, dp=3.0):
-    """Every front pixel NEARER than the last traced node (+2.0 D): the Q3
+    """Every front pixel NEARER than the last traced node (+2.0 D): the
     clamp puts all of them on the last row."""
     tensor = fes.make_engine_tensor(n)
     u8 = fes.scene_image(n, seed=101)
@@ -1113,9 +1113,9 @@ def test_degenerate_front_slabs_tiled(name, monkeypatch):
 
 def _simulate_gpu_real_front(monkeypatch, *, fail_kind=None):
     """availability() -> usable; ONLY ``gpu_layered_gather`` stands in (by
-    the tiled gather, the same Route A contract), so the REAL
+    the tiled gather, the same contract), so the REAL
     ``gpu_front_call`` and ``_gpu_front_executor`` run. Records, per gather,
-    whether it was a front call and the C7b ``_SKIP_HOLES`` value it saw."""
+    whether it was a front call and the ``_SKIP_HOLES`` value it saw."""
     from summicron.render import _engine_gpu as gmod
     monkeypatch.setattr(gmod, "availability", lambda: None)
     rec = []
@@ -1134,7 +1134,7 @@ def _simulate_gpu_real_front(monkeypatch, *, fail_kind=None):
 
 @pytest.mark.slow
 def test_gpu_skip_holes_is_scoped_to_front_calls_simulated(monkeypatch):
-    """The C7b ContextVar is True inside every front gather and False for
+    """The ``_SKIP_HOLES`` ContextVar is True inside every front gather and False for
     the back and V2b gathers (a leak into the back pass would drop its
     holes fill); the real gpu front executor stays within the ceilings."""
     scene = sparse_rows_scene()
@@ -1191,7 +1191,7 @@ def test_gpu_skip_holes_resets_after_cancel(monkeypatch):
 
 @pytest.mark.slow
 def test_reference_v2c_cap_crossing_keeps_tiled_inside_ceilings(monkeypatch):
-    """C7b: above ``_V2C_SPECTRA_CACHE_BYTES`` the reference rebuilds the
+    """Above ``_V2C_SPECTRA_CACHE_BYTES`` the reference rebuilds the
     V2c spectra per call. Forced below the cap the reference must agree
     with its cached self (rtol 1e-6) and the tiled engine must stay inside
     its ceilings against BOTH."""
@@ -1290,7 +1290,7 @@ def _ring_bank_scene(box, k):
 @pytest.mark.parametrize("box,k", [(251, 91), (243, 87)])
 @pytest.mark.slow
 def test_ring_bank_hashes_equal_reference_at_2048_k_tiled(box, k):
-    """G-C4 with the HALO kernel (mass on a ring reaching the box edge,
+    """With the HALO kernel (mass on a ring reaching the box edge,
     where an even-zoom paste or a crop would bite first): every front label
     the tiled engine transforms hashes equal to the reference's."""
     from tests.unit.test_s35_front_bank import (
@@ -1303,8 +1303,8 @@ def test_ring_bank_hashes_equal_reference_at_2048_k_tiled(box, k):
 
 
 # ---------------------------------------------------------------------------
-# 11. round 3 (after CF2): bad front stacks on every engine, the macOS
-#     pressure relief on the front path only, the C7b ContextVar across
+# 11. later additions: bad front stacks on every engine, the macOS
+#     pressure relief on the front path only, the _SKIP_HOLES ContextVar across
 #     threads, concurrent renders, frames smaller than the front kernel,
 #     the pix_scale 0.95 zoom boundary, extreme depth values, tall / one-px
 #     tile seams, and the real-mlx cancel inside a front call
@@ -1365,7 +1365,7 @@ def _render_plain(engine, scene, **kw):
 @pytest.mark.parametrize("shape", [(31, 29), (29, 31)])
 def test_nonsquare_front_stack_with_front_pixels_refused_before_any_gather(
         shape, engine, occ, monkeypatch):
-    """CF2 FIX-3(c): a non-square front stack with front pixels is refused
+    """A non-square front stack with front pixels is refused
     on EVERY engine (and with --occlusion-compositing on), one ValueError,
     before any gather runs."""
     n = _count_gathers(monkeypatch)
@@ -1380,7 +1380,7 @@ def test_nonsquare_front_stack_with_front_pixels_refused_before_any_gather(
 @pytest.mark.parametrize("engine", ["reference", "tiled", "gpu"])
 def test_box_mismatch_refused_on_every_engine_before_any_gather(
         engine, front, occ, monkeypatch):
-    """CF FIX-2: a square stack whose ``box`` disagrees with the kernel
+    """A square stack whose ``box`` disagrees with the kernel
     side is refused on every engine, with and without front pixels, with
     the SAME message, before any gather."""
     n = _count_gathers(monkeypatch)
@@ -1423,7 +1423,7 @@ def _count_relief(monkeypatch, *, raise_it=False):
 @pytest.mark.parametrize("engine", ["reference", "tiled", "gpu"])
 @pytest.mark.slow
 def test_pressure_relief_runs_on_the_front_path_only(engine, monkeypatch):
-    """RULINGS 2026-12-01 (DC-17 item 2): the relief call is 'front path
+    """The relief call is 'front path
     only'. Switch OFF and switch ON on a FRONT-FREE v2 scene call it zero
     times on every engine; a front render calls it (so the counter is
     live)."""
@@ -1455,7 +1455,7 @@ def test_pressure_relief_failure_never_changes_the_render(engine,
     np.testing.assert_allclose(bad["lin"], good["lin"], rtol=1e-6, atol=1e-7)
 
 
-# --- the C7b ContextVar is per thread ----------------------------------------
+# --- the _SKIP_HOLES ContextVar is per thread ---------------------------------
 
 def test_gpu_skip_holes_contextvar_isolated_across_threads(monkeypatch):
     """Thread F sits INSIDE a gpu front gather (``_SKIP_HOLES`` True) while
@@ -1642,7 +1642,7 @@ def test_front_zoom_boundary_gpu(name):
 @pytest.mark.parametrize("engine", ["tiled", "gpu"])
 @pytest.mark.slow
 def test_extreme_depth_values_engine_parity(engine, val, monkeypatch):
-    """z = 0 / negative / 1e-6 m (beyond every front node: Q3 clamp) and
+    """z = 0 / negative / 1e-6 m (beyond every front node: clamped) and
     +inf (behind) next to a real front patch: the engine matches the
     reference within its ceilings (gpu simulated by the tiled gather)."""
     _count_gathers(monkeypatch)
@@ -1703,9 +1703,9 @@ def test_seam_tall_and_one_px_tile_tiled(name, monkeypatch):
 @pytest.mark.gpu
 @pytest.mark.parametrize("at_kind", ["colour", "inpaint_coverage"])
 def test_gpu_cancel_inside_a_front_call_restores_state(at_kind, monkeypatch):
-    """G-C11 on the real device: the cancel is set while a front gather is
+    """On the real device: the cancel is set while a front gather is
     RUNNING (from inside it), the render raises CancelledError, the cache
-    limit depth is back to 0 and the C7b ContextVar is reset; the next gpu
+    limit depth is back to 0 and the ``_SKIP_HOLES`` ContextVar is reset; the next gpu
     render still runs and matches the reference."""
     _need_gpu()
     from summicron.render import _engine_gpu as gmod

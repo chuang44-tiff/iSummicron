@@ -1,11 +1,10 @@
-"""s35 B3: the front-over composite under ``occlusion_compositing="on"``.
+"""The front-over composite under ``occlusion_compositing="on"``.
 
-locked-spec-s35-composite.md §2.1 (the order: ON's occlusion output is the
-``back_out`` the composite blends onto), §2.4/OB-4 (V2b is OFF-only — under
-ON the behind stays B unchanged), §2.5 (outside S a byte copy) and the A5 ON
-rule (every pixel farther than the back pad + 1 px from any front pixel
-satisfies |d| <= 1e-6 * max(ref, 1) on the linear output — here re-derived
-as the S-band copy rule, the band being max(pf, pb) + 1 per OB-8).
+The order: ON's occlusion output is the ``back_out`` the composite blends onto.
+The masked behind gather is OFF-only (under ON the behind stays B unchanged),
+outside S is a byte copy, and every pixel farther than the back pad + 1 px from
+any front pixel satisfies |d| <= 1e-6 * max(ref, 1) on the linear output (here
+re-derived as the S-band copy rule, the band being max(pf, pb) + 1).
 Shared scene/tensor builders come from ``test_s35_front_composite``.
 """
 from __future__ import annotations
@@ -35,7 +34,7 @@ def _front_disabled_on_ref(tensor, u8, depth, mask):
 
 
 def test_on_never_runs_v2b():
-    """§2.4/OB-4: the V2b gathers are OFF-only. Under ON calling
+    """The behind-coverage gathers are OFF-only. Under ON calling
     _v2b_behind at all is a bug, so the stub RAISES."""
     tensor, u8, depth, mask = block_scene(0.3, light=5)
     orig = convolve._v2b_behind
@@ -55,7 +54,7 @@ def test_on_never_runs_v2b():
 
 
 def test_on_composite_sits_after_the_snap_on_the_on_output():
-    """§2.1 order: the front composite is the LAST thing — the ``back_out``
+    """The front composite is the LAST thing: the ``back_out``
     it receives is byte-identical to the full ON (occlusion) output of the
     same back pipeline (post gates, post snap), so the composite can only
     run after them."""
@@ -99,10 +98,10 @@ def test_on_front_pixels_are_composited_not_copied():
 
 
 def test_on_outside_support_is_byte_identical():
-    """§2.5 + the A5 ON rule: outside S (the composite support, band
-    max(pf,pb)+1 per OB-8) the output is a byte copy of the ON back output;
-    every pixel beyond S keeps |d| <= 1e-6 * max(ref, 1)."""
-    # B4 V2c: brighter dark-ish frame so the §2.6 energy gate holds (see
+    """Outside S (the composite support, band max(pf,pb)+1) the output is a
+    byte copy of the ON back output; every pixel beyond S keeps
+    |d| <= 1e-6 * max(ref, 1)."""
+    # brighter dark-ish frame so the energy gate holds (see
     # BASE_V2C in test_s35_front_composite.py); the assertion is unchanged.
     tensor, u8, depth, mask = block_scene(0.6, light=5, seed=77, base=40)
     S = support_of(mask)
@@ -111,7 +110,7 @@ def test_on_outside_support_is_byte_identical():
     (_, ref) = _front_disabled_on_ref(tensor, u8, depth, mask)
     assert (~S).any()
     assert lin[~S].tobytes() == ref[~S].tobytes()
-    # the A5 bound applies BEYOND the composite support S: inside S \ band
+    # the far-field bound applies BEYOND the composite support S: inside S \ band
     # (band = back reach pb + 1) the composite legitimately changes pixels,
     # so that annulus must not enter the far-field set.
     far = ~S
@@ -120,7 +119,7 @@ def test_on_outside_support_is_byte_identical():
 
 
 def test_on_stats_and_composite_line_present():
-    """§2.6/§2.7 under ON: stats keys and the one new line, same texts."""
+    """Under ON: stats keys and the one new line, same texts."""
     tensor, u8, depth, mask = block_scene(0.3, light=5, seed=79)
     st = {}
     lines = []
@@ -136,7 +135,7 @@ def test_on_stats_and_composite_line_present():
 
 
 def test_on_front_free_stays_silent_and_identical():
-    """E6/G-B9 under ON: an all-False front mask adds no line, no stats."""
+    """Under ON: an all-False front mask adds no line, no stats."""
     tensor, u8 = block_scene(0.3, light=5)[:2]
     depth = np.full((N, N), FOCUS, dtype=np.float32)
     empty = np.zeros((N, N), dtype=bool)
@@ -150,8 +149,8 @@ def test_on_front_free_stays_silent_and_identical():
 
 
 def test_on_B_prime_is_back_out_not_B_m():
-    """§2.5: under ON the caller passes B_m=None, so B' is exactly back_out
-    (the V2b masked behind must not reach the composite)."""
+    """Under ON the caller passes B_m=None, so B' is exactly back_out
+    (the masked behind must not reach the composite)."""
     tensor, u8, depth, mask = block_scene(0.6, light=21, seed=83)
     captured = {}
     real = front_mod.front_composite

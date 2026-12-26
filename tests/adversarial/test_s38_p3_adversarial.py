@@ -1,11 +1,10 @@
-"""s38 P3 adversarial: the shipped petzval35 lens (registry, pins, refusals, CLI, P1-state test edits).
-No real image render: refusals fire before any pixel work; synthetic 32 px image from the s39 helpers."""
+"""Adversarial: a non-default shipped lens (registry, pins, refusals, CLI).
+No real image render: refusals fire before any pixel work; synthetic 32 px image from the registry test helpers."""
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from summicron.render import _artifacts as art  # noqa: E402
 from summicron.render import _bench  # noqa: E402
 from summicron.render import convolve  # noqa: E402
 from summicron.render.api import RenderOptions  # noqa: E402
+from tests.fixtures.lenses import PETZVAL_LENS  # noqa: E402
 from tests.adversarial.test_s39_registry_adversarial import (  # noqa: E402
     _cli,
     _img,
@@ -30,12 +30,12 @@ from tests.adversarial.test_s39_registry_adversarial import (  # noqa: E402
     _render,
 )
 
-KEY = "petzval35"
+KEY = "50"   # any non-default shipped lens
 
 
 @pytest.fixture
 def shipped_copy(tmp_path, monkeypatch):
-    """A writable copy of the petzval npz installed as the shipped file (default_tensor_path patched)."""
+    """A writable copy of the lens npz installed as the shipped file (default_tensor_path patched)."""
     real = art.default_tensor_path
 
     def make(mutate=None):
@@ -43,7 +43,7 @@ def shipped_copy(tmp_path, monkeypatch):
             d = {k: np.array(z[k]) for k in z.files}
         if mutate:
             mutate(d)
-        p = tmp_path / "petz_copy.npz"
+        p = tmp_path / "lens_copy.npz"
         np.savez(str(p), **d)
         monkeypatch.setattr(art, "default_tensor_path", lambda lens=art.DEFAULT_LENS: p if lens == KEY else real(lens))
         return p
@@ -52,7 +52,7 @@ def shipped_copy(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------- runtime resolver / pins
-def test_resolver_accepts_petzval_and_file_matches_md5_pin():
+def test_resolver_accepts_the_lens_and_file_matches_md5_pin():
     p = art.default_tensor_path(KEY)
     assert p.is_file()
     assert hashlib.md5(p.read_bytes()).hexdigest() == _bench.EXTRA_ARTIFACT_MD5[p.name]
@@ -71,7 +71,7 @@ def test_extra_md5_covers_every_non_default_lens_and_35_50_unchanged():
 
 
 @pytest.mark.parametrize("pin", ["KERNELS_SHA256", "KERNELS_FRONT_SHA256"])
-def test_swapped_pin_tables_35_and_petzval_fail_both_ways(tmp_path, monkeypatch, pin):
+def test_swapped_pin_tables_35_and_the_lens_fail_both_ways(tmp_path, monkeypatch, pin):
     tbl = getattr(art, pin)
     a, b = tbl["35"], tbl[KEY]
     monkeypatch.setitem(tbl, "35", b)
@@ -81,10 +81,10 @@ def test_swapped_pin_tables_35_and_petzval_fail_both_ways(tmp_path, monkeypatch,
             _render(tmp_path, lens=lens)
 
 
-def test_wrong_key_registry_petzval_pointing_at_lens35_npz_is_refused(tmp_path, monkeypatch):
-    """Wrong-key fixture: LENS_ARTIFACTS['petzval35'] -> the lens 35 file. The pin must catch it."""
+def test_wrong_key_registry_pointing_at_lens35_npz_is_refused(tmp_path, monkeypatch):
+    """Wrong-key fixture: LENS_ARTIFACTS[KEY] -> the lens 35 file. The pin must catch it."""
     monkeypatch.setitem(art.LENS_ARTIFACTS, KEY, art.LENS_ARTIFACTS["35"])
-    with pytest.raises(ValueError, match="shipped lens petzval35 tensor fails its pin"):
+    with pytest.raises(ValueError, match=f"shipped lens {KEY} tensor fails its pin"):
         _render(tmp_path, lens=KEY)
 
 
@@ -131,7 +131,7 @@ def test_schema_1_with_v2_blocks_stripped_gives_the_exact_message(tmp_path, ship
             del d[k]
         d["schema_version"] = np.array("1.0")
     shipped_copy(mut)
-    with pytest.raises(ValueError, match=r"shipped lens petzval35 is not a schema 2\.0 tensor"):
+    with pytest.raises(ValueError, match=rf"shipped lens {KEY} is not a schema 2\.0 tensor"):
         _render(tmp_path, lens=KEY)
 
 
@@ -143,10 +143,10 @@ def test_bad_lens_names_exit_2_one_render_line(tmp_path, capsys, bad, entry):
                                 "--lens", bad, "--out-dir", str(tmp_path / "o")], capsys)
     assert code == 2
     line = _one_line(err)
-    assert "petzval35" in line and "--lens" in line
+    assert "35, 50" in line and "--lens" in line
 
 
-def test_parser_parses_petzval35_and_options_accept_it():
+def test_parser_parses_the_lens_and_options_accept_it():
     ns = convolve.build_parser().parse_args(["--image", "x.png", "--lens", KEY])
     assert ns.lens == KEY
     assert RenderOptions(image_path=Path("x.png"), lens=KEY, focus_xy=(0.5, 0.5)).lens == KEY
@@ -160,70 +160,39 @@ def test_parser_parses_petzval35_and_options_accept_it():
 def test_lens_help_names_all_three_lenses():
     h = re.sub(r"\s+", " ", convolve.build_parser().format_help())
     for s in ("35 mm f/2 ray-traced from the expired US patent 3,006,249", "50 = 50 mm f/2 double-Gauss",
-              "petzval35 = 35 mm f/2 Petzval ray-traced from the expired US patent 2,500,046"):
+              f"{PETZVAL_LENS} = "):
         assert s in h
 
 
-def test_cli_reference_doc_lists_petzval35():
+def test_cli_reference_doc_lists_the_petzval():
     doc = (ROOT / "release/public-overlay/docs/cli-reference.md").read_text()
-    assert "petzval35" in doc and "2,500,046" in doc
+    assert PETZVAL_LENS in doc and "2,500,046" in doc
 
 
-# ---------------------------------------------------------------- TL11 lens_id
-def test_lens_id_check_passes_with_no_exclusion_and_old_exclusion_inactive():
+# ---------------------------------------------------------------- lens_id
+def test_lens_id_check_passes_on_the_real_tree():
     jsons = sorted((ROOT / "scripts/build_psf/lenses").glob("*.json"))
     ids = [json.loads(p.read_text()).get("lens_id") for p in jsons]
     assert KEY in ids and KEY in art.LENS_ARTIFACTS
     assert rc.lens_id_problems(list(art.LENS_ARTIFACTS), jsons) == []
-    # the s39b exclusion is `lens_id != petzval35 or petzval35 in registry`: with petzval35 registered it drops nothing
-    kept = [p for p in jsons if json.loads(p.read_text()).get("lens_id") != KEY or KEY in art.LENS_ARTIFACTS]
-    assert kept == jsons
 
 
-def test_lens_id_check_bites_when_petzval_unregistered():
+def test_lens_id_check_bites_when_the_lens_is_unregistered():
     jsons = sorted((ROOT / "scripts/build_psf/lenses").glob("*.json"))
     probs = rc.lens_id_problems([k for k in art.LENS_ARTIFACTS if k != KEY], jsons)
-    assert any("petzval35" in p and "not a registry key" in p for p in probs)
+    assert any(KEY in p and "not a registry key" in p for p in probs)
 
 
-# ---------------------------------------------------------------- P1-state test edits did not weaken 35/50
+# ---------------------------------------------------------------- the builder tests' pin tables
 FILES = ["tests/unit/test_s38_build_identity.py", "tests/adversarial/test_s38_builder_adversarial.py"]
-
-
-def _git(*a):
-    r = subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
-    if r.returncode:
-        pytest.skip("git history unavailable: " + r.stderr[:80])
-    return r.stdout
-
-
-@pytest.mark.parametrize("f", FILES)
-def test_p1_edit_removed_no_assert_of_35_50_pin_checks(f):
-    diff = _git("diff", "-U0", "389df6a", "HEAD", "--", f)
-    removed = [ln for ln in diff.splitlines() if ln.startswith("-") and not ln.startswith("---")]
-    gone_asserts = [ln for ln in removed if "assert" in ln or "def test_" in ln]
-    if f.endswith("builder_adversarial.py"):
-        assert gone_asserts == []
-    else:  # the s38 transition-ceilings tests were rewritten for the APPROVED file; nothing about pins/identity
-        allowed = ("report_only", "report-only", "probe.ceilings_status", "probe.lens_ceilings", "== {}",
-                   '== ["ramp_lpetzval35:tent_ratio"]', "plateau")
-        stray = [ln for ln in gone_asserts if not any(a in ln for a in allowed)]
-        assert stray == [], stray
 
 
 @pytest.mark.parametrize("f", FILES)
 def test_p1_state_pin_tables_still_pin_exactly_35_and_50_to_the_registry(f):
     src = (ROOT / f).read_text()
     assert 'if k in ("35", "50")' in src
-    ns = {}
     # the hidden tables must equal the live registry rows for 35/50 (a stale copy would weaken the checks)
-    for name, live in (("KERNELS_SHA256", art.KERNELS_SHA256), ("KERNELS_FRONT_SHA256", art.KERNELS_FRONT_SHA256)):
+    for live in (art.KERNELS_SHA256, art.KERNELS_FRONT_SHA256):
         hidden = {k: v for k, v in live.items() if k in ("35", "50")}
         assert set(hidden) == {"35", "50"} and all(len(v) == 64 for v in hidden.values())
-        ns[name] = hidden
-    assert art.KERNELS_SHA256["35"] != art.KERNELS_SHA256["50"] != art.KERNELS_SHA256[KEY]
-
-
-def test_builder_fixture_hides_only_petzval35():
-    src = (ROOT / FILES[0]).read_text()
-    assert 'if k != "petzval35"' in src and src.count("read_artifact_pins") >= 1
+    assert art.KERNELS_SHA256["35"] != art.KERNELS_SHA256["50"]

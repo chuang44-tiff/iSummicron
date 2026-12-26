@@ -1,9 +1,9 @@
-"""USAF-depth fixture generator (LOCKED SPEC §2.3).
+"""USAF-depth fixture generator.
 
 5-tile cross layout. Each 320x320 tile carries a minimal USAF-style
 4-group binary bar chart (bar widths {16,8,4,2} px, horizontal + vertical
 per width). Depths are tensor-native: [0.70, 0.98, 1.91, 3.74, 10.23].
-0.70m sits at the center tile (mandatory per spec).
+0.70m sits at the center tile (mandatory).
 """
 from __future__ import annotations
 

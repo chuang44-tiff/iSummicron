@@ -2,6 +2,60 @@
 
 All notable changes to **iSummicron** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.6.1] — 2026-12-25
+
+Lights at the subject's edge become real lens discs, the 85 mm Petzval covers the full-frame field, and the 35 mm Petzval is removed. Bokeh Lab is now also a Mac app to download. The tables of the 35 mm and the 50 mm are unchanged, but photos with a phone depth map render a little differently at depth edges.
+
+### Removed
+
+- **`--lens petzval35`.** The 85 mm (`--lens petzval85`) is now the only Petzval. `--lens petzval35`, and `RenderOptions(lens="petzval35")`, stop with a message that names `petzval85`. To keep the 35 mm Petzval, stay on 0.6.0, or pass its table from an older release (`psf_lenspetzval35_us2500046_fu0.4.npz`) with `--tensor`.
+
+### Added
+
+- **Lights at the subject's edge, `RenderOptions.edge_lights`.** In photos with many small background lights, a light that touches the subject's edge now becomes a lens disc partly covered by the subject. Before, it stayed a small sharp dot.
+  - Values are `"auto"` (the default) and `"off"`. It is Python only, with no command-line flag. The low-level `render()` function keeps `"off"` as its own default.
+  - `"auto"` acts only where depth layers are used, and only on a light with at least 16 similar lights near it. A single lamp at the edge is not changed by it.
+  - All three engines share one decision about which lights to change.
+  - `"off"` does not bring back the 0.6.0 render, because the two edge changes below have no switch.
+- **Bokeh Lab as a Mac app.** The desktop app is now also a download, for Macs with an Apple chip and macOS 14 or newer. It needs no Python and no terminal. It is not signed with an Apple developer certificate, so the first start needs "Open Anyway" in System Settings. The app limits the export size to what the Mac's memory allows; `isummicron gui` does not do this by itself.
+
+### Changed
+
+- **`--lens petzval85` covers the full-frame field.** The 85 mm Petzval is traced again over ±14.3°, the full-frame field of an 85 mm lens (±6° before). Far lights near the frame edge become large ovals stretched around the center; it is easiest to see with small lights near the edge. That field is past the roughly ±8 to 10° the patent gives, and the patent gives no aperture stop position, so the stop position is an assumption. (The 35 mm patent does not list the stop position as a number either; it was measured from that patent's Fig. 2.) The lens is still experimental and still renders up to 2713 px on the long edge. The table stays at 6.1 MB; its front-of-focus shapes are now 223 × 223 px.
+- **The phone's depth map is enlarged in diopters, not in meters.** The old way pulled every depth step toward the far side and moved a subject's edge inward by a pixel or more. This changes most renders of Portrait photos a little, with every lens. There is no switch.
+- **Fewer marks along arms and sleeves.** Small leftovers beside a moved edge now join the subject, so no background is painted over them. There is no switch.
+- **24 megapixels is the largest supported size.** A photo above about 6012 px on the long edge, such as a 48 MP photo, is refused before the render starts, with one line that names `--downres 5712`. Bokeh Lab reduces such a photo to 24 megapixels by itself.
+- **Bokeh Lab: the Set focus step is easier to see.** It is still never on by itself, and a plain click on the photo starts no render.
+- **Bokeh Lab: plainer messages** when a photo can't be used, a file can't be opened, or memory runs out.
+
+### Fixed
+
+- **Bokeh Lab: the "Full size starts in…" countdown could repeat forever** when the automatic full-size render was refused or failed. It now tries once and then asks you to press F.
+- `isummicron eval` no longer loads pickled data from its input files.
+
+### Known limits
+
+- A small lamp just off the subject's edge, or lights in tiny gaps between fingers, can stay sharp. A light inside hair can stay sharp too.
+- A very large light that reaches deep over an edge, or several lights that touch each other there, can leave a small dent in the edge.
+- In photos full of lights, an earring or a similar small highlight on the subject can sometimes be blurred by mistake.
+- Other lights beside a near object can still come out too dim or stay behind as tiny sharp dots.
+- On the sample photo at full size, two tiny steps remain in the subject's outline, and one lamp beside the sleeve looks less natural than the rest.
+- A full 24-megapixel render with `reference` comes close to the default memory budget: 12.4 GiB of 12.5 GiB in one run.
+- The Mac app's memory limits are estimates from a simulation. It has not been tested on real 8 GB or 16 GB Macs.
+- The 0.6.0 known limits that are not about small lights at the edge stand.
+
+### Migrating to 0.6.1
+
+| If you used | Now |
+|---|---|
+| The defaults | Depth edges look a little different, and small lights at the subject's edge become discs. No flag to set. |
+| `--lens petzval35` | Removed. Use `--lens petzval85 --downres 2048`, stay on 0.6.0, or pass the old table with `--tensor`. |
+| `--lens petzval85` | New shapes toward the frame edge. The size limit is the same. |
+| Photos above 24 megapixels | Add `--downres 5712` or smaller. |
+| Python, and you want the 0.6.0 treatment of lights at the edge | `RenderOptions(edge_lights="off")`. The rest of the 0.6.1 changes stay. |
+| Python switches that gave an older version's output | They still turn single changes off, but with a phone depth map the pixels no longer match the older version exactly. For that, install the older version. |
+| `render()` called directly | Its own default is `edge_lights="off"`. |
+
 ## [0.6.0] — 2026-12-23
 
 Cleaner subject edges with every lens, and an experimental 85 mm Petzval. The photo is now cut into layers by depth, each layer is blurred on its own, and the layers are stacked with the nearest on top. This replaces the halo fix of 0.5.5. It is on by default, so most renders change at the subject's edge. The blur shapes also turn smoothly around the frame instead of in 8 steps, which changes every render a little. The tables of the 35 mm, the 50 mm and the 35 mm Petzval are unchanged.
@@ -376,6 +430,7 @@ JPG output is bit-exact at md5 level across 0.1.0 ↔ 0.2.0 on the canonical ben
 - Bring-your-own-tensor format documented in README.
 - Memory guard rejects pathological renders with actionable `--downres N` suggestion.
 
+[0.6.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.5...v0.6.0
 [0.5.5]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.4.1...v0.5.5
 [0.5.4.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.4...v0.5.4.1

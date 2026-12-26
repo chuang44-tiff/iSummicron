@@ -1,12 +1,10 @@
-"""s39 lens registry: adversarial probes.
+"""Lens registry: adversarial probes.
 
-Spec: doc/plan/phase2/section39_lens-registry/locked-spec-s39-final.md (items
-3, 4, 6, 7, 10, 11, 12). Goal under test: any proper ``--tensor`` renders,
+Goal under test: any proper ``--tensor`` renders,
 an inconsistent one is refused loudly (one ``render:`` line, exit 2, no
 path), the shipped 35/50 lenses stay byte-identical.
 
 Genuine bugs are ``xfail(strict=True, reason="BUG: ...")``. Tests named
-``test_finding_*`` pin a spec-conformant behaviour that the round report
 flags (they are NOT endorsements; a later round may flip them).
 
 All renders here are faked (pixel stage + save patched, LiDAR stand-in), so
@@ -181,7 +179,7 @@ def _passes(tmp_path, d, name="ok.npz"):
 
 
 # ======================================================= A. scale check
-# ---- A1 efl_mm values
+# ---- efl_mm values
 @pytest.mark.parametrize("efl", [
     np.float64(0.0), np.float64(-35.0), np.float64(np.nan), np.float64(np.inf),
     np.float64(-np.inf), np.array("abc"), np.array([]), np.array([35.0, 35.0]),
@@ -201,7 +199,7 @@ def test_efl_size1_forms_accepted(tmp_path, efl):
 
 def test_finding_efl_as_numeric_string_accepted(tmp_path):
     """FINDING: a 0-d unicode efl_mm "35" is cast with float() and accepted.
-    Spec §2 item 12 allows it (cast only fails on non-numerics); the README
+    The scale check allows it (cast only fails on non-numerics); the README
     implies a number. Harmless: efl_mm never reaches the renderer."""
     _passes(tmp_path, _v1d(efl_mm=np.array("35")))
 
@@ -217,7 +215,7 @@ def test_extreme_efl_refused_without_warning(tmp_path, efl):
         [str(x.message) for x in w]
 
 
-# ---- A2 corpus_ref_long_edge values (load_tensor runs first)
+# ---- corpus_ref_long_edge values (load_tensor runs first)
 @pytest.mark.parametrize("cr", [
     np.int64(0), np.int64(-5712), np.float64(np.nan), np.array("abc"),
 ], ids=["zero", "neg", "nan", "str"])
@@ -244,11 +242,11 @@ def test_corpus_ref_inf_refused_one_line(tmp_path, capsys):
         _one_line(err)
 
 
-# ---- A3 pixel pitch shape / dtype
+# ---- pixel pitch shape / dtype
 @pytest.mark.parametrize("shape", [(), (1,), (D,), (R + 1, D), (1, 1)],
                          ids=["scalar", "1", "D", "R+1xD", "1x1"])
 def test_finding_pitch_shape_unchecked(tmp_path, shape):
-    """FINDING: the README says pixel_pitch_um is (R, D), but item 12 checks
+    """FINDING: the README says pixel_pitch_um is (R, D), but the check looks at
     values only, so a scalar or any broadcastable/other shape of the right
     value passes. No mis-render (the renderer never reads the pitch)."""
     _passes(tmp_path, _v1d(pixel_pitch_um=np.full(shape, _exp_pitch(35.0, 5712))))
@@ -291,7 +289,7 @@ def test_v1_wrong_front_pitch_extra_key_refused(tmp_path, capsys):
                         capsys, "scale mismatch: front_pixel_pitch_um")
 
 
-# ---- A4 back vs front pitch on v2
+# ---- back vs front pitch on v2
 def test_v2_back_wrong_front_right(tmp_path, capsys):
     d = _v2d()
     d["pixel_pitch_um"] = d["pixel_pitch_um"] * 1.5
@@ -320,7 +318,7 @@ def test_v2_nan_front_pitch_refused_one_line(tmp_path, capsys):
         _one_line(err)
 
 
-# ---- A5 wrong polarity + tolerance edges, both directions
+# ---- wrong polarity + tolerance edges, both directions
 EXP = _exp_pitch(35.0, 5712)
 
 
@@ -511,7 +509,7 @@ def test_pin_mismatch_cli_lens_flag(tmp_path, monkeypatch, capsys):
 
 
 def test_pin_absent_is_refused(tmp_path, monkeypatch):
-    """s39b item 4 (U-2): a registry entry with no pin row is refused, not
+    """A registry entry with no pin row is refused, not
     skipped (was test_pin_absent_means_no_check)."""
     monkeypatch.delitem(art.KERNELS_SHA256, "35")
     monkeypatch.delitem(art.KERNELS_FRONT_SHA256, "35")
@@ -520,7 +518,7 @@ def test_pin_absent_is_refused(tmp_path, monkeypatch):
 
 
 def test_v1_registry_entry_is_refused(tmp_path, monkeypatch, capsys):
-    """s39b item 4 (was test_finding_v1_registry_entry_skips_pin_and_scale):
+    """(Was test_finding_v1_registry_entry_skips_pin_and_scale.)
     a registry entry whose file is schema 1.0 is refused, with one
     ``render:`` line and exit 2 through both entry points."""
     v1 = _save(tmp_path, _v1d(pixel_pitch_um=np.full((R, D), 1.0)), "reg.npz")
@@ -540,7 +538,7 @@ def test_v1_registry_entry_is_refused(tmp_path, monkeypatch, capsys):
 
 
 def test_missing_pin_registry_entry_is_refused(tmp_path, monkeypatch, capsys):
-    """s39b item 4 twin: registry key "60" -> a real 35 copy, no pin rows."""
+    """Twin of the pin-row refusal: registry key "60" -> a real 35 copy, no pin rows."""
     import shutil
 
     cp = tmp_path / "psf_lens60_copy.npz"
@@ -600,7 +598,7 @@ def test_good_lens_values_not_refused_by_validate(entry):
         convolve._validate_args(p.parse_args(["--image", "x", "--lens", v]), p)
 
 
-# ======================================================= E. U2 note
+# ======================================================= E. front-focus note
 @pytest.mark.parametrize("entry", ["convolve", "cli"])
 @pytest.mark.parametrize("schema", [1, 2])
 def test_u2_note_cli_stdout(tmp_path, capsys, entry, schema):

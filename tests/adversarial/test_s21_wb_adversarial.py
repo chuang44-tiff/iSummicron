@@ -1,4 +1,4 @@
-"""S21 adversarial: WB chroma correction (tone_lut sat) + diopter far-focus guard."""
+"""Adversarial: WB chroma correction (tone_lut sat) + diopter far-focus guard."""
 from __future__ import annotations
 
 import warnings

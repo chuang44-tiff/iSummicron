@@ -1,4 +1,4 @@
-"""s41 (item 11/12, A1.1): the GUI cap of a coarse-tensor lens (petzval85, pitch x2, max 2713 px, GUI 2048 px).
+"""The GUI cap of a coarse-tensor lens (petzval85, pitch x2, max 2713 px, GUI 2048 px).
 
 The synthetic tests make a registry lens look coarse by patching ``_core._tensor_shapes`` (pitch_mult 2,
 corpus_ref 2856), so they do not depend on the real petzval85 npz; one test reads the real entry.
@@ -11,8 +11,9 @@ import pytest
 from _s36_helpers import FakePool, events, make_bridge, make_real, wait_for
 
 from summicron.gui import _core, bridge, lenses
+from tests.fixtures.lenses import PETZVAL_LENS
 
-COARSE = "petzval35"   # a registry lens that the fixtures below pretend is coarse
+COARSE = "50"   # a registry lens that the fixtures below pretend is coarse
 
 
 @pytest.fixture
@@ -76,15 +77,15 @@ def test_auto_long_edge_capped_lens_respects_memory(coarse, monkeypatch):
 def test_list_row_carries_max_long_edge_only_for_the_capped_lens(coarse):
     rows = {r["id"]: r for r in (e.as_json() for e in lenses.list_lenses())}
     assert rows[COARSE]["maxLongEdge"] == 2048
-    assert all("maxLongEdge" not in r for k, r in rows.items() if k not in (COARSE, "petzval85"))
+    assert all("maxLongEdge" not in r for k, r in rows.items() if k not in (COARSE, PETZVAL_LENS))
 
 
 def test_other_lenses_rows_unchanged_without_a_capped_lens():
-    rows = [e.as_json() for e in lenses.list_lenses() if e.id in ("35", "50", "petzval35")]
+    rows = [e.as_json() for e in lenses.list_lenses() if e.id in ("35", "50")]
     assert rows and all("maxLongEdge" not in r for r in rows)
 
 
-# ---- RealBridge, G5 table --------------------------------------------------------------------------------------------
+# ---- RealBridge --------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("size", ["full", "auto", 4096, 3072, 2048])
 def test_real_capped_lens_resolves_to_2048_with_lens_limit(coarse, tmp_path, monkeypatch, size):

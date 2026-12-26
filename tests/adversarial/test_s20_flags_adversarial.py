@@ -1,7 +1,5 @@
-"""Adversarial round for S1 plumbing (--depth-guided/--depth-mapping/--depth-gain)
-and tone fix G (--tonemap input-lut, --bright-pass-thresh auto).
-
-Spec: doc/plan/phase2/section20_depth-diopter/locked-spec-S1-plumbing-tone.md
+"""Adversarial tests for the flag plumbing (--depth-guided/--depth-mapping/--depth-gain)
+and the tone fix (--tonemap input-lut, --bright-pass-thresh auto).
 """
 from __future__ import annotations
 
@@ -308,7 +306,7 @@ def test_default_flags_output_name_unchanged(tmp_path):
     r = _cli(["--image", str(HEIC), "--focus-xy", "0.5", "0.5", "--downres", "320",
               "--out-dir", str(tmp_path), "--depth-scale", "10",
               "--depth-guided", "off", "--depth-mapping", "linear",
-              # s20 default flip (2026-11-10): tonemap auto -> input-lut on an
+              # default flip: tonemap auto -> input-lut on an
               # HDR input, which adds "_tlut" to the name. The test is about
               # the legacy-flag name, so pin the tonemap that adds no suffix.
               "--tonemap", "ci"])

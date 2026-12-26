@@ -1,22 +1,21 @@
-"""S33 Tier B: the STRESS family, hard-gated by the ruled ratio.
+"""The STRESS family, hard-gated by the error ratio.
 
-User ruling R-B2 (revised, 2026-11-13). The hard Tier B ceilings cover real scenes
+The hard TIERS["B"] ceilings cover real scenes
 and the standard charts at L1 bright-stamp gain <= 4
 (``test_s33_tiled_field_character.py``). Beyond that range both engines carry
 float32 FFT round-off that exceeds the ceilings, so the contract is
 
     (tiled error vs float64 truth) / (reference error vs the same truth) <= 1.5
 
-on p99.9 of e (HARD), full frame AND the field-edge annulus. FINAL rule (user,
-2026-11-13 round 3): the per-pixel max (absolute e and max ratio) is printed,
-not asserted. The stress
+on p99.9 of e (HARD), full frame AND the field-edge annulus. The per-pixel max
+(absolute e and max ratio) is printed, not asserted. The stress
 family: L1 gain 8 and above, 50x / 100x HDR lights, the peak stamp on HDR, LDR
 peak with large (41 x 41) patches. (Also in the family, tested next to their
 geometry: HDR 16x dense light fields at gain 2 in
 ``tests/adversarial/test_s33_tiled_numerics_adversarial.py`` and lens 50 LDR
 peak on dense small frames in ``test_s33_tiled_engine_configs.py``.)
 
-The raw Tier B numbers and the max ratio are printed. Amplitudes are the
+The raw TIERS["B"] numbers and the max ratio are printed. Amplitudes are the
 stress amplitudes; none is reduced to pass.
 """
 from __future__ import annotations
@@ -58,8 +57,8 @@ def _stress_case(name, h, w, tile_n, lens="35", n_lights=16):
     assert_stress(kw, ref5, got5, f"{name} {h}x{w} N={tile_n or 324} lens {lens}")
 
 
-# Final rule (user, 2026-11-13 r3): only the p99.9 ratio is hard. Per-pixel absolute
-# max is printed. For the record (measured, 1e-5 = the Tier B max ceiling), rows
+# Only the p99.9 ratio is hard. Per-pixel absolute
+# max is printed. For the record (measured, 1e-5 = the TIERS["B"] max ceiling), rows
 # where the tiled absolute max exceeds 1e-5; the reference's own error is in
 # brackets. The tiled engine is WORSE than the reference on: lens 50 peak_hdr8
 # 700x640 (1.04e-5 vs 8.0e-6), lens 35 peak_hdr50 640x700 (2.83e-5 vs 2.5e-5),

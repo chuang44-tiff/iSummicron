@@ -1,4 +1,4 @@
-"""S1 plumbing: --depth-guided / --depth-mapping / --depth-gain (Run 5 part 1)."""
+"""Plumbing for --depth-guided / --depth-mapping / --depth-gain."""
 from __future__ import annotations
 
 import re
@@ -22,7 +22,7 @@ _TAG_RE = r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}"
 
 
 def _untag(s):
-    """s39: every tensor_path render carries one identity tag; strip it."""
+    """Every tensor_path render carries one identity tag; strip it."""
     assert re.search(_TAG_RE, s), s
     return re.sub(_TAG_RE, "", s)
 
@@ -87,7 +87,7 @@ def test_gain_type_failure_is_argparse_error():
 def test_canonical_bench_defaults_unchanged():
     o = RenderOptions.canonical_bench("a.jpg", (0.4, 0.4))
     assert (o.depth_guided, o.depth_mapping, o.depth_gain) == ("auto", "auto", "auto")
-    assert o.depth_scale == 1.0  # Run 6: CANONICAL_FLAGS drops --depth-scale 10
+    assert o.depth_scale == 1.0  # CANONICAL_FLAGS drops --depth-scale 10
 
 
 def test_render_args_stays_numpy_free():
@@ -157,7 +157,7 @@ def _run(tmp_path, *, scale=1.0, depth=None, **kw):
         h, w = image.shape[:2]
         return np.zeros((h, w, 3), np.uint8), np.zeros((h, w, 3), np.float32)
 
-    # Run 6: this harness characterises the explicit (pre-flip) flag set unless
+    # this harness characterises the explicit (pre-flip) flag set unless
     # a test overrides it; the auto defaults are covered by test_default_flip*.
     kw.setdefault("depth_guided", "off")
     kw.setdefault("depth_mapping", "linear")
@@ -294,7 +294,7 @@ def test_cli_validation_error_exit2(argv):
     assert "Traceback" not in r.stderr
 
 
-# ---- BUG-1: focus_target_m >= tensor far end under diopter (pipeline guard) -------------
+# ---- BUG: focus_target_m >= tensor far end under diopter (pipeline guard) -------------
 
 def test_diopter_focus_target_at_or_beyond_far_end_raises(tmp_path):
     # test tensor object_distances_m = linspace(0.7, 5.0): far end 5.0 m

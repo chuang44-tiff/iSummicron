@@ -1,5 +1,5 @@
 """Harness tests for scripts/probe_s15_matte_depth.py + scripts/s15_matte_metrics.py
-(section15 Track A, spec section 7 "Harness polarity" and G2b ties)."""
+(harness polarity and tie checks)."""
 from __future__ import annotations
 
 import hashlib

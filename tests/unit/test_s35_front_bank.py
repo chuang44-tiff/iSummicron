@@ -1,31 +1,32 @@
-"""s35 Tier C (C2 + C3): G-C4 tiled half AND gpu half — the front bank the
-fast engines transform IS the reference bank (locked-spec-s35-engines.md §4
-G-C4). The gpu half mirrors the tiled capture through the engine's own
-entries (``gpu_front_call`` arguments record the row and call kind;
-``_gpu_kernel_spectra`` labels record the transformed kernels, the float32
-GPU transforms of the ruling 2026-11-14); it is marked ``gpu`` and skips
-with a printed reason where mlx is absent.
+"""The front bank the fast engines (tiled and gpu) transform IS the reference
+bank.
 
-TEST spies only (§4 G-C4: "TEST spy on ``_kernel_spectra`` / arguments, which
-also records the call kind"); nothing is patched in production. For every
+The gpu half mirrors the tiled capture through the engine's own entries
+(``gpu_front_call`` arguments record the row and call kind;
+``_gpu_kernel_spectra`` labels record the transformed kernels, the float32
+GPU transforms); it is marked ``gpu`` and skips with a printed reason where
+mlx is absent.
+
+TEST spies only (on ``_kernel_spectra`` / arguments, which also record the
+call kind); nothing is patched in production. For every
 recorded front call the sha256 of every kernel the tiled engine transforms
 equals the sha256 of the kernel the reference front pass transforms for the
 SAME row and label — the reference's are captured with a spy on
 ``convolve._kernel_rfft2_staged`` / ``sp_fft.rfft2`` exactly as
 ``tests/unit/test_s33_tiled_core._capture_reference_bank`` does (both
 ``_STAGED_FFT`` branches). Compared PER LABEL, never by unit count (the
-bright-sparse and joint-support skips change the set, R-B3).
+bright-sparse and joint-support skips change the set).
 
 The call kinds (colour / coverage / inpaint colour / inpaint coverage) and
 the row ``j`` are recorded from the ``tiled_front_call`` arguments; the
 gather's own bank labels stay ``(d, ri, a | "delta", "diffuse" | "bright")``.
-The back gather and the two V2b gathers' BACK labels are checked the same
-way (G-C4 "and for the V2b gathers (back labels)").
+The back gather and the two behind-the-front gathers' BACK labels are checked the same
+way.
 
 Asserted: all 12 radial bins appear; every non-delta wedge label is in 0..7
 with an 8-wedge unit present on the dense block; row 0 is the delta unit
 (``_make_delta``); rows 1..F are ``kernels_front[:, j-1]`` in file order
-(independent sha256 of the source array — the Tier A live-test pattern).
+(independent sha256 of the source array).
 """
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ KINDS = ("colour", "coverage", "inpaint_colour", "inpaint_coverage")
 
 @pytest.fixture(autouse=True)
 def _live_modules():
-    """W3 (RULINGS 2026-11-19): rebind the live modules every test."""
+    """Rebind the live modules every test."""
     import importlib
     g = globals()
     g["convolve"] = importlib.import_module("summicron.render.convolve")
@@ -62,8 +63,7 @@ def _sha(a):
 
 def _render(engine, scene, **kw):
     """Bright pass ON (thresh 0.5, L1 stamp gain 2.0): both STAMPS of every
-    unit must be transformed and compared, not only the diffuse kernel
-    (G-C4: "diffuse and bright" for every (row, ri, a))."""
+    unit must be transformed and compared, not only the diffuse kernel."""
     tensor, u8, depth, mask = scene
     img = u8.astype(np.float32) / 255.0
     lines = []
@@ -281,7 +281,7 @@ def _dense_capture():
 
 
 # ---------------------------------------------------------------------------
-# the real-v2-tensor bank leg (C5 scale method; skip with a printed reason
+# the real-v2-tensor bank leg (scale method; skip with a printed reason
 # where the workflow-provided tensors are absent)
 # ---------------------------------------------------------------------------
 
@@ -343,7 +343,7 @@ _REAL_K = {"35": (91, 251), "50": (87, 243)}
 
 _BANK_K_LEGS = (
     # (tag, flat-field kwargs): K = box at pix_scale 1.0; the corpus_ref
-    # (C5) override lands the scaled K 91 / 87 through the shrink branch.
+    # override lands the scaled K 91 / 87 through the shrink branch.
     ("k251", dict(box_f=251)),
     ("k243", dict(box_f=243)),
     # corpus_ref = round(n * box / K) lands ps = n/cr = K/box exactly-ish:
@@ -355,7 +355,7 @@ _BANK_K_LEGS = (
 @pytest.mark.slow
 @pytest.mark.parametrize("tag,kw", _BANK_K_LEGS)
 def test_bank_hashes_at_ruled_front_k(tag, kw):
-    """The ruled G-C4 front-K geometry (91/87/251/243) hash-compares
+    """The front-K geometry (91/87/251/243) hash-compares
     UNCONDITIONALLY on the hand-built tensor — the real-v2 leg above may
     only skip when the gitignored tensors are absent, so it can never be
     the ONLY exercise of this geometry. The flat field reaches every radial
@@ -376,10 +376,10 @@ def test_bank_hashes_at_ruled_front_k(tag, kw):
 @pytest.mark.parametrize("lens", ["35", "50"])
 @pytest.mark.parametrize("scale", ["2048", "native"])
 def test_real_v2_tensor_bank_hashes_match_reference(lens, scale):
-    """G-C4 on the REAL v2 tensor at both ruled scales: the bank the tiled
-    engine transforms (scaled front K 91/87 at the 2048-geometry scale, the
-    shipped 251/243 at pix_scale 1.0, N 512) must hash equal to the
-    reference's, per label — front labels and back/V2b labels."""
+    """On the REAL v2 tensor at both scales: the bank the tiled engine
+    transforms (scaled front K 91/87 at the 2048-geometry scale, the shipped
+    251/243 at pix_scale 1.0, N 512) must hash equal to the reference's, per
+    label: front labels and back / behind-the-front labels."""
     scene = _real_bank_scene(lens, scale=scale)
     box = int(scene[0]["front"]["box"])
     k_f = (max(3, int(round(box * (2048.0 / 5712.0))) | 1)
@@ -414,7 +414,7 @@ def _compare_front_hashes(tiled, ref):
 
 
 def _compare_back_hashes(tiled, ref):
-    """Same for the back/V2b (d, ri, a, stamp) labels; returns the count."""
+    """Same for the back / behind-the-front (d, ri, a, stamp) labels; returns the count."""
     n = 0
     for (lab, sha, _nn) in tiled["back"]:
         assert lab in ref["back"], f"back label {lab} absent from reference"
@@ -425,7 +425,7 @@ def _compare_back_hashes(tiled, ref):
 
 @pytest.mark.slow
 def test_front_bank_matches_reference_per_label():
-    """G-C4: for every recorded front call and every kernel the tiled engine
+    """For every recorded front call and every kernel the tiled engine
     transforms, the hash equals the reference's for the same
     (row j, kind, ri, wedge, stamp) label."""
     tiled, ref = _sweep_captures()
@@ -435,7 +435,7 @@ def test_front_bank_matches_reference_per_label():
 
 @pytest.mark.slow
 def test_back_and_v2b_labels_match_reference():
-    """G-C4 for the back gather and the two V2b gathers (back labels): every
+    """The back gather and the two behind-the-front gathers (back labels): every
     (d, ri, a, stamp) the tiled engine transforms equals the reference's."""
     tiled, ref = _sweep_captures()
     assert tiled["back"], "no back/V2b spectra recorded"
@@ -470,7 +470,7 @@ def test_wedges_within_eight_dense_block_reaches_eight():
 
 @pytest.mark.slow
 def test_row0_is_the_delta_unit():
-    """Row 0 of the shared plan is ``_make_delta(Hf)`` (D-B10): every unit of
+    """Row 0 of the shared plan is ``_make_delta(Hf)``: every unit of
     its calls is the is_delta unit at the scaled front K."""
     tiled, _ref = _sweep_captures()
     j0 = [r for r in tiled["front"] if r[0] == 0]
@@ -487,7 +487,7 @@ def test_rows_are_front_kernels_file_order(tmp_path):
     """Rows 1..F are ``kernels_front[:, j-1]`` in file order (never a
     mirrored, flipped or reused back kernel): the source row the tiled engine
     fed to the shared builder per (row, ri) is byte-equal to the tensor array
-    (independent hash of the source, Tier A live-test pattern). The expected
+    (independent hash of the source). The expected
     rows are re-``np.load``ed from an on-disk v2-style npz, never read from
     the live in-memory array."""
     tiled, _ref = _sweep_captures()
@@ -514,12 +514,11 @@ def test_rows_are_front_kernels_file_order(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# gpu half (C3, locked-spec-s35-engines.md §3 C3 "the gpu halves of
-# test_s35_front_bank.py"): the same G-C4 gates for the gpu engine, through
-# its OWN entries — a TEST spy on ``_gpu_kernel_spectra`` (labels are the
+# gpu half: the same gates for the gpu engine, through
+# its OWN entries: a TEST spy on ``_gpu_kernel_spectra`` (labels are the
 # gather's own bank labels) and on ``gpu_front_call`` (records (j, kind),
-# the C3 mirror of the ``tiled_front_call`` spy above). ``_kernel_spectra``
-# / the gather are not patched in production (G-C13). Marked ``gpu``: every
+# the mirror of the ``tiled_front_call`` spy above). ``_kernel_spectra``
+# / the gather are not patched in production. Marked ``gpu``: every
 # leg skips with a printed reason where mlx is absent; on a gpu machine it
 # must run.
 # ---------------------------------------------------------------------------
@@ -566,7 +565,7 @@ def _capture_gpu(scene):
 
     # slab_bank calls _build_basis_kernel through ITS OWN bound convolve
     # module (``_tile_schedule._cv``), exactly as for the tiled capture:
-    # the shared bank builder is the single source of the kernels (fact 4).
+    # the shared bank builder is the single source of the kernels.
     import importlib
     cv_ts = importlib.import_module("summicron.render._tile_schedule")._cv
     real_bbk = cv_ts._build_basis_kernel
@@ -613,7 +612,7 @@ def _gpu_dense_capture():
 @pytest.mark.gpu
 @pytest.mark.slow
 def test_gpu_front_bank_matches_reference_per_label():
-    """G-C4 gpu: for every recorded front call and every kernel the gpu
+    """gpu: for every recorded front call and every kernel the gpu
     engine transforms, the hash equals the reference's for the same
     (row j, kind, ri, wedge, stamp) label."""
     gpu, ref = _gpu_sweep_captures()
@@ -624,7 +623,7 @@ def test_gpu_front_bank_matches_reference_per_label():
 @pytest.mark.gpu
 @pytest.mark.slow
 def test_gpu_back_and_v2b_labels_match_reference():
-    """G-C4 for the gpu back gather and the two gpu V2b gathers (back
+    """The gpu back gather and the two gpu behind-the-front gathers (back
     labels): every (d, ri, a, stamp) equals the reference's."""
     gpu, ref = _gpu_sweep_captures()
     assert gpu["back"], "no back/V2b spectra recorded"
@@ -662,7 +661,7 @@ def test_gpu_wedges_within_eight_dense_block_reaches_eight():
 @pytest.mark.gpu
 @pytest.mark.slow
 def test_gpu_row0_is_the_delta_unit():
-    """Row 0 of the shared plan is ``_make_delta(Hf)`` (D-B10): every unit
+    """Row 0 of the shared plan is ``_make_delta(Hf)`` : every unit
     of its gpu calls is the is_delta unit at the scaled front K."""
     gpu, _ref = _gpu_sweep_captures()
     j0 = [r for r in gpu["front"] if r[0] == 0]
@@ -707,7 +706,7 @@ def test_gpu_rows_are_front_kernels_file_order(tmp_path):
 @pytest.mark.gpu
 @pytest.mark.parametrize("tag,kw", _BANK_K_LEGS)
 def test_gpu_bank_hashes_at_ruled_front_k(tag, kw):
-    """The ruled G-C4 front-K geometry (91/87/251/243) hash-compared
+    """The front-K geometry (91/87/251/243) hash-compared
     UNCONDITIONALLY on the gpu engine, hand-built tensor (the same legs as
     the tiled gate above)."""
     _need_gpu()
@@ -728,9 +727,9 @@ def test_gpu_bank_hashes_at_ruled_front_k(tag, kw):
 @pytest.mark.parametrize("lens", ["35", "50"])
 @pytest.mark.parametrize("scale", ["2048", "native"])
 def test_gpu_real_v2_tensor_bank_hashes_match_reference(lens, scale):
-    """G-C4 gpu on the REAL v2 tensor at both ruled scales (91/87 at the
-    2048-geometry scale, the shipped 251/243 at pix_scale 1.0, N 512):
-    front labels and back/V2b labels, per label."""
+    """gpu on the REAL v2 tensor at both scales (91/87 at the 2048-geometry
+    scale, the shipped 251/243 at pix_scale 1.0, N 512): front labels and
+    back / behind-the-front labels, per label."""
     _need_gpu()
     scene = _real_bank_scene(lens, scale=scale)
     box = int(scene[0]["front"]["box"])

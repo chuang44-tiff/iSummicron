@@ -1,4 +1,4 @@
-"""Shared helpers for the section 36 adversarial tests (imports the unit helpers)."""
+"""Shared helpers for the GUI adversarial tests (imports the unit helpers)."""
 from __future__ import annotations
 
 import sys

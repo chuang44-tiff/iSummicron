@@ -1,4 +1,4 @@
-"""Run 6 default flip (section20): adversarial probes of the ``auto`` defaults.
+"""The default flip: adversarial probes of the ``auto`` defaults.
 
 Complements ``test_default_flip_adversarial.py``: CLI one-line error contract
 under the new default failure modes, degenerate LiDAR depth through the
@@ -45,7 +45,7 @@ _TAG_RE = r"_t-[A-Za-z0-9.-]{1,32}-[0-9a-f]{8}"
 
 
 def _untag(s):
-    """s39: every tensor_path render carries one identity tag; strip it."""
+    """Every tensor_path render carries one identity tag; strip it."""
     assert re.search(_TAG_RE, s), s
     return re.sub(_TAG_RE, "", s)
 
@@ -382,7 +382,7 @@ def test_resolved_dict_is_all_str_and_has_fixed_keys(tmp_path):
     res, _ = _run(_opts(tmp_path), ps)
     r = dict(res.diagnostics.resolved)
     for k in ("tensor_name", "tensor_sha256", "tensor_schema", "tensor_kernels_sha256"):
-        r.pop(k, None)  # s39 item 8: identity keys on every tensor_path render
+        r.pop(k, None)  # identity keys on every tensor_path render
     assert set(r) == {"hdr_source", "depth_source", "depth_guided", "depth_mapping",
                       "tonemap", "bright_pass_thresh",
                       "lens", "bright_stamp", "bright_stamp_gain"}  # 0.5.0: l1 stamp default
@@ -444,7 +444,7 @@ def test_tonemap_auto_nan_in_hdr_buffer_does_not_crash_resolver(tmp_path):
 
 def test_tonemap_auto_inf_in_hdr_buffer_is_handled(tmp_path):
     """A +Inf pixel in the HDR buffer would make max()>1.001 -> input-lut ->
-    fit_input_tone on non-finite data; must not crash (spec: finite on NaN/Inf)."""
+    fit_input_tone on non-finite data; must not crash (must stay finite on NaN/Inf)."""
     hdr = np.full((64, 64, 3), 0.5, np.float32)
     hdr[3, 3, 0] = np.inf
     cap, ps = _fakes(hdr=hdr)
@@ -526,7 +526,7 @@ def _da2_or_skip():
 @pytest.mark.parametrize("kind", ["png", "jpg", "heic"])
 @pytest.mark.parametrize("hdr", [False, True], ids=["sdr", "hdr-macos"])
 def test_sdr_inputs_default_cli_renders_with_resolved_line(tmp_path, kind, hdr):
-    """Spec G6: a non-HDR input loaded with --hdr-source macos should announce
+    """A non-HDR input loaded with --hdr-source macos should announce
     the no-headroom fallback. A plain sRGB file loaded via the macOS path
     overshoots 1.0 (colour-space conversion), so auto picks input-lut with no
     note. Probe documents the actual resolution without asserting on it."""

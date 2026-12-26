@@ -1,24 +1,20 @@
-"""P1.10.4 — Adversarial hostile-probe coverage.
+"""Adversarial coverage for the removal of the slab and scatter paths (and
+related lighter cleanup).
 
-Round 1 Adversarial pass over P1.10.4 cleanup (slab + scatter path deletion +
-lighter cleanup): 8 atomic commits (C1-C7) + sub-commit C3a.
-
-Hostile probe categories:
+Probe categories:
   TestRemovedFlags          — argparse must reject deleted CLI flags
   TestRemovedSymbols        — deleted prod symbols must ImportError
   TestKwargNoop             — render() vestigial kwargs must be silent noops
-  TestSilentFallbackWarning — DeprecationWarning at convolve.py:1037-1043
-  TestRenameVerification    — _apply_slab_kernel → _apply_kernel (C3a)
+  TestSilentFallbackWarning: DeprecationWarning in convolve.py
+  TestRenameVerification:   _apply_slab_kernel → _apply_kernel
   TestG9RegressionArmor     — basis-mode 2nd-deriv envelope xfail-strict
   TestWrongPolarityChroma   — dim-blob-on-bright-background fixtures
-  TestDownresStress         — C1 collapse handles --downres correctly
-
-Locked spec: doc/plan/phase1/section18/locked-spec-P1_10_4.md
+  TestDownresStress:        the --downres collapse
 
 References:
-- tests/adversarial/test_p1_10_2_hostile.py (sibling pattern; C/D categories)
+- tests/adversarial/test_p1_10_2_hostile.py (sibling pattern)
 - tests/adversarial/test_basis_chroma_battery.py (chroma fixture helpers)
-- tests/adversarial/test_basis_quality.py (G9 port + xfail-strict)
+- tests/adversarial/test_basis_quality.py (2nd-derivative gate, xfail-strict)
 """
 from __future__ import annotations
 
@@ -39,7 +35,7 @@ from summicron.render.convolve import render
 
 
 def _tiny_tensor(R=4, D=4, ksize=33, with_object_distances=True, sigma=4.0):
-    """Minimal valid render-ready tensor with S2 delta guard at d=0.
+    """Minimal valid render-ready tensor with the delta guard at d=0.
 
     Mirrors the factory in test_p1_10_2_hostile.py and test_basis_chroma_battery.py.
     """
@@ -101,7 +97,7 @@ class TestRemovedFlags:
     + 'unrecognized'/'error' in the combined stdout/stderr."""
 
     def test_r_blend_strength_rejected(self):
-        """C2: --r-blend-strength flag deleted (kwarg survives as noop)."""
+        """--r-blend-strength flag deleted (kwarg survives as noop)."""
         r = _run_cli(["--r-blend-strength", "0.50"])
         assert r.returncode != 0, (
             f"--r-blend-strength accepted; should be removed. "
@@ -113,7 +109,7 @@ class TestRemovedFlags:
         )
 
     def test_radial_blend_mode_rejected(self):
-        """C4b: --radial-blend-mode flag deleted (kwarg survives as noop)."""
+        """--radial-blend-mode flag deleted (kwarg survives as noop)."""
         r = _run_cli(["--radial-blend-mode", "basis"])
         assert r.returncode != 0, (
             f"--radial-blend-mode accepted; should be removed. "
@@ -123,14 +119,14 @@ class TestRemovedFlags:
         assert "unrecognized" in combined or "error" in combined
 
     def test_radial_blend_mode_slab_rejected(self):
-        """C4b: even with the old `slab` choice, the flag itself is gone."""
+        """Even with the old `slab` choice, the flag itself is gone."""
         r = _run_cli(["--radial-blend-mode", "slab"])
         assert r.returncode != 0, "--radial-blend-mode slab should fail (flag gone)"
         combined = (r.stdout + r.stderr).lower()
         assert "unrecognized" in combined or "error" in combined
 
     def test_layered_gather_rejected(self):
-        """C5: --layered-gather flag deleted."""
+        """--layered-gather flag deleted."""
         r = _run_cli(["--layered-gather"])
         assert r.returncode != 0, (
             f"--layered-gather accepted; should be removed. "
@@ -140,7 +136,7 @@ class TestRemovedFlags:
         assert "unrecognized" in combined or "error" in combined
 
     def test_no_layered_gather_rejected(self):
-        """C5: --no-layered-gather (BooleanOptionalAction inverse) deleted."""
+        """--no-layered-gather (BooleanOptionalAction inverse) deleted."""
         r = _run_cli(["--no-layered-gather"])
         assert r.returncode != 0, (
             f"--no-layered-gather accepted; should be removed. "
@@ -150,7 +146,7 @@ class TestRemovedFlags:
         assert "unrecognized" in combined or "error" in combined
 
     def test_working_long_edge_rejected(self):
-        """C1: --working-long-edge collapsed into --downres."""
+        """--working-long-edge collapsed into --downres."""
         r = _run_cli(["--working-long-edge", "2048"])
         assert r.returncode != 0, (
             f"--working-long-edge accepted; should be collapsed. "
@@ -166,30 +162,30 @@ class TestRemovedFlags:
 
 
 class TestRemovedSymbols:
-    """Symbols deleted in C2/C3/C3a/C5 must raise on import."""
+    """Deleted symbols must raise on import."""
 
     def test_legacy_path_counter_import_error(self):
-        """C5: _LEGACY_PATH_COUNTER global removed."""
+        """_LEGACY_PATH_COUNTER global removed."""
         with pytest.raises((ImportError, AttributeError)):
             from summicron.render.convolve import _LEGACY_PATH_COUNTER  # noqa: F401
 
     def test_get_legacy_path_count_import_error(self):
-        """C5: get_legacy_path_count() helper removed."""
+        """get_legacy_path_count() helper removed."""
         with pytest.raises((ImportError, AttributeError)):
             from summicron.render.convolve import get_legacy_path_count  # noqa: F401
 
     def test_build_slab_kernel_import_error(self):
-        """C3: _build_slab_kernel deleted (slab body gone)."""
+        """_build_slab_kernel deleted (slab body gone)."""
         with pytest.raises((ImportError, AttributeError)):
             from summicron.render.convolve import _build_slab_kernel  # noqa: F401
 
     def test_legacy_scatter_slab_import_error(self):
-        """C3: _legacy_scatter_slab deleted (slab body gone)."""
+        """_legacy_scatter_slab deleted (slab body gone)."""
         with pytest.raises((ImportError, AttributeError)):
             from summicron.render.convolve import _legacy_scatter_slab  # noqa: F401
 
     def test_scatter_one_slab_fixed_d_import_error(self):
-        """C3: _scatter_one_slab_fixed_d deleted (slab body gone).
+        """_scatter_one_slab_fixed_d deleted (slab body gone).
 
         Note: the basis sibling _scatter_one_slab_fixed_d_basis SURVIVES."""
         import summicron.render.convolve as _c
@@ -200,7 +196,7 @@ class TestRemovedSymbols:
         )
 
     def test_apply_slab_kernel_renamed(self):
-        """C3a: _apply_slab_kernel renamed to _apply_kernel."""
+        """_apply_slab_kernel renamed to _apply_kernel."""
         with pytest.raises((ImportError, AttributeError)):
             from summicron.render.convolve import _apply_slab_kernel  # noqa: F401
 
@@ -231,7 +227,7 @@ class TestChromaHostileInputs:
 
     def test_nan_in_input_raises_or_produces_finite(self):
         """NaN in input should NOT silently propagate; either raise or
-        produce finite output via the 'isfinite' guard at convolve.py:798."""
+        produce finite output via the 'isfinite' guard in convolve.py."""
         tensor = _tiny_tensor(with_object_distances=True)
         img = _tiny_img(H=32, W=32, fill=0.5)
         img[5, 5, :] = np.nan
@@ -239,9 +235,9 @@ class TestChromaHostileInputs:
         try:
             out, lin = render(img, tensor, depth_m=depth_m)
         except (ValueError, AssertionError, RuntimeError):
-            return  # acceptable: explicit raise (P1.audit Item 5: NaN gate→RuntimeError).
-        # If it didn't raise, at minimum the assert in render() (line 1247-1248)
-        # caught the NaN and either coerced or NaN'd-out. Document.
+            return  # acceptable: explicit raise (the NaN gate raises RuntimeError).
+        # If it didn't raise, at minimum the assert in render() caught the NaN
+        # and either coerced or NaN'd-out. Document.
         assert out.shape == (32, 32, 3), f"Bad shape: {out.shape}"
 
     def test_extreme_peak_does_not_overflow(self):
@@ -292,13 +288,12 @@ class TestChromaHostileInputs:
 
 
 # ---------------------------------------------------------------------------
-# 6. Wrong-polarity fixture (MANDATORY per Post-mortem 1)
+# 6. Wrong-polarity fixture (mandatory)
 # ---------------------------------------------------------------------------
 
 
 class TestWrongPolarityChroma:
-    """Per Post-mortem 1 (`feedback_adversarial_chromaticity_gate.md`):
-    bright-pass / chroma assertions assume bright-blob-on-dim-background.
+    """Bright-pass / chroma assertions assume bright-blob-on-dim-background.
     A regression that flips polarity (dim-blob-on-bright-background) would
     silently slip past the existing battery. These probes feed the inverse
     polarity through the basis path and assert sane output."""
@@ -316,7 +311,7 @@ class TestWrongPolarityChroma:
 
     def test_inverse_polarity_no_nan(self):
         """Bright-bg + dim-spot must not produce NaN/Inf in basis path —
-        this is the polarity inverse not covered by the C6 chroma battery."""
+        this is the polarity inverse not covered by the chroma battery."""
         tensor = _tiny_tensor(with_object_distances=True)
         img = self._make_inverse_fixture(sz=64)
         depth_m = np.full((64, 64), 1.5, dtype=np.float32)
@@ -349,7 +344,7 @@ class TestWrongPolarityChroma:
         )
 
     def test_inverse_polarity_focused_delta_safety(self):
-        """At defocus=0 the S2 delta guard must hold even on inverted polarity:
+        """At defocus=0 the delta guard must hold even on inverted polarity:
         focused output ≈ input regardless of which side is bright."""
         tensor = _tiny_tensor(with_object_distances=True)
         img = self._make_inverse_fixture(sz=64)
@@ -358,9 +353,8 @@ class TestWrongPolarityChroma:
         _u8, lin = render(
             img, tensor, depth_m=depth_m, hdr_source="macos",
         )
-        # S2 delta guard guarantees subject preservation at d=0
-        # (project_s2_delta_guard_subject_safety.md). Linear-to-linear
-        # comparison; allow a small bleed at FFT pad boundary.
+        # The delta guard guarantees subject preservation at d=0.
+        # Linear-to-linear comparison; allow a small bleed at FFT pad boundary.
         diff = np.abs(lin - img).max()
         assert diff < 0.5, (
             f"Inverse-polarity S2 delta guard violated: max-abs-diff={diff:.4f}. "
@@ -369,25 +363,24 @@ class TestWrongPolarityChroma:
 
 
 # ---------------------------------------------------------------------------
-# 7. C3a rename verification (2 probes)
+# 7. Rename verification (2 probes)
 # ---------------------------------------------------------------------------
 
 
 class TestRenameVerification:
-    """C3a: _apply_slab_kernel renamed to _apply_kernel. Verify the new name
+    """_apply_slab_kernel was renamed to _apply_kernel. Verify the new name
     exists, the old name doesn't, and there are no zombie references."""
 
     def test_apply_kernel_exists(self):
-        """_apply_kernel must be importable post-C3a."""
+        """_apply_kernel must be importable after the rename."""
         from summicron.render.convolve import _apply_kernel  # noqa: F401
         assert callable(_apply_kernel), "_apply_kernel must be callable"
 
     def test_no_zombie_apply_slab_kernel_references(self):
         """Source-grep: no live `_apply_slab_kernel` reference in summicron/.
 
-        Comments referencing the old name in P1.10.4 commit-message context
-        are OK (they live in CLAUDE.md / doc/), but the prod code itself must
-        not call the deleted symbol.
+        Comments referencing the old name are OK, but the prod code itself
+        must not call the deleted symbol.
         """
         from pathlib import Path
         prod_root = Path(__file__).resolve().parents[2] / "summicron"
@@ -395,7 +388,7 @@ class TestRenameVerification:
         for py in prod_root.rglob("*.py"):
             text = py.read_text(encoding="utf-8", errors="replace")
             # Look for actual call sites (`_apply_slab_kernel(`) — not just
-            # the name embedded in a comment, since C3a rename comments can
+            # the name embedded in a comment, since rename comments can
             # legitimately reference the old name.
             if "_apply_slab_kernel(" in text:
                 offenders.append(str(py))
@@ -405,19 +398,19 @@ class TestRenameVerification:
 
 
 # ---------------------------------------------------------------------------
-# 8. G9 xfail-strict regression armor (1 probe)
+# 8. 2nd-derivative xfail-strict regression armor (1 probe)
 # ---------------------------------------------------------------------------
 
 
 class TestG9RegressionArmor:
-    """The G9 sibling at tests/adversarial/test_basis_quality.py is an
+    """The sibling test in tests/adversarial/test_basis_quality.py is an
     xfail-strict marker on basis-mode 2nd-derivative envelope. If it ever
-    XPASSes, basis kernel improved past the 15.0 envelope — Coder action
-    needed (un-xfail + retighten envelope). This probe asserts the test
+    XPASSes, basis kernel improved past the 15.0 envelope: action is needed
+    (un-xfail and retighten the envelope). This probe asserts the test
     is still XFAIL (not PASS, not XPASS)."""
 
     def test_g9_is_xfail_under_pytest(self):
-        """Re-run the G9 test in subprocess, parse pytest's verbose output,
+        """Re-run that test in subprocess, parse pytest's verbose output,
         and assert the marker reports XFAIL."""
         result = subprocess.run(
             [
@@ -446,12 +439,12 @@ class TestG9RegressionArmor:
 
 
 # ---------------------------------------------------------------------------
-# 9. --downres stress (C1 collapse handles both old + new flag values)
+# 9. --downres stress (handles both old + new flag values)
 # ---------------------------------------------------------------------------
 
 
 class TestDownresStress:
-    """C1 collapse: --working-long-edge → --downres. Verify the help text
+    """--working-long-edge collapsed into --downres. Verify the help text
     mentions the collapse and the parser accepts standard values."""
 
     def test_downres_help_text_mentions_collapse(self):
@@ -462,7 +455,7 @@ class TestDownresStress:
         assert r.returncode == 0, f"--help failed: {r.stderr[:200]!r}"
         text = r.stdout + r.stderr
         assert "--downres" in text, "--help output missing --downres"
-        # The C1 commit body says help text references the collapse.
+        # The help text references the collapse.
         assert "working-long-edge" in text or "P1.10.4" in text or "long edge" in text.lower(), (
             "--help output should reference the working-long-edge collapse "
             "or note 'long edge' so old-flag users can find the new one"

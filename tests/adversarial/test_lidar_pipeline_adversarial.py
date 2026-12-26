@@ -1,4 +1,4 @@
-"""Adversarial tests for P1.4 LiDAR depth wiring in convolve.py.
+"""Adversarial tests for LiDAR depth wiring in convolve.py.
 
 These tests target the attack surface of the lidar pipeline:
 - Missing/corrupt depth data
@@ -90,9 +90,9 @@ def _make_tensor_dict(
 
 def test_lidar_no_depth_in_heic(tmp_path: Path, capsys) -> None:
     """--depth-source=lidar on an image with NO embedded depth should raise
-    a typed ValueError. P1.audit Item 3 lifted the error from a CLI-layer
-    parser.error() into a library-layer raise; the CLI shim (Coder P0
-    Item 2) will catch this and translate to exit-2 at the boundary.
+    a typed ValueError. The error is raised in the library layer, not by a
+    CLI-layer parser.error(); the CLI shim catches it and translates it to
+    exit-2 at the boundary.
     """
     img_path = _make_image(tmp_path / "test.jpg")
     tensor_path = _make_tensor_npz(tmp_path / "tensor.npz")
@@ -107,7 +107,7 @@ def test_lidar_no_depth_in_heic(tmp_path: Path, capsys) -> None:
         ]),
     ):
         from summicron.render.convolve import main
-        # Follow-ups sweep item 1: main() maps ValueError to exit 2.
+        # main() maps ValueError to exit 2.
         assert main() == 2
     assert "no embedded depth aux" in capsys.readouterr().err
 
@@ -306,7 +306,7 @@ def test_lidar_with_downres(tmp_path: Path) -> None:
     """--downres + --depth-source=lidar: depth should be extracted at the
     downscaled resolution, not the original.
 
-    P1.10.4: replaces former test_lidar_with_working_long_edge after the
+    Replaces the former test_lidar_with_working_long_edge after the
     --working-long-edge → --downres flag collapse.
     """
     img_path = _make_image(tmp_path / "test.jpg", h=128, w=128)
@@ -376,8 +376,8 @@ def test_depth_m_with_inf() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Extra adversarial: depth_m / defocus_map mutual exclusion — deleted in
-# CLI-1a (defocus_map removed from render(); depth_m is the sole input).
+# Extra adversarial: depth_m / defocus_map mutual exclusion: deleted
+# (defocus_map removed from render(); depth_m is the sole input).
 # ---------------------------------------------------------------------------
 
 

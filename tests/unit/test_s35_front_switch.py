@@ -1,15 +1,13 @@
-"""s35 A5: the FIXED FRONT SWITCH — byte-identity and the engine contract.
+"""The fixed front switch: byte-identity and the engine contract.
 
-locked-spec-s35.md §3 A5 "Proof" (switch) + §2 ("render() without a mask") +
-§1 E8 (the E8 engine refusal was removed for tiled in C2 and for gpu in C3 —
-OC-9 / locked-spec-s35-engines.md fact 10; the engines now RUN the front
-pass within their ceilings, and the only engine refusal left is the §2.3
-front-K > 255 / non-square / even-sided one).
 Synthetic scenes drive the REAL CLI pipeline (``render_image`` ->
 ``convolve._run_render_pipeline``) with only
-``summicron.depth.estimate.extract_lidar_depth`` patched (FIXED SYNTHETIC
-ENTRY). With ``front_focus`` False, or a v1 tensor, every render stays
-byte-identical to today: pixels, u8, stdout, stderr, warnings.
+``summicron.depth.estimate.extract_lidar_depth`` patched (fixed synthetic
+entry). With ``front_focus`` False, or a v1 tensor, every render stays
+byte-identical to the render without the front pass: pixels, u8, stdout,
+stderr, warnings. The tiled and gpu engines run the front pass within their
+tolerances; the only engine refusal left is a front kernel side that is
+> 255, non-square or even.
 """
 from __future__ import annotations
 
@@ -99,7 +97,7 @@ def _drive(tmp_path, monkeypatch, tensor_path, *, front_focus, depth,
 
 def _norm_stdout(s: str) -> str:
     """The ``Loading tensor:`` line carries the file path; tensor comparisons
-    use identical file names (Q7), so compare that line by basename only.
+    use identical file names, so compare that line by basename only.
     Every other stdout line is compared byte-for-byte."""
     return "\n".join(
         ("Loading tensor: " + Path(l.split(": ", 1)[1].split(" (name=", 1)[0]).name)
@@ -110,8 +108,8 @@ def _norm_stdout(s: str) -> str:
 
 def _assert_identical(a, b, sa, sb, ea, eb, wa, wb):
     """Byte-identity across pixels (u8 + linear), stdout, stderr and
-    warnings (spec §3 A5 Proof: all five, not a subset; the stdout tensor
-    path is compared per _norm_stdout)."""
+    warnings (all five, not a subset; the stdout tensor path is compared per
+    _norm_stdout)."""
     assert a.output_u8.tobytes() == b.output_u8.tobytes()
     assert a.output_linear.tobytes() == b.output_linear.tobytes()
     assert _norm_stdout(sa) == _norm_stdout(sb)
@@ -120,7 +118,7 @@ def _assert_identical(a, b, sa, sb, ea, eb, wa, wb):
 
 
 # ---------------------------------------------------------------------------
-# switch byte-identity (spec §3 A5 Proof, "Switch")
+# switch byte-identity
 # ---------------------------------------------------------------------------
 
 def _pair(tmp_path):
@@ -132,7 +130,7 @@ def _pair(tmp_path):
 
 
 def test_v1_tensor_on_is_byte_identical_to_off(tmp_path, monkeypatch):
-    """v1 tensor, switch ON vs OFF: pixels identical; stdout differs by exactly the U2 note."""
+    """v1 tensor, switch ON vs OFF: pixels identical; stdout differs by exactly the front-focus note."""
     v1 = write_synthetic_tensor_v1(tmp_path / "v1.npz")
     depth = _depth_front()
     on, so, eo, wo = _drive(tmp_path, monkeypatch, v1, front_focus=True, depth=depth)
@@ -153,21 +151,21 @@ def test_v2_off_equals_v1_render_of_same_kernels(tmp_path, monkeypatch):
     r_v1, s_v1, e_v1, w_v1 = _drive(tmp_path, monkeypatch, v1, front_focus=False, depth=depth)
     r_v2, s_v2, e_v2, w_v2 = _drive(tmp_path, monkeypatch, v2, front_focus=False, depth=depth)
     _assert_identical(r_v1, r_v2, s_v1, s_v2, e_v1, e_v2, w_v1, w_v2)
-    # the back bytes really are the same bytes (L-sep, G-B)
+    # the back bytes really are the same bytes (separate back block)
     k1 = np.load(v1)["kernels"]
     k2 = np.load(v2)["kernels"]
     assert k1.tobytes() == k2.tobytes()
 
 
 def test_v2_on_front_free_equals_v1_off(tmp_path, monkeypatch):
-    """v2 + switch ON on a FRONT-FREE scene == v1 + OFF (E6: no front lines;
+    """v2 + switch ON on a FRONT-FREE scene == v1 + OFF (no front lines;
     the only extra line is the back_halo note)."""
     v1, v2 = _pair(tmp_path)
     depth = _depth_front_free()
     r_v1, s_v1, e_v1, w_v1 = _drive(tmp_path, monkeypatch, v1, front_focus=False, depth=depth)
     r_v2, s_v2, e_v2, w_v2 = _drive(tmp_path, monkeypatch, v2, front_focus=True, depth=depth)
-    # s40 A2.2: under the default back_halo="auto" the signed (v2, front on) run
-    # turns the halo on and says so; the folded v1 run stays off and silent.
+    # under the default back_halo="auto" the signed (v2, front on) run turns
+    # the halo on and says so; the folded v1 run stays off and silent.
     assert BACK_HALO_NOTE_ON not in s_v1
     assert s_v2.splitlines().count(BACK_HALO_NOTE_ON) == 1
     s_v2 = s_v2.replace(BACK_HALO_NOTE_ON + "\n", "", 1)
@@ -178,7 +176,7 @@ def test_v2_on_front_free_equals_v1_off(tmp_path, monkeypatch):
 
 
 def test_render_front_focus_without_mask_is_noop(tmp_path):
-    """§2: render(front_focus=True, front_mask=None) == front_focus=False."""
+    """render(front_focus=True, front_mask=None) == front_focus=False."""
     v2 = write_synthetic_tensor_v2(tmp_path / "v2.npz")
     tensor = convolve.load_tensor(v2)
     rng = np.random.default_rng(1)
@@ -205,13 +203,13 @@ def test_front_focus_must_be_bool(bad):
 
 
 def test_front_focus_defaults_true_and_round_trips():
-    # REPIN flip (Q6 a): API-only, default True
+    # API-only, default True
     o = RenderOptions(image_path=Path("x.png"))
     assert o.front_focus is True
     o2 = RenderOptions(image_path=Path("x.png"), front_focus=False)
     assert o2.front_focus is False
     # from_argparse on a namespace without the attr -> default (API only,
-    # no CLI flag; RULINGS Q6)
+    # no CLI flag)
     import argparse
 
     ns = argparse.Namespace(image="x.png")
@@ -236,13 +234,12 @@ def test_resolve_front_table(ff, sv, want):
 
 
 # ---------------------------------------------------------------------------
-# engines with front pixels: they RUN (E8 removed for tiled in C2 and for
-# gpu in C3, OC-9 / RULINGS 2026-11-22) and never fall back; the only
-# refusal left is the §2.3 front-K > 255 / non-square / even-sided one
+# engines with front pixels: they RUN and never fall back; the only refusal
+# left is a front kernel side that is > 255, non-square or even
 # ---------------------------------------------------------------------------
 
 def _signed_inputs(tensor):
-    """(z_t, front) with front pixels, from the A4 leaf functions (E2)."""
+    """(z_t, front) with front pixels, from the depth leaf functions."""
     from summicron.depth.diopter import signed_equivalent_depth
 
     depth = np.full((N, N), ANCHOR, dtype=np.float32)
@@ -259,13 +256,11 @@ def _signed_inputs(tensor):
 
 
 def test_tiled_runs_front_pixels_within_ceilings(tmp_path):
-    """OC-9 re-derivation (locked-spec-s35-engines.md fact 10 / §3 C2, RULINGS
-    2026-11-22): replaces ``test_tiled_refuses_with_front_pixels``. From C2 on
-    the TILED engine renders the front pass: with front pixels and the switch
-    ON it exits normally, prints ``front-pass:`` (never "not implemented"),
-    and its output is within the tiled ceilings against the reference engine
-    on the SAME inputs (max e <= 1e-5, p99.9 <= 1e-6 — tier B, the 0.5.2
-    ceilings; tests/fixtures/tolerance.py, never loosened)."""
+    """The TILED engine renders the front pass: with front pixels and the
+    switch ON it exits normally, prints ``front-pass:`` (never "not
+    implemented"), and its output is within the tiled ceilings against the
+    reference engine on the SAME inputs (max e <= 1e-5, p99.9 <= 1e-6;
+    tests/fixtures/tolerance.py, never loosened)."""
     from tests.fixtures import tolerance
 
     v2 = write_synthetic_tensor_v2(tmp_path / "v2.npz")
@@ -298,10 +293,10 @@ def test_tiled_runs_front_pixels_within_ceilings(tmp_path):
     ("gpu", "note: engine gpu -> reference"),
 ])
 def test_occlusion_demoted_engine_runs_the_front_pass(tmp_path, engine, note):
-    """E8 keys on the EFFECTIVE engine: with --occlusion-compositing on,
-    resolve_engine demotes tiled/gpu to reference — that render IS a Tier A
-    render, so it must RUN (front pass active, demotion note printed) and
-    never refuse."""
+    """The refusal keys on the EFFECTIVE engine: with --occlusion-compositing
+    on, resolve_engine demotes tiled/gpu to reference. That render IS a
+    reference render, so it must RUN (front pass active, demotion note
+    printed) and never refuse."""
     if engine == "gpu":
         from summicron.render import _engine_gpu
 
@@ -329,16 +324,13 @@ def test_occlusion_demoted_engine_runs_the_front_pass(tmp_path, engine, note):
 
 @pytest.mark.gpu
 def test_gpu_runs_front_pixels_within_ceilings(tmp_path):
-    """OC-9 re-derivation (locked-spec-s35-engines.md fact 10 / §3 C3,
-    RULINGS 2026-11-22): replaces ``test_gpu_refuses_with_front_pixels``.
-    From C3 on the GPU engine renders the front pass (E8 removed for gpu):
-    with front pixels and the switch ON it exits normally, prints
-    ``front-pass:`` (never "not implemented"), and its output is within the
-    gpu ceilings against the reference engine on the SAME inputs (max e
-    <= 1e-4, p99.9 <= 1e-5, PSNR >= 70 — the tier C ceilings of the frozen
-    0.5.2 metric, tests/fixtures/tolerance.py, never loosened; ruling 5:
-    neither fast engine falls back to the reference). Marked ``gpu``: skips
-    with a printed reason where mlx is absent on this machine."""
+    """The GPU engine renders the front pass: with front pixels and the switch
+    ON it exits normally, prints ``front-pass:`` (never "not implemented"),
+    and its output is within the gpu ceilings against the reference engine on
+    the SAME inputs (max e <= 1e-4, p99.9 <= 1e-5, PSNR >= 70;
+    tests/fixtures/tolerance.py, never loosened; neither fast engine falls
+    back to the reference). Marked ``gpu``: skips with a printed reason where
+    mlx is absent on this machine."""
     from summicron.render import _engine_gpu
     from tests.fixtures import tolerance
 
@@ -374,18 +366,13 @@ def test_gpu_runs_front_pixels_within_ceilings(tmp_path):
 def test_refusal_through_run_cli_render_is_one_line_exit2(capsys,
                                                           monkeypatch,
                                                           engine):
-    """OC-9 re-derivation (locked-spec-s35-engines.md fact 10 / §3 C3,
-    RULINGS 2026-11-22): the one-line exit-2 contract now runs on the §2.3
-    front-K > 255 refusal on BOTH engines (the gpu E8 case is gone — gpu
-    renders the front pass from C3; C2 had moved this contract to that
-    case). Synthetic v2 tensor dict, front box 257 at pix_scale 1
+    """The one-line exit-2 contract on the front-kernel-side > 255 refusal, on
+    BOTH engines. Synthetic v2 tensor dict, front box 257 at pix_scale 1
     (``corpus_ref_long_edge`` equals the frame long edge): ONE ``render:``
-    line, exit 2, the §2.3 text, never a fallback (Q12b: a shipped box
-    >= 257 goes back to the user). The refusal raises BEFORE the memory
-    guards, the tile schedule and any gather, so it needs no mlx; the gpu
-    leg patches the mlx availability exactly as
-    ``test_gpu_refuses_with_front_pixels`` used to, so what the CLI reports
-    is the §2.3 refusal, not the unavailable-engine error."""
+    line, exit 2, the refusal text, never a fallback. The refusal raises
+    BEFORE the memory guards, the tile schedule and any gather, so it needs
+    no mlx; the gpu leg patches the mlx availability so that what the CLI
+    reports is the box refusal, not the unavailable-engine error."""
     if engine == "gpu":
         from summicron.render import _engine_gpu
 
@@ -422,10 +409,9 @@ def test_refusal_through_run_cli_render_is_one_line_exit2(capsys,
 @pytest.mark.parametrize("engine", ["tiled", "gpu"])
 def test_engines_run_normally_on_front_free_scenes(tmp_path, monkeypatch,
                                                    engine):
-    """E8 tail: front-free scenes run the engine (their back pass is 0.5.2)
-    — BOTH non-reference engines. gpu skips with a printed reason only where
-    the machine genuinely lacks the engine (no bit-identity across engines
-    is asserted — task rule)."""
+    """Front-free scenes run the engine, BOTH non-reference engines. gpu
+    skips with a printed reason only where the machine genuinely lacks the
+    engine (no bit-identity across engines is asserted)."""
     if engine == "gpu":
         from summicron.render import _engine_gpu
 
@@ -476,6 +462,6 @@ def test_front_mask_shape_gate(tmp_path):
 
 
 def test_synthetic_front_diopter_list_matches_fixture():
-    """Sanity: the ruled FH2 list the whole package keys off."""
+    """Sanity: the front diopter list the whole package keys off."""
     assert list(FRONT_DIOPTERS) == [0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0,
                                     1.2, 1.4, 1.6, 1.8, 2.0]

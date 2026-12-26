@@ -33,12 +33,13 @@ def test_old_releases_keep_the_kitchen_names():
     assert "fig_kitchen_4up.jpg" in rn.assets("0.5.5")
 
 
-@pytest.mark.parametrize("v", ["0.6.0", "0.6.0.1", "1.0.0", "{{VERSION}}"])
-def test_new_releases_carry_the_tree_names(v):
+@pytest.mark.parametrize(("v", "petzval"), [("0.6.0", "35"), ("0.6.0.1", "35"), ("0.6.1", "85"), ("1.0.0", "85"),
+                                            ("{{VERSION}}", "85")])
+def test_new_releases_carry_the_tree_names(v, petzval):
     a = rn.assets(v)
     for n in ("Demo_tree_input.HEIC", "Demo_tree_portraitmode.HEIC", "Demo_tree_input_before.jpg",
               "Demo_tree_input_after_edge.jpg", "fig_tree_4up.jpg", "fig_hdr_tree_lights_none_vs_auto.jpg",
-              "fig_hdr_tree_edge_none_vs_auto.jpg", "fig_tree_lenses_35_50_petzval35.jpg"):
+              "fig_hdr_tree_edge_none_vs_auto.jpg", f"fig_tree_lenses_35_50_petzval{petzval}.jpg"):
         assert n in a, n
     assert not [n for n in a if "kitchen" in n or n.startswith(("Demo_input", "Demo_portrait"))]
     assert len(a) == len(set(a))
@@ -207,6 +208,6 @@ def test_tree_figure_script_writes_its_release_figures(tmp_path, monkeypatch):
     out = tmp_path / "out"
     m.main(out)
     made = {p.name for p in out.glob("*.jpg")}
-    assert made == {n for n in rn.extras("0.6.0") if "tree" in n}
-    assert Image.open(out / "fig_tree_lenses_35_50_petzval35.jpg").width == 3 * 740 + 2 * 8
-    assert [t for t, _ in calls] == ["k35", "k50", "k35_none", "full_35", "full_50", "full_petzval35"]
+    assert made == {n for n in rn.extras("0.6.1") if "tree" in n}
+    assert Image.open(out / "fig_tree_lenses_35_50_petzval85.jpg").width == 3 * 740 + 2 * 8
+    assert [t for t, _ in calls] == ["k35", "k50", "k35_none", "k85"]

@@ -1,8 +1,8 @@
-"""P1.11 R1-CHROMA — Adversarial round-2 hunt after luminance-gate landing.
+"""Adversarial pass on the luminance-gated bright-pass split.
 
 Fresh-eyes pass on the Rec.709-luminance bright-pass split that replaced the
-per-channel clip in ``summicron/render/convolve.py:494-506`` (plus matching
-energy-gate denominator at ``:713-731``).
+per-channel clip in ``summicron/render/convolve.py`` (plus the matching
+energy-gate denominator).
 
 Probe surface:
 - Luminance-boundary discontinuity (ramp crossing ``thresh``).
@@ -14,7 +14,7 @@ Probe surface:
   sweep test uses only an achromatic bright blob).
 - ``bright_mask`` dtype + shape regression tripwire.
 - Rec.709 Y-weights float32 precision (boundary lum == thresh exact).
-- Critique-grade replay of Coder's warm/cool chromaticity tests with
+- Critique-grade replay of the warm/cool chromaticity tests with
   **heterogeneous** background (no matching-hue convenience) to see whether
   the ±10% bound survives when the bg-subtraction cancels less cleanly.
 
@@ -35,7 +35,7 @@ _DR = np.array([0.0, 0.33, 0.67, 1.0], dtype=np.float64)
 
 
 def _blur_tensor(k: int = 33) -> dict:
-    """Same shape-shim tensor used by the Coder's R1 tests."""
+    """Same shape-shim tensor used by the other bright-pass tests."""
     kern = np.zeros((6, 4, k, k), dtype=np.float32)
     c = k // 2
     kern[:, 0, c, c] = 1.0
@@ -73,7 +73,7 @@ def test_luminance_ramp_has_no_step_at_threshold():
     img[..., 2] = ramp[None, :]
     dm = np.full((H, W), 0.6, dtype=np.float32)
     t = _blur_tensor()
-    # P1.10.2 Cut 1: this gate pins legacy bright-pass smoothness; force
+    # This gate pins legacy bright-pass smoothness; force
     # bright_pass_region_size=0 (top-hat off) so the test is independent of
     # the region-aware bright-pass default.
     _u, lin = render_with_defocus(img, t, dmap=dm, hdr_source="macos",
@@ -106,8 +106,8 @@ def test_luminance_ramp_has_no_step_at_threshold():
 # lum == thresh exact boundary semantics (strict > vs <= asymmetry)
 # ---------------------------------------------------------------------------
 
-# P1.10.2 Cut 3: test_luminance_at_thresh_midpoint_is_half_bright_weighted
-# DELETED — compared bright_knee=0.4 vs bright_knee=0.0, both kwargs removed.
+# test_luminance_at_thresh_midpoint_is_half_bright_weighted was deleted: it
+# compared bright_knee=0.4 vs bright_knee=0.0, both kwargs removed.
 
 
 def test_luminance_just_above_threshold_fires_bright_mask():
@@ -181,7 +181,7 @@ def test_mixed_negative_positive_channels_no_leak():
 # ---------------------------------------------------------------------------
 
 def test_single_red_channel_saturation_preserves_50_1_hue():
-    """Adversarial idea 6: ``R=5.0, G=0.1, B=0.1`` has lum ≈ 1.14 (just over
+    """``R=5.0, G=0.1, B=0.1`` has lum ≈ 1.14 (just over
     1.0). The luminance gate admits the full pixel; the bloom ring should
     carry R:G:B = 50:1:1 within float-precision noise. A bug that clipped
     or renormed the bright triple would collapse this ratio.
@@ -226,7 +226,7 @@ def test_single_red_channel_saturation_preserves_50_1_hue():
 
 
 def test_green_heavy_pixel_preserves_luminance_weighted_hue():
-    """Adversarial idea 5: ``R=0.1, G=5.0, B=0.05`` — Rec.709 lum ≈ 3.60.
+    """``R=0.1, G=5.0, B=0.05``: Rec.709 lum ≈ 3.60.
     Gate admits full pixel. Bloom must carry R/G = 0.02 and B/G = 0.01
     (from source-excess ratios). A bug that weighted the bright splat by
     max-channel instead of lum would pass similarly, but a bug that renormed
@@ -332,7 +332,7 @@ def test_two_distinct_hue_bright_pixels_no_cross_bleed():
 # ---------------------------------------------------------------------------
 
 def test_energy_gate_holds_on_mixed_hue_hdr_sweep():
-    """Coder's existing sweep uses only an achromatic bright blob; with
+    """The other sweep uses only an achromatic bright blob; with
     luminance-gated splits the denominator logic is hue-insensitive in
     the achromatic case (all channels follow the same mask). A mixed-hue
     scene (warm + cool + single-R + single-G HDR blocks) exercises the
@@ -357,11 +357,11 @@ def test_energy_gate_holds_on_mixed_hue_hdr_sweep():
 
 
 # ---------------------------------------------------------------------------
-# Coder-test critique: heterogeneous (non-matching) background
+# Chromaticity critique: heterogeneous (non-matching) background
 # ---------------------------------------------------------------------------
 
 def test_warm_highlight_chromaticity_with_neutral_background():
-    """CRITIQUE GATE — the Coder's two chromaticity tests use backgrounds
+    """CRITIQUE GATE: the two earlier chromaticity tests use backgrounds
     that match the bright block's hue (bg = bright / 10). This makes the
     bg-only subtraction cancel the diffuse offset trivially. A TRULY
     adversarial test should use a neutral (achromatic) background so the
@@ -375,7 +375,7 @@ def test_warm_highlight_chromaticity_with_neutral_background():
     # NEUTRAL achromatic bg (R=G=B=0.1), lum=0.1 well below 1.0
     img = np.full((H, W, 3), 0.1, dtype=np.float32)
     cy, cx = H // 2, W // 2
-    # Same warm bright block as Coder's test
+    # Same warm bright block as the earlier test
     img[cy - 2:cy + 3, cx - 2:cx + 3, 0] = 3.0
     img[cy - 2:cy + 3, cx - 2:cx + 3, 1] = 2.0
     img[cy - 2:cy + 3, cx - 2:cx + 3, 2] = 1.5
@@ -414,7 +414,7 @@ def test_warm_highlight_chromaticity_with_neutral_background():
 # ---------------------------------------------------------------------------
 
 def test_bright_mask_is_broadcastable_3d():
-    """Regression tripwire: the spec comment documents ``bright_mask`` as
+    """Regression tripwire: the comment documents ``bright_mask`` as
     shape ``(H_pad, W_pad, 1)`` so ``img_padded * bright_mask`` broadcasts
     across channels. A future edit removing ``[..., None]`` would demote the
     mask to 2D and either crash or silently broadcast incorrectly across
@@ -454,7 +454,7 @@ def test_bright_mask_is_broadcastable_3d():
 
 
 def test_bright_mask_dtype_is_float_not_bool():
-    """The spec pins ``bright_mask`` dtype to ``np.float32`` (via the
+    """``bright_mask`` dtype is pinned to ``np.float32`` (via the
     ``.astype(np.float32)`` cast). Multiplying a float32 image by a bool
     array works via numpy's promotion rules but produces float64 output
     (upcast), which would cascade into later float32 assertions and cost

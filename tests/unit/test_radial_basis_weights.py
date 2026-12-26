@@ -1,17 +1,16 @@
-"""P1.10.1 — `_radial_basis_weights` PoU + identity + boundary.
+"""`_radial_basis_weights` PoU + identity + boundary.
+
 
 Tests for the per-pixel piecewise-linear partition-of-unity over Nr
 radial basis indices used by the new `--radial-blend-mode basis` path.
 
-Locked spec: doc/plan/phase1/section16/locked-spec-P1_10_1.md § S6 item 7
-+ § S8.3 (scalar-collapse guard — load-bearing).
-
-Gate matrix:
-- G5 PoU sanity:    Σ_ri basis_w[ri,y,x] = 1 ± 1e-6 for all (y,x).
-- G6 r-axis ID:     basis_w[ri, y, x] == 1.0 when radial_frac == r_centers[ri].
-- G6b clamp:        100% on ri=0 below r_centers[0]; 100% on ri=Nr-1 above r_centers[-1].
-- § S8.3 guard:     return shape (Nr, H, W) AND distinct (y, x) with distinct
-                    radial_frac yield distinct basis_w[ri, y, x] (no scalar collapse).
+Checks:
+- PoU sanity:    Σ_ri basis_w[ri,y,x] = 1 ± 1e-6 for all (y,x).
+- r-axis ID:     basis_w[ri, y, x] == 1.0 when radial_frac == r_centers[ri].
+- clamp:         100% on ri=0 below r_centers[0]; 100% on ri=Nr-1 above r_centers[-1].
+- scalar-collapse guard (load-bearing): return shape (Nr, H, W) AND distinct
+  (y, x) with distinct radial_frac yield distinct basis_w[ri, y, x] (no
+  scalar collapse).
 """
 from __future__ import annotations
 
@@ -26,19 +25,18 @@ from summicron.render.convolve import _radial_basis_weights
 # ---------------------------------------------------------------------------
 
 def _canonical_r_centers(Nr: int = 12) -> np.ndarray:
-    """Mirror the shipped tensors' R-axis sqrt-quadrature edges → centers.
+    """Synthetic radial-bin centers for these tests (length Nr).
 
-    The raw tensor's `radial_bin_edges_hmax = sqrt(linspace(0, 1, 12))` and
-    `r_centers = 0.5 * (edges[:-1] + edges[1:])` (length Nr-1). For tests we
-    use a length-Nr equispaced approximation since the helper is agnostic to
-    the exact spacing — only requires monotone increasing.
+    Edges are `sqrt(linspace(0, 1, Nr + 1))` and the centers are their
+    midpoints. They are not the shipped tensors' `radial_edges`; the helper is
+    agnostic to the exact spacing and only requires monotone increasing values.
     """
     edges = np.sqrt(np.linspace(0.0, 1.0, Nr + 1)).astype(np.float64)
     return (0.5 * (edges[:-1] + edges[1:])).astype(np.float64)
 
 
 # ---------------------------------------------------------------------------
-# G5 — PoU sanity
+# PoU sanity
 # ---------------------------------------------------------------------------
 
 class TestPoUSanity:
@@ -86,7 +84,7 @@ class TestPoUSanity:
 
 
 # ---------------------------------------------------------------------------
-# G6 — r-axis identity at node positions
+# r-axis identity at node positions
 # ---------------------------------------------------------------------------
 
 class TestRAxisIdentity:
@@ -121,7 +119,7 @@ class TestRAxisIdentity:
 
 
 # ---------------------------------------------------------------------------
-# G6b — boundary clamp
+# boundary clamp
 # ---------------------------------------------------------------------------
 
 class TestBoundaryClamp:
@@ -160,7 +158,7 @@ class TestBoundaryClamp:
 
 
 # ---------------------------------------------------------------------------
-# § S8.3 — scalar-collapse guard (LOAD-BEARING)
+# scalar-collapse guard (LOAD-BEARING)
 # ---------------------------------------------------------------------------
 
 class TestScalarCollapseGuard:
@@ -212,7 +210,7 @@ class TestScalarCollapseGuard:
         )
 
     def test_distinct_pixels_distinct_weights(self):
-        """Direct positive assertion per § S8.3:
+        """Direct positive assertion:
            basis_w[ri, y0, x0] != basis_w[ri, y1, x1] for distinct
            (y0, x0), (y1, x1) with distinct radial_frac values."""
         rc = _canonical_r_centers(12)

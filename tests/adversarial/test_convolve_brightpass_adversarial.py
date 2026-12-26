@@ -1,4 +1,4 @@
-"""P1.11 R1 bright-pass adversarial edge cases."""
+"""Bright-pass adversarial edge cases."""
 from __future__ import annotations
 import io
 from contextlib import redirect_stdout

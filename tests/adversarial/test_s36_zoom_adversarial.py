@@ -1,4 +1,4 @@
-"""Adversarial tests for the s36 zoomed viewer's Python surface (``fullSizeRegion`` tiles, held results).
+"""Adversarial tests for the zoomed viewer's Python surface (``fullSizeRegion`` tiles, held results).
 
 The page fills the zoomed view from 1024 px tiles on a grid in RENDERED pixels of the held full-size job.
 These tests use frames at the real demo sizes (4284 x 5712 portrait, 5712 x 4284 landscape) with a structured

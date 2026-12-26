@@ -1,50 +1,36 @@
-"""s35 B4 (fast + slow): the V2c front-inpaint of the Tier B composite.
+"""Fast and slow tests of the front-inpaint in the front composite.
 
-locked-spec-s35-composite.md §2.5 "After B4" / §3 B4 / §4 G-B4, with the
-probe-B0 Item 8 fixed values: the G-B4 ceilings (max e
-1.8157472057421872e-08, p99.9 e 8.902582205705645e-09 — CEILINGS, a miss is
-a STOP reported with numbers, never loosened), the B4 liveness margin
-(band_in |signed| drop vs the layered truth >= 0.020 under V2c-front,
-probe-B0 Item 1: measured 0.0244 lens 35 / 0.0416 lens 50 on fg_p10) and
-the no-inpaint band width <= 3 px (probe says 1-2 px). The chart "sharp
-core" ratio (probe-B0 item 5, OPEN at the probe) is GATED here on the
-B1 front chart (tests/fixtures/front_chart.py, FIX-5) per the USER
-RULINGS 2026-11-21 (RULINGS.md, Tier B audit r5 and r7 STOP rulings; r7
-corrects the r5 premise): the slow
+The fixed values: the inpaint truth ceilings (max e 1.8157472057421872e-08,
+p99.9 e 8.902582205705645e-09; CEILINGS, never loosened), the liveness margin
+(band_in |signed| drop vs the layered truth >= 0.020 with the inpaint,
+measured 0.0244 lens 35 / 0.0416 lens 50 on fg_p10) and the no-inpaint band
+width <= 3 px (measured 1-2 px).
+
+The chart "sharp core" ratio is gated on the front chart
+(tests/fixtures/front_chart.py): the slow
 test_chart_sharp_core_v2_vs_v2c_gate records every front light's ratio
-under V2 and under V2c with the ring CENTRED ON THE LIGHT
+without and with the inpaint, with the ring CENTRED ON THE LIGHT
 (``rr = np.hypot(yy - y, xx - x)`` plus the fail-closed
-``assert sub.size > 0``); the checker-patch isolated lights gate ONLY the
-V2 -> V2c drop >= 0.020 with their V2c ratio recorded (audit r5,
-runs/s35_front/audit-B-r5/sharpcore_fixed.log: 0.7560 lens 35 / 0.5319
-lens 50 at (100, 950)); the one isolated light over a FLAT untextured
-area (kind flat_light) is gated, per the audit r7 ruling, on
-amp_at_light = luminance at the light / light value (1.0) <=
-PB0_V2C_AMP_CEIL (0.0533 lens 35 / 0.0199 lens 50, from the probe-B0
-V2c-front record), with the V2 -> V2c drop >= 0.020 kept as its liveness
-check; the 0.040137 core/ring ceiling (CHART_CORE_CEIL) is RETIRED for
-this light — its probe-B0 basis (0.020136571969177862, item2.json:5138,
-light1_2.0_r0.9_br) is an out_at_light/window peak over the textured FF
-fixture, NOT a flat diffuse background (see the block above
-PB0_V2C_SHARP_CORE) — and its values are recorded instead. A miss is a
-STOP, never a looser ceiling.
-STATUS: the audit-r3 six chart-cell failures were a TEST bug — the chart
-scene builder passed the depth through
-summicron.depth.estimate.apply_tap_focus_shift, which wraps every near
-pixel to the far side (raw mask 62815 px, shifted mask 0 px), so the chart
-mask was empty ('the B1 chart must carry front pixels'). FIX-3 (audit r3)
-rebuilt the chart scenes from the RAW metric depth with the 3x3-tap anchor
-(== float32(0.7)) and the frozen front_pixel_mask_from, in
-_chart_scene here and in test_real_gb2_energy_chart_vs_truth. Measured
-values ARE recorded: G-B2 chart and G-B12 chart PASS (r4 coder run, and
-the auditor r5 slow run); the sharp-core gate follows the 2026-11-21
-rulings above, with any miss of G-B2 5e-3 vs truth, G-B12 2e-5 per
-window, the isolated-light drop >= 0.020 or the flat_light
-amp_at_light ceiling <= PB0_V2C_AMP_CEIL a STOP with numbers, never a
-loosening. The
-product truth is
+``assert sub.size > 0``). The checker-patch isolated lights gate ONLY the drop
+>= 0.020, and their ratio with the inpaint is recorded (0.7560 lens 35 /
+0.5319 lens 50 at (100, 950)). The one isolated light over a FLAT untextured
+area (kind flat_light) is gated on amp_at_light = luminance at the light /
+light value (1.0) <= PB0_V2C_AMP_CEIL (0.0533 lens 35 / 0.0199 lens 50), with
+the drop >= 0.020 kept as its liveness check. The 0.040137 core/ring ceiling
+(CHART_CORE_CEIL) is RETIRED for this light: its basis
+(0.020136571969177862) is an out_at_light/window peak over a textured fixture,
+NOT a flat diffuse background (see the block above PB0_V2C_SHARP_CORE), and
+its values are recorded instead.
+
+The chart scenes are built from the RAW metric depth with the 3x3-tap anchor
+(== float32(0.7)) and front_pixel_mask_from, never through
+summicron.depth.estimate.apply_tap_focus_shift, which wraps every near pixel
+to the far side and would leave the chart mask empty. The chart gates: frame
+energy vs truth 5e-3, per-light window vs truth 2e-5, the isolated-light drop
+>= 0.020 and the flat_light amp_at_light ceiling <= PB0_V2C_AMP_CEIL; a miss
+is reported with numbers, never loosened. The product truth is
 ``tests/fixtures/front_truth.py`` (independent float64, ``v2c=True`` +
-``inpaint()``); the B3 fixtures (hand-built schema-2.0 tensor, scenes,
+``inpaint()``); the fixtures (hand-built schema-2.0 tensor, scenes,
 spy/render helpers) are imported from ``test_s35_front_composite``.
 """
 from __future__ import annotations
@@ -75,7 +61,7 @@ from tests.fixtures import front_chart as FC
 
 @pytest.fixture(autouse=True)
 def _live_modules():
-    """Same rebind as the B3 file: other tests re-import the render
+    """Same rebind as the composite test file: other tests re-import the render
     modules, so point this file's globals at the live ones every test."""
     import importlib
     g = globals()
@@ -84,7 +70,7 @@ def _live_modules():
     yield
 
 
-# probe-B0 Item 8 fixed values (ceilings / margins — never loosened).
+# Fixed ceilings and margins (never loosened).
 GB4_MAX_E = 1.8157472057421872e-08
 GB4_P999_E = 8.902582205705645e-09
 LIVENESS_DROP = 0.020
@@ -105,7 +91,7 @@ def _s35c():
 
 def _spy_composite(store, monkeypatch):
     """Capture the kwargs and the result dict of the ONE
-    front_composite call of a render (B3 spy pattern)."""
+    front_composite call of a render (spy pattern)."""
     real = front_mod.front_composite
 
     def spy(**kw):
@@ -118,8 +104,8 @@ def _spy_composite(store, monkeypatch):
 
 
 def _v2c_truth_hand(t, u8, depth, mask):
-    """Independent V2c truth side for the hand-built tensor: the B3
-    (C_F, A_F) truth layers plus the B4 inpaint (B_i, cov_i)."""
+    """Independent truth side for the hand-built tensor: the (C_F, A_F) truth
+    layers plus the inpaint (B_i, cov_i)."""
     C_F, A_F, img_lin, w_f, a_f = truth_layers(t, u8, depth, mask)
     om = ft.source_omegas(mask, a_f.astype(np.float64),
                           w_f.astype(np.float64))
@@ -134,7 +120,7 @@ def _v2c_truth_hand(t, u8, depth, mask):
 
 
 def _signed_rel(out, truth, band):
-    """probe-B0/_pb0common signed inside-band metric (variant_metrics):
+    """Signed inside-band metric:
     the channel-mean signed difference over the band, normalised by the
     mean |truth| over the WHOLE frame (the probe's scale), not the band."""
     d = (np.asarray(out, dtype=np.float64)
@@ -145,14 +131,14 @@ def _signed_rel(out, truth, band):
 
 
 # ---------------------------------------------------------------------------
-# (5) OB-10 ramp unit test + provisional constants
+# (5) inpaint ramp unit test + provisional constants
 # ---------------------------------------------------------------------------
 
 def test_v2c_constants_provisional():
     assert front_mod._V2C_ENABLED is True
-    assert front_mod._INPAINT_RAMP_LO == 0.01      # OB-10 (probe item 4)
-    assert front_mod._INPAINT_RAMP_WIDTH == 0.02   # OB-10 (probe item 4)
-    assert front_mod._V2B_COV_FLOOR == 1e-3         # OB-2
+    assert front_mod._INPAINT_RAMP_LO == 0.01
+    assert front_mod._INPAINT_RAMP_WIDTH == 0.02
+    assert front_mod._V2B_COV_FLOOR == 1e-3
     assert ft._INPAINT_RAMP_LO == 0.01              # reproduced in truth
     assert ft._INPAINT_RAMP_WIDTH == 0.02
 
@@ -192,7 +178,7 @@ def test_v2c_result_dict_and_composite_form(monkeypatch):
     # masked behind reaches the block interior through the 31-px front box.
     assert float(res["cov_i"][mask].max()) > 1e-3, "cov_i dead"
     assert float(np.abs(res["B_i"][mask]).max()) > 1e-4, "B_i dead"
-    # den == A_F + t*bc with t = max(0, 1 - A_F) (OB-11); bc == b + m*r*cov.
+    # den == A_F + t*bc with t = max(0, 1 - A_F); bc == b + m*r*cov.
     A_F = res["A_F"].astype(np.float64)
     t = np.maximum(1.0 - A_F, 0.0)
     m_f = np.where(mask, 1.0, 0.0)
@@ -210,18 +196,18 @@ def test_v2c_result_dict_and_composite_form(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (3) the "V2c disabled" mutant must FAIL the liveness check
+# (3) the "inpaint disabled" mutant must FAIL the liveness check
 # ---------------------------------------------------------------------------
 
 def _v2c_live_scene():
     """A slightly brighter front block (mid-node depth, A_F ~ 0.5) over a
-    bright defocused back patch: V2 has NO behind image inside m (b = 0),
-    the layered truth has the blurred patch (B_ff), and the V2c inpaint
+    bright defocused back patch: without the inpaint there is NO behind image
+    inside m (b = 0), the layered truth has the blurred patch (B_ff), and the inpaint
     gathers the patch from around the block. The patch (56 px) fully
     covers the front kernel's 15 px reach around the 16 px block, so the
     gathered B_i is as bright as the patch itself and the composite is a
     weighted average between two bright layers (block lin 0.716, patch/B_i
-    lin ~0.578) — the product's energy gate (output/input in [0.85, 100])
+    lin ~0.578); the product's energy gate (output/input in [0.85, 100])
     stays satisfied (a patch smaller than the kernel reach makes B_i
     gather the dark base and legitimately fails that gate)."""
     tensor = make_tensor_dict()
@@ -264,28 +250,28 @@ def test_v2c_disabled_mutant_fails_liveness(monkeypatch):
     s_off = _signed_rel(lin_off, truth_lay, band)
     print(f"B4 liveness fast scene: |signed| V2 {abs(s_off):.4f} -> "
           f"V2c {abs(s_on):.4f} (drop {abs(s_off) - abs(s_on):.4f})")
-    # the mutant (flag False) IS the B3 V2 path: outside m the composite
-    # is byte-identical (b is exactly 0/1 there), inside m it must differ.
+    # the mutant (flag False) is the path without the inpaint: outside m the
+    # composite is byte-identical (b is exactly 0/1 there), inside m it must differ.
     outside = ~mask
     assert lin_on[outside].tobytes() == lin_off[outside].tobytes()
     assert (lin_on[mask] != lin_off[mask]).any(), \
         "V2c must change the pixels inside the front mask"
     # the liveness check (|signed| drop >= LIVENESS_DROP vs the layered
-    # truth) FAILS for the mutant: flag off ships the V2 baseline itself,
-    # so its "V2c" signed value equals the V2 one -> drop 0 < 0.020.
+    # truth) FAILS for the mutant: flag off ships the no-inpaint baseline,
+    # so its signed value equals that baseline -> drop 0 < 0.020.
     s_mutant = _signed_rel(lin_off, truth_lay, band)
     assert s_mutant == s_off
     assert abs(s_off) - abs(s_mutant) < LIVENESS_DROP
-    assert abs(s_off) - abs(s_on) > 0.0             # real V2c improves
+    assert abs(s_off) - abs(s_on) > 0.0             # the real inpaint improves
 
 
 # ---------------------------------------------------------------------------
-# (2) product equals the truth with V2c within the G-B4 ceilings
+# (2) product equals the truth with the inpaint within the fixed ceilings
 # ---------------------------------------------------------------------------
 
 def _gb4_scene(kind):
-    """Dim fixtures (probe-Item-3-like dark frames) for the G-B4
-    ceilings: thin lights, a wire, the behind slit and the two planes."""
+    """Dim fixtures (dark frames) for the truth ceilings: thin lights, a wire,
+    the behind slit and the two planes."""
     tensor = make_tensor_dict()
     u8 = scene(seed=23, base=2)
     depth = np.full((N, N), FOCUS, dtype=np.float32)
@@ -319,12 +305,12 @@ def _gb4_scene(kind):
                                   "two_plane"])
 @pytest.mark.slow
 def test_gb4_truth_equality_v2c(kind):
-    """G-B4 (binding, PROVISIONAL ceilings fixed by probe-B0 Item 8):
-    the V2c product equals the independent float64 V2c truth within
-    max e 1.8157472057421872e-08 / p99.9 e 8.902582205705645e-09. A miss
-    is a STOP reported with numbers — the assert is never loosened.
-    occlusion ON keeps V2b out of the comparison (B' = back_out, exactly
-    the truth side); the back pass is a delta chain at FOCUS."""
+    """Fixed, provisional ceilings: the product equals the independent float64
+    truth (with inpaint) within max e 1.8157472057421872e-08 / p99.9 e
+    8.902582205705645e-09. A miss is reported with numbers; the assert is
+    never loosened. occlusion ON keeps the masked behind gather out of the
+    comparison (B' = back_out, exactly the truth side); the back pass is a
+    delta chain at FOCUS."""
     tensor, u8, depth, mask = _gb4_scene(kind)
     with contextlib.redirect_stdout(io.StringIO()):
         _, lin = render_it(tensor, u8, depth, mask, occlusion="on")
@@ -364,7 +350,7 @@ def test_mutant_inpaint_back_kernel_folded_fails():
     truth_good = ft.composite(img_lin.astype(np.float64), C_F, A_F, mask,
                               S, v2c=True, B_i=B_i, cov_i=cov_i)
     e_good = float(ft.e_metric(lin, truth_good)[S].max())
-    # MUTANT (B4 §3): the inpaint gathers with the BACK kernel at the
+    # MUTANT: the inpaint gathers with the BACK kernel at the
     # folded defocus offset d = argmin |x_b - dp_j|, centred in the box.
     kfa = kf_with_delta(tensor)
     od_b = np.asarray(tensor["object_distances_m"], dtype=np.float64)
@@ -387,7 +373,7 @@ def test_mutant_inpaint_back_kernel_folded_fails():
 
 
 # ---------------------------------------------------------------------------
-# (6) OB-11: A_F > 1 (overlapping front depths) stays non-negative
+# (6) A_F > 1 (overlapping front depths) stays non-negative
 # ---------------------------------------------------------------------------
 
 def test_af_above_one_clamp_product_nonnegative(monkeypatch):
@@ -410,9 +396,9 @@ def test_af_above_one_clamp_product_nonnegative(monkeypatch):
 
 
 def test_ob11_clamp_vs_literal_v2c_truth():
-    """Deterministic clamp-vs-literal check of the V2c composite form:
+    """Deterministic clamp-vs-literal check of the composite form:
     A_F = 1.4, C = 0.1, behind = 1.0, cov_i = 1 -> the LITERAL (1 - A_F)
-    gives -0.3 (negative), the OB-11 clamp gives 0.1/1.4 >= 0."""
+    gives -0.3 (negative), the clamp gives 0.1/1.4 >= 0."""
     H = W = 4
     m = np.zeros((H, W), dtype=bool)
     m[1:3, 1:3] = True
@@ -457,11 +443,10 @@ def test_v2c_same_buffers_under_on(monkeypatch):
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_liveness_fg_p10_v2c_vs_v2(tmp_path, monkeypatch, lens):
-    """B4 liveness (probe-B0 Item 8): on fg_p10 the band_in |signed|
-    against the layered truth C_F + (1 - A_F) * B_ff drops by >= 0.020
-    under V2c-front vs the V2 baseline (measured 0.0244 lens 35 /
-    0.0416 lens 50). C_F/A_F are the product's OWN captured front layers;
-    B_ff is the ff render with the switch OFF."""
+    """Liveness: on fg_p10 the band_in |signed| against the layered truth
+    C_F + (1 - A_F) * B_ff drops by >= 0.020 with the inpaint vs without it
+    (measured 0.0244 lens 35 / 0.0416 lens 50). C_F/A_F are the product's
+    OWN captured front layers; B_ff is the ff render with the switch OFF."""
     from tests.unit.test_s35_back_invariance import _render, _tensor
     C = _s35c()
     v2 = _tensor(lens, "v2")            # skips with a reason when absent
@@ -507,10 +492,9 @@ def test_liveness_fg_p10_v2c_vs_v2(tmp_path, monkeypatch, lens):
 @pytest.mark.parametrize("lens", ["35", "50"])
 @pytest.mark.parametrize("r_pos", [0.5, 0.9])
 def test_no_inpaint_band_width(lens, r_pos, monkeypatch):
-    """OB-10 continuous gate: front pixels the inpaint cannot reach
-    (A_F below 0.99 AND cov_i below the ramp floor) form a band no
-    WIDER than 3 px (probe-B0 measured 1-2 px). Plane rectangle at
-    radial position r_pos, +0.6 D."""
+    """Continuous gate: front pixels the inpaint cannot reach (A_F below 0.99
+    AND cov_i below the ramp floor) form a band no WIDER than 3 px (measured
+    1-2 px). Plane rectangle at radial position r_pos, +0.6 D."""
     t = _v2(lens)
     focus = float(np.asarray(t["object_distances_m"], dtype=np.float64)[0])
     n = 256
@@ -541,7 +525,7 @@ def test_no_inpaint_band_width(lens, r_pos, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# slow: chart "sharp core" ratio — OPEN margin, REPORTED, never gated
+# slow: chart "sharp core" ratio, open margin, REPORTED, never gated
 # ---------------------------------------------------------------------------
 
 def _sharp_core_ratio(lin, yx, pf):
@@ -549,12 +533,11 @@ def _sharp_core_ratio(lin, yx, pf):
     core = float(lin[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2].max())
     lo, hi = max(pf // 2, 2), pf
     yy, xx = np.mgrid[y - hi:y + hi + 1, x - hi:x + hi + 1]
-    # USER RULING 2026-11-21 (RULINGS.md, Tier B audit r5 STOP ruling): the
-    # ring is centred ON THE LIGHT. The old form subtracted the local ring
-    # offset hi from the ABSOLUTE mgrid coordinates, measuring the distance
-    # from pixel (pf, pf) instead of from the light, so at (100, 950) with
-    # pf 45 the ring mask was EMPTY, spill fell to 0 and the ratio became
-    # core / 1e-12 (runs/s35_front/audit-B-r5/sharpcore_fixed.log).
+    # The ring is centred ON THE LIGHT. Subtracting the local ring offset hi
+    # from the ABSOLUTE mgrid coordinates would measure the distance from
+    # pixel (pf, pf) instead of from the light, so at (100, 950) with pf 45
+    # the ring mask would be EMPTY, spill would fall to 0 and the ratio would
+    # become core / 1e-12.
     rr = np.hypot(yy - y, xx - x)
     ring = (rr >= lo) & (rr <= hi) & (yy >= 0) & (yy < lin.shape[0]) \
         & (xx >= 0) & (xx < lin.shape[1])
@@ -565,21 +548,17 @@ def _sharp_core_ratio(lin, yx, pf):
 
 
 def _lum(a):
-    """Luminance over the last (RGB) axis — the probe-B0 definition
-    (weights 0.2126 / 0.7152 / 0.0722, item2_thin.py:49-50, the same
-    function the audit r7 flat_light record used, runs/s35_front/
-    audit-B-r7/flat_metric.py:12-13). amp_at_light is this at the light,
-    over the light value (user ruling 2026-11-21, Tier B audit r7)."""
+    """Luminance over the last (RGB) axis (weights 0.2126 / 0.7152 / 0.0722).
+    amp_at_light is this at the light, over the light value."""
     return a[..., 0] * 0.2126 + a[..., 1] * 0.7152 + a[..., 2] * 0.0722
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_chart_sharp_core_ratio_report(lens):
-    """probe-B0 OPEN item 5 (chart sharp-core ratio): REPORT-ONLY — the
-    margin was never fixed, so this measures the per-light core/spill
-    ratio with the same helper shape and prints it; nothing is gated
-    beyond finiteness (DEVIATION in the B4 report)."""
+    """Chart sharp-core ratio, REPORT-ONLY: no margin was fixed, so this
+    measures the per-light core/spill ratio and prints it; nothing is gated
+    beyond finiteness."""
     t = _v2(lens)
     focus = float(np.asarray(t["object_distances_m"], dtype=np.float64)[0])
     n = 256
@@ -619,67 +598,49 @@ def test_chart_sharp_core_ratio_report(lens):
 
 
 # ---------------------------------------------------------------------------
-# slow: FIX-5 (auditor list) — the chart sharp-core V2-vs-V2c gate and the
-# G-B12 chart local energy, both on the REAL B1 front chart
+# slow: the chart sharp-core gate (without vs with inpaint) and the chart
+# local energy, both on the REAL front chart
 # (tests/fixtures/front_chart.py)
 # ---------------------------------------------------------------------------
 
-# P-B0 record (probe-B0.md item 8 / item 2): the V2c sharp-core ratio
-# (out_at_light / peak_spill) reached 0.020136571969177862 on the
-# light1 +2.0 D r 0.9 case, item2.json:5138 — the recorded liveness
-# margin of this section is LIVENESS_DROP = 0.020. CORRECTED PREMISE
-# (USER RULING 2026-11-21, RULINGS.md "2026-11-21: Tier B audit r7 STOP
-# rulings"): the audit r5 premise that this value was measured "on a
-# light +2.0 D at r 0.9 over a FLAT diffuse background" was WRONG.
-# item2.json:5138 carries the tag light1_2.0_r0.9_br (BRIGHT, lens 50);
-# its diffuse lens-35 sibling is item2.json:1576 (light1_2.0_r0.9_df,
-# out_at_light 0.0266 at :1571, ratio 0.026733178719588364). Both are
-# out_at_light / window-peak measurements over the TEXTURED FF fixture,
-# not a flat diffuse background, so the 0.040137 core/ring ceiling is
-# RETIRED for the flat chart light (r7): CHART_CORE_CEIL stays defined
-# below as the documented retired value only, no assert uses it, and the
-# audit r7 core/ring pair is RECORDED (runs/s35_front/audit-B-r7/
-# flat_metric.log, flat_light (777, 1380), rf 0.300, +2.0 D, pf 45/43,
-# light value 1.0: core/ring V2 235.6115 -> V2c 1.5295 lens 35, V2
-# 237.6305 -> V2c 0.9003 lens 50). The flat_light population is instead
-# gated on amp_at_light = luminance at the light / light value (1.0)
-# with the per-lens ceilings below, from the probe-B0 V2c-front record
-# (item2.json:1573 amp_at_light 0.05327903479337692 -> 0.0533 lens 35;
-# item2.json:5135 amp_at_light 0.019924357533454895 -> 0.0199 lens 50;
-# CEILINGS, never loosened; audit r7 measured 0.00646 and 0.00378), and
-# the V2 -> V2c core/ring drop >= LIVENESS_DROP is kept as its liveness
-# check. The checker-patch isolated lights stay gated on the drop alone,
-# with their V2c ratio recorded (audit r5, RULINGS.md 2026-11-21).
-PB0_V2C_SHARP_CORE = 0.020136571969177862  # recorded ratio (item2.json:5138)
-CHART_CORE_CEIL = PB0_V2C_SHARP_CORE + LIVENESS_DROP  # 0.040137 — RETIRED
-# for the flat light by the audit r7 ruling; documented value only, no
-# assert uses it any more.
+# Recorded sharp-core ratio (out_at_light / peak_spill) of 0.020136571969177862
+# on the light1 +2.0 D r 0.9 case (bright, lens 50); the liveness margin is
+# LIVENESS_DROP = 0.020. That measurement, and its diffuse lens-35 sibling
+# (out_at_light 0.0266, ratio 0.026733178719588364), are out_at_light /
+# window-peak values over a TEXTURED fixture, not a flat diffuse background.
+# So the 0.040137 core/ring ceiling is RETIRED for the flat chart light:
+# CHART_CORE_CEIL stays defined below as the documented retired value only, no
+# assert uses it. The measured core/ring pair is recorded (flat_light
+# (777, 1380), rf 0.300, +2.0 D, pf 45/43, light value 1.0: core/ring
+# without inpaint 235.6115 -> with 1.5295 lens 35, 237.6305 -> 0.9003
+# lens 50). The flat_light population is instead gated on amp_at_light =
+# luminance at the light / light value (1.0) with the per-lens ceilings below
+# (measured 0.05327903479337692 -> 0.0533 lens 35, 0.019924357533454895 ->
+# 0.0199 lens 50; CEILINGS, never loosened; later measured 0.00646 and
+# 0.00378), and the core/ring drop >= LIVENESS_DROP is kept as its liveness
+# check. The checker-patch isolated lights stay gated on the drop alone, with
+# their ratio with inpaint recorded.
+PB0_V2C_SHARP_CORE = 0.020136571969177862  # recorded ratio
+CHART_CORE_CEIL = PB0_V2C_SHARP_CORE + LIVENESS_DROP  # 0.040137, RETIRED
+# for the flat light; documented value only, no assert uses it any more.
 PB0_V2C_AMP_CEIL = {"35": 0.0533, "50": 0.0199}  # per-lens flat_light
-# amp_at_light ceilings (probe-B0 V2c-front record, user ruling
-# 2026-11-21 audit r7 — ceilings, never loosened)
+# amp_at_light ceilings (never loosened)
 FLAT_LIGHT_VALUE = 1.0  # the chart's 3x3 lights are white at 1.0 linear
-# (tests/fixtures/front_chart.py:9, painted at :567), so dividing the
-# luminance at the light by 1.0 is the probe-B0 amp_at_light
-# (item2_thin.py:110).
+# (see tests/fixtures/front_chart.py), so dividing the
+# luminance at the light by 1.0 is amp_at_light.
 
 
 def _chart_scene(t):
-    """(lin inputs) for the B1 chart through render_it, built the way the
-    FIXED SYNTHETIC ENTRY builds it under diopter mapping (FIX-3, audit
-    r3): the RAW metric ch.depth goes to the render, the focus anchor is
-    the 3x3 tap under the tap patch (== float32(0.7), the ruled trace
-    focus of STOP-5, exactly the value FC.ANCHOR_M stores and the frozen
-    _s35common chart self-check asserts), and the mask is the frozen
-    front-pixel definition front_pixel_mask_from(ch.depth, anchor) on the
-    RAW depth.
+    """(lin inputs) for the chart through render_it, built the way the FIXED
+    SYNTHETIC ENTRY builds it under diopter mapping: the RAW metric ch.depth
+    goes to the render, the focus anchor is the 3x3 tap under the tap patch
+    (== float32(0.7), the trace focus and the value FC.ANCHOR_M stores), and
+    the mask is front_pixel_mask_from(ch.depth, anchor) on the RAW depth.
 
-    FIX-3 (audit r3) root cause: this builder used to pass ch.depth
-    through summicron.depth.estimate.apply_tap_focus_shift, which WRAPS
-    every near pixel to the far side — the auditor measured anchor
-    0.699999988079071 with raw-depth mask 62815 px vs shifted-depth mask
-    0 px — so the mask came back empty and all six chart cells failed
-    with 'the B1 chart must carry front pixels'. The old docstring claim
-    'the shift is the identity at the new anchor' was false."""
+    Do not pass ch.depth through summicron.depth.estimate.apply_tap_focus_shift
+    here: it WRAPS every near pixel to the far side (anchor
+    0.699999988079071, raw-depth mask 62815 px, shifted-depth mask 0 px), so
+    the chart mask would be empty."""
     ch = FC.build_chart()
     tap3 = ch.depth[FC.TAP_ROW - 1:FC.TAP_ROW + 2,
                     FC.TAP_COL - 1:FC.TAP_COL + 2]
@@ -696,19 +657,16 @@ def _chart_scene(t):
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_real_gb2_gb12_chart_vs_truth(lens):
-    """G-B2 (frame energy vs truth, 5e-3, FIX-2/FIX-3) and G-B12 (per-light
-    window vs truth, 2e-05, FIX-5(b)) on the B1 chart, both lenses. One ON
-    render under the front_composite spy, one float64 truth, one OFF render
-    feed both gates (the two tests used to build the same scene, spy and
-    truth twice). The scene is the FIXED SYNTHETIC ENTRY form of
-    ``_chart_scene`` (raw metric depth, 3x3-tap anchor, frozen front mask);
-    the bright pass is off in product and truth.
+    """Frame energy vs truth (5e-3) and per-light window vs truth (2e-05) on
+    the chart, both lenses. One ON render under the front_composite spy, one
+    float64 truth, one OFF render feed both gates. The scene is the FIXED
+    SYNTHETIC ENTRY form of ``_chart_scene`` (raw metric depth, 3x3-tap
+    anchor, frozen front mask); the bright pass is off in product and truth.
 
-    G-B2: |E - E_truth| / E_truth <= 5e-3 (the fold delta and S sums are
-    printed, never gated; r1 record 2.58e-2 / 3.10e-2).
-    G-B12: every front-kind light window (r = pf + 1) at <= 2e-05 against
-    the truth (probe-B0 ceiling). Above 2e-05 is a STOP: report with
-    numbers, never loosen."""
+    Energy: |E - E_truth| / E_truth <= 5e-3 (the fold delta and S sums are
+    printed, never gated; earlier record 2.58e-2 / 3.10e-2).
+    Windows: every front-kind light window (r = pf + 1) at <= 2e-05 against
+    the truth. Above 2e-05 is reported with numbers, never loosened."""
     import json
     from tests.unit.test_s35_front_composite import (
         _MANIFEST, _V2_DIR, _gb2_assert, _gb2_pair,
@@ -733,7 +691,7 @@ def test_real_gb2_gb12_chart_vs_truth(lens):
     _gb2_assert(f"chart[lens {lens}]", e_prod, e_truth, e_fold,
                 s_prod, s_truth)
 
-    # G-B12 on the same ON render and truth
+    # per-light window check on the same ON render and truth
     lin, truth, store = extras["lin_on"], extras["truth"], extras["store"]
     ps = float(store["pix_scale"])
     Kf = max(3, int(round(int(t["front"]["box"]) * ps) | 1)) \
@@ -756,32 +714,26 @@ def test_real_gb2_gb12_chart_vs_truth(lens):
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_chart_sharp_core_v2_vs_v2c_gate(lens):
-    """FIX-5(a), shaped by the USER RULINGS 2026-11-21 (RULINGS.md, Tier B
-    audit r5 and r7 STOP rulings; r7 corrects the r5 premise): measure the
-    B1 chart sharp-core ratio (§0 fact 8) under V2 (``_V2C_ENABLED`` False)
-    and under V2c (shipped), RECORD every front light's pair, and gate by
-    population.
+    """Measure the chart sharp-core ratio without the inpaint
+    (``_V2C_ENABLED`` False) and with it (shipped), RECORD every front light's
+    pair, and gate by population.
     * the checker-patch ISOLATED lights (kind isolated_light): gate ONLY the
-      V2 -> V2c drop >= LIVENESS_DROP = 0.020 (this is what catches the "V2c
-      disabled" mutation) and record the V2c ratio as a measured value. No
-      ratio ceiling gates them: the 0.040137 core/ring ceiling does not
-      transfer to a light over a textured subject (audit r5,
-      runs/s35_front/audit-B-r5/sharpcore_fixed.log: V2c 0.7560 lens 35 /
-      0.5319 lens 50 at (100, 950)) and is RETIRED for the flat light too
-      (audit r7, see the block above PB0_V2C_SHARP_CORE).
+      drop >= LIVENESS_DROP = 0.020 (this catches the "inpaint disabled"
+      mutation) and record the ratio with inpaint. No ratio ceiling gates
+      them: the 0.040137 core/ring ceiling does not transfer to a light over a
+      textured subject (0.7560 lens 35 / 0.5319 lens 50 at (100, 950)) and is
+      RETIRED for the flat light too (see the block above
+      PB0_V2C_SHARP_CORE).
     * the FLAT-untextured-area light (kind flat_light, tests/fixtures/
-      front_chart.py FLAT_KIND), per the USER RULING 2026-11-21 audit r7:
-      gate amp_at_light = luminance at the light / light value (1.0) <=
-      PB0_V2C_AMP_CEIL[lens] (0.0533 lens 35 / 0.0199 lens 50, from the
-      probe-B0 V2c-front record, never loosened), and keep the V2 -> V2c
-      core/ring drop >= LIVENESS_DROP as the liveness check. The core/ring
-      ceiling 0.040137 is retired for this light; its pair is printed as a
-      recorded value (audit r7, runs/s35_front/audit-B-r7/flat_metric.log,
-      light (777, 1380), rf 0.300, +2.0 D, pf 45/43: core/ring V2 235.6115
-      -> V2c 1.5295 lens 35, V2 237.6305 -> V2c 0.9003 lens 50;
-      amp_at_light V2 1.00000 -> V2c 0.00646 lens 35, V2 0.99999 -> V2c
-      0.00378 lens 50). A miss is a STOP: never adjust a ceiling or the
-      light to pass it, report the number."""
+      front_chart.py FLAT_KIND): gate amp_at_light = luminance at the light /
+      light value (1.0) <= PB0_V2C_AMP_CEIL[lens] (0.0533 lens 35 / 0.0199
+      lens 50, never loosened), and keep the core/ring drop >= LIVENESS_DROP
+      as the liveness check. The 0.040137 core/ring ceiling is retired for
+      this light; its pair is printed as a recorded value (light (777, 1380),
+      rf 0.300, +2.0 D, pf 45/43: core/ring 235.6115 -> 1.5295 lens 35,
+      237.6305 -> 0.9003 lens 50; amp_at_light 1.00000 -> 0.00646 lens 35,
+      0.99999 -> 0.00378 lens 50). Never adjust a ceiling or the light to
+      pass it; report the number."""
     t = _v2(lens)
     ch, depth, mask = _chart_scene(t)
     lights = ch.front_lights()
@@ -806,10 +758,8 @@ def test_chart_sharp_core_v2_vs_v2c_gate(lens):
         lin64 = np.asarray(lin, dtype=np.float64)
         cores = [_sharp_core_ratio(lin64, (ln.row, ln.col), pf)
                  for ln in lights]
-        # luminance at each light pixel (the probe-B0 amp_at_light base,
-        # item2_thin.py:107-110; the flat light's value over 1.0 is the
-        # audit r7 gated metric) — the full-frame luminance is computed
-        # ONCE here, not once per light
+        # luminance at each light pixel (the amp_at_light base); the full-frame
+        # luminance is computed ONCE here, not once per light
         L = _lum(lin64)
         amps = [float(L[ln.row, ln.col]) for ln in lights]
         return cores, amps
@@ -828,19 +778,15 @@ def test_chart_sharp_core_v2_vs_v2c_gate(lens):
               f"V2c {core_v2c[i]:.4f}, drop "
               f"{core_v2[i] - core_v2c[i]:.4f}")
     for i in iso:
-        # USER RULING 2026-11-21 (RULINGS.md, Tier B audit r5 STOP ruling):
-        # on the checker-patch lights gate ONLY the V2 -> V2c drop and
-        # RECORD the V2c ratio (measured with the centred ring in
-        # runs/s35_front/audit-B-r5/sharpcore_fixed.log: V2c 0.7560 lens 35
-        # / 0.5319 lens 50 at (100, 950), drops 1.4877 / 1.7123). No
-        # ceiling assert here: the 0.040137 core/ring ceiling does not
-        # transfer to a light over the textured subject, and it is RETIRED
-        # for the flat light too by the audit r7 ruling — its probe-B0
-        # item 2 basis (0.020136571969177862, item2.json:5138, tag
-        # light1_2.0_r0.9_br) is an out_at_light/window peak over the
-        # TEXTURED FF fixture, not a flat diffuse background (see the block
-        # above PB0_V2C_SHARP_CORE). The ruled amp_at_light ceiling is
-        # carried by the flat_light below.
+        # On the checker-patch lights gate ONLY the drop and RECORD the ratio
+        # with inpaint (measured with the centred ring: 0.7560 lens 35 /
+        # 0.5319 lens 50 at (100, 950), drops 1.4877 / 1.7123). No ceiling
+        # assert here: the 0.040137 core/ring ceiling does not transfer to a
+        # light over the textured subject, and is retired for the flat light
+        # too (its basis is an out_at_light/window peak over a textured
+        # fixture, not a flat diffuse background; see the block above
+        # PB0_V2C_SHARP_CORE). The amp_at_light ceiling is carried by the
+        # flat_light below.
         ln = lights[i]
         drop = core_v2[i] - core_v2c[i]
         print(f"chart sharp-core GATE lens {lens} isolated ({ln.row},"
@@ -850,20 +796,15 @@ def test_chart_sharp_core_v2_vs_v2c_gate(lens):
               "patch — user ruling 2026-11-21)")
         assert drop >= LIVENESS_DROP, (lens, ln.row, ln.col, ln.dp, drop)
     for i in flat:
-        # USER RULING 2026-11-21, Tier B audit r7 (RULINGS.md): the
-        # isolated light over the FLAT untextured area is gated on
-        # amp_at_light = luminance at the light / light value (1.0) with
-        # the per-lens probe-B0 V2c-front ceilings PB0_V2C_AMP_CEIL
-        # (0.0533 lens 35 / 0.0199 lens 50, never loosened), and the
-        # V2 -> V2c core/ring drop >= LIVENESS_DROP is kept as the
-        # liveness check. The 0.040137 core/ring ceiling is RETIRED for
-        # this light (its r5 premise was wrong — see the block above
-        # PB0_V2C_SHARP_CORE); its pair is printed as a recorded value
-        # (audit r7, runs/s35_front/audit-B-r7/flat_metric.log: core/ring
-        # V2 235.6115 -> V2c 1.5295 lens 35, V2 237.6305 -> V2c 0.9003
-        # lens 50; amp_at_light V2 1.00000 -> V2c 0.00646 lens 35, V2
-        # 0.99999 -> V2c 0.00378 lens 50). A miss is a STOP: report the
-        # number, never loosen a ceiling or move the light.
+        # The isolated light over the FLAT untextured area is gated on
+        # amp_at_light = luminance at the light / light value (1.0) with the
+        # per-lens ceilings PB0_V2C_AMP_CEIL (0.0533 lens 35 / 0.0199 lens 50,
+        # never loosened), and the core/ring drop >= LIVENESS_DROP is kept as
+        # the liveness check. The 0.040137 core/ring ceiling is retired for
+        # this light; its pair is printed as a recorded value (core/ring
+        # 235.6115 -> 1.5295 lens 35, 237.6305 -> 0.9003 lens 50;
+        # amp_at_light 1.00000 -> 0.00646 lens 35, 0.99999 -> 0.00378
+        # lens 50). Report a miss; never loosen a ceiling or move the light.
         ln = lights[i]
         ceil = PB0_V2C_AMP_CEIL[lens]
         amp_v2 = amps_v2[i] / FLAT_LIGHT_VALUE

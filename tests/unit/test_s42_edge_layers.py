@@ -1,4 +1,4 @@
-"""s42 (0.6.0) ``edge_layers``: depth-ordered edge layers on the tiled, gpu and reference engines.
+"""``edge_layers`` (added in 0.6.0): depth-ordered edge layers on the tiled, gpu and reference engines.
 
 Small synthetic scenes; the render-based tests zoom the real petzval85 kernels down.
 The ``gpu``-marked tests run in ``isummicron-gpu`` with ``ISUMMICRON_REQUIRE_GPU=1``.
@@ -92,7 +92,7 @@ def test_render_default_is_off():
 
 # -- when "auto" acts ---------------------------------------------------------
 
-@pytest.mark.parametrize("lens", ["35", "50", "petzval35", "petzval85"])
+@pytest.mark.parametrize("lens", ["35", "50", "petzval85"])
 def test_auto_acts_on_every_lens_and_replaces_the_halo_fix(lens):
     img = _noise()
     off, off_lines = _render(img, _step_D(), lens=lens, edge_layers="off")
@@ -396,7 +396,7 @@ def test_gpu_n_channel_gather_matches_tiled(_gpu_ok):
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("lens", ["35", "50", "petzval35", "petzval85"])
+@pytest.mark.parametrize("lens", ["35", "50", "petzval85"])
 def test_gpu_on_matches_tiled_and_repeats(_gpu_ok, lens):
     D = _step_D()
     D[60:510, 90:102] = -0.6                             # a near strap: a front cut too
@@ -436,7 +436,7 @@ def test_estimate_counts_the_layers_only_when_asked():
     on = cv._estimate_peak_breakdown(1536, 2048, 11, edge_layers=True, **kw)
     assert off == cv._estimate_peak_breakdown(1536, 2048, 11, edge_layers=False, **kw)
     assert "edge_layers" not in off and on["edge_layers"] > 0
-    # measured peak RSS in GiB of the kitchen render (s42): the estimate keeps 10% over it
+    # measured peak RSS in GiB of the kitchen render: the estimate keeps 10% over it
     for (h, w, k, fk), rss in (((2048, 1536, 131, 141), 3.14), ((2713, 2035, 175, 187), 4.03),
                                ((4032, 3024, 129, 177), 6.24), ((5712, 4284, 183, 251), 9.94)):
         est = cv._estimate_peak_bytes(h, w, 11, kernel_size=k, front_kernel_size=fk,
@@ -445,17 +445,17 @@ def test_estimate_counts_the_layers_only_when_asked():
 
 
 def test_estimate_covers_the_measured_gpu_peaks():
-    # measured unified peak (max of footprint and maxrss) in GiB of the kitchen render on gpu (s42 WP2)
+    # measured unified peak (max of footprint and maxrss) in GiB of the kitchen render on gpu
     for (h, w, k, fk), peak in (((2048, 1536, 131, 141), 3.06), ((2713, 2035, 175, 187), 3.76),
                                 ((5712, 4284, 183, 251), 10.49),
-                                ((2048, 1536, 131, 141), 3.12)):          # petzval35, the largest at 2048
+                                ((2048, 1536, 131, 141), 3.12)):          # the largest at 2048 (a lens since removed)
         est = cv._estimate_peak_bytes(h, w, 11, kernel_size=k, front_kernel_size=fk,
                                       engine="gpu", edge_layers=True)
         assert 1.08 * peak * 1024**3 <= est <= cv.MAX_BYTES, (h, w, est / 1024**3)
 
 
 def test_estimate_covers_the_measured_reference_peaks(monkeypatch):
-    # largest measured peak RSS in GiB of the kitchen "on" render on reference (s42 WP3);
+    # largest measured peak RSS in GiB of the kitchen "on" render on reference;
     # without blended angles; the margin at 5712 px is thin (1.7%), see ``_EDGE_LAYERS_*``
     for (h, w, k, fk), peak in (((2048, 1536, 131, 141), 3.13), ((2713, 2035, 175, 187), 3.80),
                                 ((4032, 3024, 129, 177), 5.90), ((5712, 4284, 183, 251), 11.67)):
@@ -474,7 +474,7 @@ def test_estimate_covers_the_measured_reference_peaks(monkeypatch):
 
 
 @pytest.mark.parametrize("engine", ["tiled", "reference"])
-@pytest.mark.parametrize("lens,edge_layers", [("35", "auto"), ("50", "auto"), ("petzval35", "auto"),
+@pytest.mark.parametrize("lens,edge_layers", [("35", "auto"), ("50", "auto"), 
                                               ("petzval85", "auto"), ("petzval85", "on"), ("35", "on")])
 def test_too_large_is_a_memory_error_and_never_another_look(monkeypatch, lens, edge_layers, engine):
     real = cv._memory_guard
@@ -500,7 +500,7 @@ def test_too_large_is_a_memory_error_and_never_another_look(monkeypatch, lens, e
 
 # -- "on": every lens, strict -----------------------------------------------------
 
-@pytest.mark.parametrize("lens", ["35", "50", "petzval35", "petzval85"])
+@pytest.mark.parametrize("lens", ["35", "50", "petzval85"])
 @pytest.mark.parametrize("back_halo", ["auto", "off"])
 def test_on_renders_layers_for_every_lens(lens, back_halo):
     lin, lines = _render(_noise(), _step_D(), lens=lens, edge_layers="on", back_halo=back_halo)
@@ -576,7 +576,7 @@ def test_new_lines_map_to_a_gui_stage():
 def test_kitchen_pipeline_renders_layers_for_every_lens():
     from summicron.render.api import render_image
 
-    for lens in ("35", "50", "petzval35", "petzval85"):
+    for lens in ("35", "50", "petzval85"):
         lines = []
         res = render_image(
             RenderOptions(image_path=KITCHEN, lens=lens, focus_xy=(0.40, 0.39), downres=1024,

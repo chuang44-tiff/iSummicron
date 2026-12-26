@@ -1,4 +1,4 @@
-"""Eval harness: PSF-QC synthetic-fixture scoring (Section 9 / P0.3).
+"""Eval harness: PSF-QC synthetic-fixture scoring.
 
 Public API — ``score()`` dispatcher, three fixture generators, and the
 seven metric functions re-exported from ``summicron.eval.metrics``.

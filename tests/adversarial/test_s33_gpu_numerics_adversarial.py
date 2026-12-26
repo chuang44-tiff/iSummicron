@@ -1,22 +1,22 @@
-"""S33 Tier C adversarial (numerics lens): try to break the MLX gpu engine's
+"""Adversarial (numerics): try to break the MLX gpu engine's
 tolerance contract against the in-tree reference gather.
 
-Self-contained: no ``runs/``, no goldens, no IMG_6915, no other checkout. The
+Self-contained: no ``runs/``, no goldens, no photos, no other checkout. The
 oracle is ``convolve._layered_gather_diffuse`` (the reference) run in-test,
 judged by the test-local copy of the frozen metric
-(``tests/fixtures/tolerance.py``, Tier C ceilings, full frame AND field-edge
-annulus) or, for the ruled STRESS family only, by the p99.9 ratio against a
+(``tests/fixtures/tolerance.py``, TIERS["C"] ceilings, full frame AND field-edge
+annulus) or, for the STRESS family only, by the p99.9 ratio against a
 float64 truth (``tests/fixtures/truth.py``) at the standing gpu ceiling 7
-(user ruling, 2026-11-14, float32 spectra ruling). Ceilings are never loosened.
+(for float32 spectra). Ceilings are never loosened.
 
-Classification (user ruling): the hard Tier C ceilings apply to scenes and
+Classification: the hard TIERS["C"] ceilings apply to scenes and
 charts at L1 gain <= 4 with lights at the goldens' linear range (<= 6.8x).
 Dense 16x HDR fields, 50x+ lights and the 1e3 light are stress (ratio only);
 1e5 is out of scope (report only).
 
 Batch configurations: MLX ``irfft2`` is not batch-invariant, so different
 ``_pairs`` / ``_tile_chunk`` / ``_host_acc`` configurations are each judged
-against the reference by Tier C, never bit-equal to each other. Bit-equality is
+against the reference by TIERS["C"], never bit-equal to each other. Bit-equality is
 asserted only where the contract promises it: weight_sum / delta_weight_sum /
 acc_alpha vs the reference, the same configuration run twice, the CPU planner
 thread count, and the global default device.
@@ -61,7 +61,7 @@ def _gpu_test(fn):
     return fn
 
 
-GPU_STRESS_RATIO = 7.0     # user ruling 2026-11-14 (float32 spectra); Tier B is 1.5
+GPU_STRESS_RATIO = 7.0     # float32 spectra; the TIERS["B"] stress ratio is 1.5
 _C = tol.TIERS["C"]
 
 
@@ -188,7 +188,7 @@ def _noise(h, w, seed, lo=0.0, hi=0.6):
 def test_point_lights_on_tile_corners_edges_and_reflect_border(hw, n):
     """K=17, N=40 -> T=24 (N=41 -> T=25): 6x single-pixel lights exactly on
     tile corners (all four sides of the seam), on tile edges and on the frame
-    border. 6x <= the goldens' linear max: a hard Tier C scene."""
+    border. 6x <= the goldens' linear max: a hard TIERS["C"] scene."""
     H, W = hw
     K = 17
     T = n - K + 1
@@ -298,7 +298,7 @@ def test_hdr16_dense_light_field_stress_ratio(lens, hw):
 
 @_gpu_test
 def test_tile_size_changes_stay_within_tolerance_of_the_reference():
-    """T = 2, 8, 23 and the production N: every tiling inside Tier C."""
+    """T = 2, 8, 23 and the production N: every tiling inside TIERS["C"]."""
     H, W = 60, 52
     img = _noise(H, W, 13)
     img[20:23, 30:33] = 6.0
@@ -346,7 +346,7 @@ def test_batch_chunk_and_accumulator_configs_each_within_tier_c(pairs, chunk, ho
 
 @_gpu_test
 def test_host_vs_gpu_accumulators_are_bit_equal_for_a_fixed_wave_config():
-    """Spec 2.4: host and GPU output accumulators are one float32 add of the
+    """Host and GPU output accumulators are one float32 add of the
     same addend -> np.array_equal."""
     kw = _mixed_scene()
     a = _gpu(kw, _tile_n=40, _pairs=7, _tile_chunk=3, _host_acc=False)
@@ -407,7 +407,7 @@ def test_extreme_highlight_1e3_stress_ratio():
 @_gpu_test
 @pytest.mark.parametrize("amp", [1e5, 1e30])
 def test_out_of_range_highlights_stay_finite_and_keep_exact_invariants(amp):
-    """Out of the ruled range: finite output, exact weight planes, no NaN/Inf
+    """Out of the gated range: finite output, exact weight planes, no NaN/Inf
     spread from the float32 FFT (1e30 * a 324^2 sum stays < float32 max).
     The ratio is printed only."""
     H, W = 90, 80
@@ -547,7 +547,7 @@ def _asym_tensor(k, delta):
 @pytest.mark.parametrize("delta", [False, True])
 def test_asymmetric_kernel_polarity_odd_and_even_k(k, delta):
     """Odd and even K, rotated-wedge and is_delta branches. A flipped
-    (correlation) kernel is far outside Tier C, so this is not vacuous."""
+    (correlation) kernel is far outside TIERS["C"], so this is not vacuous."""
     H, W = 90, 80
     img = np.full((H, W, 3), 0.05, np.float32)
     for y, x in ((20, 20), (45, 40), (70, 60), (5, 75), (85, 3)):
@@ -577,7 +577,7 @@ def test_asymmetric_kernel_polarity_odd_and_even_k(k, delta):
 @pytest.mark.parametrize("hw", [(150, 118), (118, 150)])
 def test_render_level_gpu_vs_reference_linear_tier_c(lens, hw):
     """render() with a real tensor at K ~ 23 (corpus_ref_long_edge 1200): the
-    returned linear output of --engine gpu is within Tier C of the reference,
+    returned linear output of --engine gpu is within TIERS["C"] of the reference,
     and the stdout lines are identical."""
     t = dict(_tensor(lens))
     t["corpus_ref_long_edge"] = 1200
@@ -682,7 +682,7 @@ def test_metal_probe_raising_is_not_available(monkeypatch):
 
 @_gpu_test
 def test_mid_render_mlx_runtime_error_propagates_without_fallback(monkeypatch, capsys):
-    """Spec 3.2: a mid-render MLX RuntimeError is not 'unavailable'; it leaves
+    """A mid-render MLX RuntimeError is not 'unavailable'; it leaves
     as one 'render:' line, exit 2, and no CPU engine silently takes over."""
     calls = _spy_gathers(monkeypatch)
 
@@ -728,7 +728,7 @@ def test_gpu_on_path_is_reference_bit_identical_with_one_note():
 
 
 # --------------------------------------------------------------------------
-# 10. the float32 kernel spectra ruling (user ruling 2026-11-14)
+# 10. float32 kernel spectra
 # --------------------------------------------------------------------------
 
 @_gpu_test

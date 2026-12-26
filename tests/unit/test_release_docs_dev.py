@@ -2,7 +2,6 @@
 
 Covers the release notes (render + privacy gate), the privacy gate over every overlay .md,
 and the consistency of the asset list between the notes renderer, the docs and the publisher.
-Spec: doc/plan/phase2/section30_release-build/docs-spec.md (D6).
 """
 from __future__ import annotations
 

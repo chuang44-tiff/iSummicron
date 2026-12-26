@@ -1,20 +1,20 @@
-"""s35 A3 (locked-spec-s35.md §3): the committed v2 manifest vs the built files.
+"""The committed v2 manifest vs the built files.
 
 A fresh process recomputes, from the files under runs/s35_front/tensors/v2/,
-and checks against doc/plan/phase2/section35_front-focus-053/tensors-v2-manifest.json:
+and checks against the committed tensors-v2-manifest.json:
 
 - file md5 == manifest ``md5`` (assertion messages carry the computed hex so a
   missing or wrong manifest value is revealed exactly);
 - sha256(np.load(f, allow_pickle=False)["kernels"].tobytes()) == manifest
-  ``kernels_sha256`` == the v1 pin (L-sep: the back block is byte-identical to
-  v1, G-B);
+  ``kernels_sha256`` == the v1 pin (two-block layout: the back block is
+  byte-identical to v1);
 - sha256(np.ascontiguousarray(kernels_front).tobytes()) == manifest
   ``kernels_front_sha256``;
-- the md5-verified Q15 second copy under runs/s35_front/tensors/v2-copy/
-  carries the same md5 as the manifest (a missing copy FAILS: it is a
-  committed custody obligation, not an optional input);
+- the md5-verified second copy under runs/s35_front/tensors/v2-copy/
+  carries the same md5 as the manifest (a missing copy FAILS: keeping it is a
+  requirement, not an optional input);
 - ``ray_kernel.validate_v2`` accepts each file (numpy-only v2 validator,
-  every §2 table rule plus the E10 non-copy check);
+  every table rule plus the non-copy check);
 - manifest ``front_diopters`` equals the stored ``front_signed_diopters`` and
   ``front_box`` equals the stored ``front_kernel_box``;
 - the committed manifest text contains no absolute path.
@@ -53,7 +53,7 @@ if not V2_DIR.is_dir():
 
 LENSES = ("35", "50")
 
-# locked-spec-s35.md §2 table (G-B): the L-sep back block equals the v1 bytes.
+# the two-block back block equals the v1 bytes.
 V1_PINS = {
     "35": "827a4473fa5858ac98051c88e050a797601a35a530decd9472187d5fd2b89629",
     "50": "3ee0545c80784b007fc480f722cf87cd037ccdbeb54ce228f71762f9db778308",

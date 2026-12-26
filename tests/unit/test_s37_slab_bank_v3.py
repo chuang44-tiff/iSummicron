@@ -1,4 +1,4 @@
-"""s37 A5: ``slab_bank`` on the v3 back grid (tests only).
+"""``slab_bank`` on the v3 back grid (tests only).
 
 * Every bank kernel equals the reference path (``_build_basis_kernel`` ->
   ``ndimage_rotate`` -> clip -> L1 -> ``_bright_stamp``) for every
@@ -28,7 +28,7 @@ V3_FILES = {
     "35": V3_DIR / "psf_lens35_us3006249_fu0.4.npz",
     "50": V3_DIR / "psf_lens50_doublegauss_fu0.4.npz",
 }
-V2_DIR = REPO / "runs" / "s37" / "tensors" / "v2"   # the frozen 0.5.3 tensors (s37 REPIN: the shipped file is v3)
+V2_DIR = REPO / "runs" / "s37" / "tensors" / "v2"   # the frozen 0.5.3 tensors (the shipped file is v3)
 V2_FILES = {
     "35": V2_DIR / "psf_lens35_us3006249_fu0.4.npz",
     "50": V2_DIR / "psf_lens50_doublegauss_fu0.4.npz",
@@ -109,7 +109,7 @@ def _check_identity(kernels, ratios, long_edge):
 
 
 def _synthetic_v3(nr=3, nd=11, side=33, seed=37, near_delta_node=4):
-    """v3-shaped tensor: node 0 the S2 delta, node ``near_delta_node`` a
+    """v3-shaped tensor: node 0 the focus delta, node ``near_delta_node`` a
     near-delta (is_delta by the reference rule), the rest random blobs."""
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[:side, :side] - side // 2
@@ -138,7 +138,7 @@ def _synthetic_v3(nr=3, nd=11, side=33, seed=37, near_delta_node=4):
 def test_synthetic_v3_bank_equals_reference():
     k, _od, ratios = _synthetic_v3()
     deltas = _check_identity(k, ratios, 2048)
-    # the S2 focus delta on every bin (the cubic zoom spreads the near-delta
+    # the focus delta on every bin (the cubic zoom spreads the near-delta
     # node 4, so it is not is_delta here; the native-pitch test covers it)
     assert deltas == {(ri, 0) for ri in range(3)}
 
@@ -200,7 +200,7 @@ def test_v2_bank_equals_reference_and_only_d0_is_delta(lens):
 
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_shipped_v3_back_bank_kernels_sha256(lens):
-    """R16.4, always on (no runs/ dependency, so a fresh clone or the public
+    """Always on (no runs/ dependency, so a fresh clone or the public
     tree runs it): the shipped file's back block hashes to the pin in
     ``_artifacts.KERNELS_SHA256`` and to the sha stored in the file."""
     from summicron.render._artifacts import KERNELS_SHA256, default_tensor_path
@@ -248,8 +248,8 @@ def _delta_set(t, long_edge):
 
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_real_v3_no_traced_back_node_is_delta_2048(lens):
-    """Measured (2026-12-06, both lenses, 2048 px): the only is_delta units
-    are the S2 focus delta (node 0) on all 12 bins; none of the 10 traced back
+    """Measured (both lenses, 2048 px): the only is_delta units
+    are the focus delta (node 0) on all 12 bins; none of the 10 traced back
     nodes is is_delta."""
     t = _v3(lens)
     found = _delta_set(t, 2048)
@@ -259,7 +259,7 @@ def test_real_v3_no_traced_back_node_is_delta_2048(lens):
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_real_v3_is_delta_at_1024_report_only(lens):
     """Report only: at 1024 px the small near-focus kernels (zoomed to about
-    33 px) can be is_delta on traced nodes. Not asserted absent; the S2 focus
+    33 px) can be is_delta on traced nodes. Not asserted absent; the focus
     delta must still be present on every bin."""
     t = _v3(lens)
     found = _delta_set(t, 1024)

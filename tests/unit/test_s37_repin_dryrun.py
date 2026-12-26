@@ -1,4 +1,4 @@
-"""s37 D0: the pure helpers of scripts/s37/repin_dryrun.py (self-contained, no renders, no runs/ files)."""
+"""The pure helpers of scripts/s37/repin_dryrun.py (self-contained, no renders, no runs/ files)."""
 from __future__ import annotations
 
 import importlib.util
@@ -75,7 +75,7 @@ def test_patch_paths_accepts_the_edit_set():
     "doc/plan/phase2/section37_back-retrace-054/golden-manifest.json",
     "tests/fixtures/defocus.py",
     "../iSummicron-s36/app.py",
-    "summicron/render/convolve.py",          # a protected path outside the section 1 edit set
+    "summicron/render/convolve.py",          # a protected path outside the allowed edit set
     "CHANGELOG.md",
 ])
 def test_patch_paths_rejects(bad):
@@ -185,14 +185,14 @@ def _d(path, body):
 def test_patch_delta_equal_and_r16_review_and_unexpected():
     patch = _d("a.py", "y") + _d("b.py", "y")
     assert R.patch_delta(patch, patch, [])["ok"]
-    # an R16-named path differs: ok, but handed to the Team Lead
+    # a named path differs: ok, but handed to review
     land = _d("a.py", "y") + _d("b.py", "z")
     d = R.patch_delta(land, patch, ["b.py"])
     assert d["ok"] and d["review_by_team_lead"] == ["b.py"] and not d["unexpected"]
-    # the same difference on a path that is not named: a STOP
+    # the same difference on a path that is not named: a failure
     d = R.patch_delta(land, patch, [])
     assert not d["ok"] and d["unexpected"] == ["b.py"]
-    # a path only in the landed diff (R16 file outside the patch) needs naming; a missing patch path is unexpected
+    # a path only in the landed diff (a named file outside the patch) needs naming; a missing patch path is unexpected
     d = R.patch_delta(_d("a.py", "y") + _d("c.py", "q"), patch, ["c.py"])
     assert d["review_by_team_lead"] == ["c.py"] and d["unexpected"] == ["b.py"]
     # index and hunk header lines never count

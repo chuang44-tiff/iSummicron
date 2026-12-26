@@ -1,10 +1,8 @@
-"""P1.12 R2 depth-layered gather unit tests.
+"""Depth-layered gather unit tests.
 
-Covers gates G5 (partition-of-unity), G4 (bright-pass invariance), G6 (holes
-closure), C1 (≥2 non-zero D-bins per face pixel), G12 G_FACE_FALLOFF (nose→hair
-Laplacian variance monotonically decreasing).
-
-See doc/plan/phase1/section12/locked-spec-R2-layered.md.
+Covers partition-of-unity, bright-pass invariance, holes closure, at least 2
+non-zero D-bins per face pixel, and the face falloff (nose to hair Laplacian
+variance monotonically decreasing).
 """
 from __future__ import annotations
 
@@ -38,7 +36,7 @@ def _synthetic_tensor_d11():
     k = 33
     kern = np.zeros((R, D, k, k), dtype=np.float32)
     c = k // 2
-    # d=0 is a delta kernel (matches P1.9 S2 delta guard convention).
+    # d=0 is a delta kernel (matches the delta guard convention).
     kern[:, 0, c, c] = 1.0
     ys, xs = np.mgrid[-c:c + 1, -c:c + 1].astype(np.float32)
     for di in range(1, D):
@@ -56,10 +54,10 @@ def _synthetic_tensor_d11():
     }
 
 
-# --- G5 partition-of-unity --------------------------------------------------
+# --- partition-of-unity -----------------------------------------------------
 
 def test_partition_of_unity():
-    """G5: Σ_d slab_w[d](x) = 1 at every pixel (max abs err < 1e-6)."""
+    """Σ_d slab_w[d](x) = 1 at every pixel (max abs err < 1e-6)."""
     rng = np.random.default_rng(42)
     # Random depth in a wide range that straddles multiple bins.
     depth_m = rng.uniform(0.5, 25.0, (48, 48)).astype(np.float32)
@@ -85,16 +83,16 @@ def test_partition_of_unity_edge_clamp():
     assert sw[:-1, 0, 3].max() < 1e-6
 
 
-# --- G4 bright-pass invariance ----------------------------------------------
-# (REMOVED in P1.10.4 C5 — `test_bright_pass_invariance` was a parity probe
-# between layered_gather=True/False; the False-path body has been deleted,
-# so the parity assertion is vacuous.)
+# --- bright-pass invariance -------------------------------------------------
+# (`test_bright_pass_invariance` was removed: it compared layered_gather=True
+# and False, and the False-path body has been deleted, so the parity assertion
+# is vacuous.)
 
 
-# --- G6 holes closure --------------------------------------------------------
+# --- holes closure ----------------------------------------------------------
 
 def test_holes_closure():
-    """G6: post-layered-render, no pixel has acc_alpha < 0.02."""
+    """Post-layered-render, no pixel has acc_alpha < 0.02."""
     rng = np.random.default_rng(11)
     img = rng.uniform(0, 0.8, (48, 48, 3)).astype(np.float32)
     # Sparse depth — all in the near bin (only slab 0 active + smoothstep nbrs).
@@ -108,11 +106,11 @@ def test_holes_closure():
     assert n_holes == 0, f"G6 FAIL: {n_holes} holes (acc_alpha < 0.02) remain"
 
 
-# --- C1 ≥2 non-zero D-bins per face pixel -----------------------------------
+# --- at least 2 non-zero D-bins per face pixel -----------------------------
 
 def test_c1_two_non_zero_d_bins():
-    """C1: on face-crop pixels, at least 2 D-bins have slab_w > 0.05."""
-    # Synthetic face depth in the 0.95-1.03m band (matches IMG_6915 LiDAR).
+    """On face-crop pixels, at least 2 D-bins have slab_w > 0.05."""
+    # Synthetic face depth in the 0.95-1.03m band (matches the bench photo's LiDAR).
     face_depth = np.array(
         [[0.959, 0.965, 0.970, 0.978], [0.985, 0.990, 0.994, 1.023]],
         dtype=np.float32,
@@ -130,7 +128,7 @@ def test_c1_two_non_zero_d_bins():
 
 def test_subject_spans_slabs_fixture():
     """Verify B's sampled LiDAR depths span ≥2 D-indices under D=11 grid."""
-    # B's coord-verified values from locked spec §"Subject-spans-slabs fixture":
+    # B's coordinate-verified values:
     depth_samples = np.array(
         [0.970, 0.959, 7.628],  # nose, cheek, background (umbrella region)
         dtype=np.float32,
@@ -146,18 +144,18 @@ def test_subject_spans_slabs_fixture():
     )
 
 
-# --- G12 G_FACE_FALLOFF (SHOWSTOPPER) ---------------------------------------
+# --- face falloff -----------------------------------------------------------
 
 _IMG_6915 = Path(__file__).resolve().parents[2] / "iphoneImage" / "IMG_6915.HEIC"
 _TENSOR_PATH = default_tensor_path()
 
 
-@pytest.mark.slow  # two full 2048 renders (HYG-0 item 15)
+@pytest.mark.slow  # two full 2048 renders
 @pytest.mark.skipif(not _IMG_6915.exists(), reason="IMG_6915.HEIC not available")
 def test_face_falloff_monotonic():
-    """G12: Laplacian variance nose→brow→hair strictly monotonically decreasing.
+    """Laplacian variance nose→brow→hair strictly monotonically decreasing.
 
-    SHOWSTOPPER per TL REVISION 1: if monotonicity breaks, R2 is flattening
+    If monotonicity breaks, the layered gather is flattening
     the face into a Portrait-Mode cutout.
     """
     from summicron.render.convolve import load_image
@@ -190,10 +188,10 @@ def test_face_falloff_monotonic():
     _, out_layered = render(image_srgb_small, tensor, depth_m=depth_small)
 
     # Face-crop anchor: (0.40, 0.45) in small image coords.
-    # G12 SHOWSTOPPER semantics: if R2 collapses the face into one effective
-    # kernel (Portrait-Mode cutout), Laplacian-variance AT THE FACE CENTER
-    # would drop dramatically vs legacy (because R2 applied far-slab blur
-    # uniformly across the face). The robust test is a relative compare at
+    # If the layered gather collapses the face into one effective kernel
+    # (Portrait-Mode cutout), Laplacian-variance AT THE FACE CENTER would drop
+    # dramatically vs legacy (far-slab blur applied uniformly across the
+    # face). The robust test is a relative compare at
     # the face-center pixel: layered face-center lap-var should TRACK legacy
     # face-center lap-var (within a broad factor).
     Hs, Ws = image_srgb_small.shape[:2]
@@ -247,7 +245,7 @@ def test_face_falloff_monotonic():
 
 @pytest.mark.parametrize("occ", ["off", "on"])
 def test_stats_sink_fills_map_and_keeps_arity(occ):
-    """CLI-1b: opt-in stats dict; render() still returns 2 values."""
+    """Opt-in stats dict; render() still returns 2 values."""
     rng = np.random.default_rng(5)
     img = rng.uniform(0, 0.8, (40, 40, 3)).astype(np.float32)
     depth_m = rng.uniform(0.7, 3.0, (40, 40)).astype(np.float32)

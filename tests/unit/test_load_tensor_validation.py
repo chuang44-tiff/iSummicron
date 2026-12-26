@@ -1,6 +1,5 @@
-"""``load_tensor()`` schema + metadata validation (P1.audit Item 4).
+"""``load_tensor()`` schema + metadata validation.
 
-8+ malformed-tensor cases each MUST raise ``TensorValidationError``;
 plus a happy-path schema_version='1.0' load + a missing-schema warn-only
 load.
 """
@@ -85,7 +84,7 @@ def test_missing_required_key(tmp_path, missing_key):
 def test_absent_optional_metadata_loads_with_defaults(tmp_path, absent_key):
     """Absence of object_distances_m / focus_distance_m / corpus_ref_long_edge
     must not block loading — back-compat for intermediate tensors and
-    legacy fixtures (P1.audit Item 4 narrowing)."""
+    legacy fixtures."""
     kw = _good_kwargs(tmp_path)
     kw.pop(absent_key)
     p = _save(tmp_path, kw)
@@ -168,8 +167,8 @@ def test_negative_corpus_ref(tmp_path):
 
 
 def test_load_tensor_passes_allow_pickle_false(tmp_path, monkeypatch):
-    """P1.audit Item 4: ``np.load(..., allow_pickle=False)`` is the audit's
-    CITED hardening surface (rejects pickled-object payloads from untrusted
+    """``np.load(..., allow_pickle=False)`` is the
+    hardening surface (rejects pickled-object payloads from untrusted
     GUI/user-selected tensors). Pin the contract by intercepting np.load
     and asserting the flag is passed.
     """

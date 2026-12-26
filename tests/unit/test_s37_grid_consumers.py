@@ -1,6 +1,6 @@
-"""s37 A4: every consumer of the back object-distance grid reads the tensor's own grid.
+"""Every consumer of the back object-distance grid reads the tensor's own grid.
 
-Tests only. The v3 grid is the R1 diopter list from the committed manifest; the v2
+Tests only. The v3 grid is the diopter list from the committed manifest; the v2
 grid is ``ray_kernel.OBJECT_DISTANCES_M``. Synthetic kernels (small), no render.
 """
 from __future__ import annotations
@@ -149,14 +149,14 @@ def test_q2c_front_labels_follow_own_back_grid(t_v3, t_v2, v3_od, v2_od, ratios)
     for t, od in ((t_v3, v3_od), (t_v2, v2_od)):
         want = rk.front_labels_from_back_curve(od, ratios, FOCUS, stv.FRONT_DIOPTERS)
         np.testing.assert_array_equal(np.asarray(t["front_defocus_ratios"]), want)
-        # the render's inline Q2c-b block (convolve.py) is not callable; it is covered through
+        # the render's inline front-label block (convolve.py) is not callable; it is covered through
         # the render in test_s37_render_grid_v3.py::test_front_labels_follow_the_tensors_back_grid
     # on v3 the back nodes at 0.1..0.6 D give front labels k/10 at +0.1..+0.6 D
     f3 = np.asarray(t_v3["front_defocus_ratios"])
     np.testing.assert_allclose(f3[:4], [0.1, 0.2, 0.3, 0.4], atol=1e-12)
     # the grids differ, so the labels differ at +0.1 D (re-label, not a bug)
     assert abs(f3[0] - float(t_v2["front_defocus_ratios"][0])) > 1e-3
-    # past the far back node (1.3786 D) the labels extrapolate linearly (Q3 lives elsewhere)
+    # past the far back node (1.3786 D) the labels extrapolate linearly (the clamp lives elsewhere)
     assert f3[-1] > 1.0 and f3[-1] > f3[-2]
 
 

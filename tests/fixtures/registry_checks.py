@@ -1,4 +1,4 @@
-"""s39b: pure registry-consistency checks (spec items 2 and 6).
+"""Pure registry-consistency checks.
 
 Each ``check_*`` returns a list of problem strings (empty = pass), so the
 contract test asserts "no problems" on the live registry and the adversarial

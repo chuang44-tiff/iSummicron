@@ -1,6 +1,4 @@
-"""R-occ-on-fixes adversarial: Inf/NaN depth edge cases under ON, peak+ON fallback.
-
-Spec: doc/plan/phase2/section18_occ-on-fixes/locked-spec-occ-on-fixes.md
+"""Adversarial: Inf/NaN depth edge cases under occlusion compositing ON, peak+ON fallback.
 """
 from __future__ import annotations
 
@@ -14,7 +12,7 @@ from summicron.render import convolve as cv
 from summicron.render._layered_composite import compute_edge_selector
 from tests.unit.test_over_scatter_fused import _step_scene, _tensor
 
-_NAN_MSG = "Gate FAIL: NaN in layered output"  # HEAD 394c260 message, ON and OFF
+_NAN_MSG = "Gate FAIL: NaN in layered output"  # message as at commit 394c260, ON and OFF
 
 
 def _depth():
@@ -36,7 +34,7 @@ def _eq(a, b):
     return len(a) == len(b) and all(np.array_equal(x, y) for x, y in zip(a, b))
 
 
-# ---- NaN keeps failing loudly, with HEAD's exact message -------------------
+# ---- NaN keeps failing loudly, with the exact message -------------------
 
 def _nan():
     d = _depth()

@@ -1,7 +1,7 @@
-"""S33 Tier B WP2, gate G-B6: configurations that need no engine switch.
+"""Tiled engine: configurations that need no engine switch.
 
 Each row is judged by calling the tiled gather directly against the reference
-gather (Tier B ceilings, full frame and field-edge annulus):
+gather (tiled ceilings, full frame and field-edge annulus):
 
 * ``--downres`` giving K = 17, 33, 67, 131 (FAST with a forced ``_tile_n``; the
   production-N versions are SLOW);
@@ -30,7 +30,7 @@ from tests.unit.test_s33_tiled_field_character import (
 
 # K -> forced FAST N (T = N - K + 1 >= 24) and a frame holding >= 3x3 tiles. The
 # frames keep the light density at or below about 1 light per 3500 px: denser
-# HDR charts sit on the float32 round-off floor (the dense-highlight family, R-B2)
+# HDR charts sit on the float32 round-off floor (the dense-highlight family)
 # and would judge noise, not geometry.
 FAST_K = {17: (40, (200, 190)), 33: (64, (220, 200)), 67: (96, (240, 220)),
           131: (192, (190, 200))}
@@ -60,7 +60,7 @@ def test_downres_k_forced_tiles(K):
     N, (h, w) = FAST_K[K]
     _, tiles = ts.plan_tiles(h, w, K, N)
     assert len({t[0] for t in tiles}) >= 3 and len({t[2] for t in tiles}) >= 3
-    # HDR 16x at L1 gain 2 (amp_name default) is the standard chart: hard Tier B.
+    # HDR 16x at L1 gain 2 (amp_name default) is the standard chart: hard ceilings.
     ref5, got5, lights, _ = _chart_case(h, w, K, tile_n=N, n_lights=6 if K < 67 else 12)
     res = tol.evaluate(_total(ref5), _total(got5), "B")
     assert res["ok"], f"K={K}: {tol.summary(res)}"
@@ -104,7 +104,7 @@ def _invariance_inputs(variant):
     """(tensor, kwarg overrides, slab-weight function) for one variant.
 
     ``shipped``: the v3 tensor with the shipped defaults (tent blend, odd box);
-    no skip is allowed (R16.2). ``legacy``: the frozen 0.5.3 tensor with the
+    no skip is allowed. ``legacy``: the frozen 0.5.3 tensor with the
     legacy blend and box, skipped only when that local copy is absent."""
     from summicron.render import convolve as cv
     if variant == "shipped":
@@ -117,11 +117,11 @@ def _invariance_inputs(variant):
 
 @pytest.mark.parametrize("variant", ["shipped", "legacy"])
 def test_slab_batch_size_invariance_tiled_array_equal(variant):
-    """R16.2: tiled invariance on what ships (tent + odd, v3 tensor) under the
-    unchanged Tier B ceilings, plus a legacy variant on the 0.5.3 tensor.
+    """Tiled invariance on what ships (tent + odd, v3 tensor) under the
+    unchanged tiled ceilings, plus a legacy variant on the 0.5.3 tensor.
     (Legacy blend on the v3 tensor never ships and is not gated.)"""
     t, extra, slab_fn = _invariance_inputs(variant)
-    # R20: the hard Tier B check runs at amp 4 for the shipped variant (amp 16
+    # the hard ceiling check runs at amp 4 for the shipped variant (amp 16
     # is the stress family, gated below by test_..._stress_ratio_shipped).
     amp = 4.0 if variant == "shipped" else 16.0
     img, depth, _ = build_chart(240, 220, amp, n_lights=12, tensor=t)
@@ -138,7 +138,7 @@ def test_slab_batch_size_invariance_tiled_array_equal(variant):
         for i in range(5):
             assert np.array_equal(base[i], outs[sbs][i]), (sbs, i)
             assert base[i].tobytes() == outs[sbs][i].tobytes(), (sbs, i)
-    # and the batch size does not move the reference either (same Tier B bound)
+    # and the batch size does not move the reference either (same bound)
     kw = _gather_kwargs(img, depth, K=31, thresh=0.5, bright_stamp_gain=2.0,
                         tensor=t, slab_w=sw)
     kw.update(extra)
@@ -149,7 +149,7 @@ def test_slab_batch_size_invariance_tiled_array_equal(variant):
 
 
 def test_slab_batch_size_invariance_stress_ratio_shipped():
-    """R20: the amp-16 scene (stress family) on the shipped tent + odd v3 path.
+    """The amp-16 scene (stress family) on the shipped tent + odd v3 path.
     Tiled-vs-float64-truth p99.9 over reference-vs-truth p99.9 <= 1.5, full
     frame and field-edge annulus (truth models tent weights and the odd box)."""
     from tests.fixtures import truth
@@ -235,7 +235,7 @@ def test_lens50_small_frame_hdr16(hw):
 def test_lens50_ldr_peak_production_n(hw):
     """Lens 50's peak stamp concentrates far more energy per light than lens
     35's. On a frame that is not dense (production N=324, 900 x 700, 16 lights)
-    the full hard Tier B (p99.9 included) holds, full frame and annulus."""
+    the full hard ceilings (p99.9 included) holds, full frame and annulus."""
     amp, gain = AMPS["ldr_peak"]
     t = dict(_tensor("50"))
     img, depth, lights = build_chart(*hw, amp, n_lights=16, tensor=t)
@@ -253,8 +253,8 @@ def test_lens50_ldr_peak_production_n(hw):
 @pytest.mark.parametrize("hw", [(360, 320), pytest.param((320, 360), marks=pytest.mark.slow)])  # transposed frame: SLOW
 def test_lens50_ldr_peak_dense_small_frame_stress_ratio(hw):
     """The dense small-frame case (16 lights on a 360 x 320 frame, N=128) sits
-    on the float32 floor for both engines (raw Tier B p99.9 ~1.2e-6): stress
-    family (R-B2 revised), gated by the ratio vs a float64 truth."""
+    on the float32 floor for both engines (raw p99.9 ~1.2e-6): stress
+    family, gated by the ratio vs a float64 truth."""
     amp, gain = AMPS["ldr_peak"]
     t = dict(_tensor("50"))
     img, depth, lights = build_chart(*hw, amp, n_lights=16, tensor=t)

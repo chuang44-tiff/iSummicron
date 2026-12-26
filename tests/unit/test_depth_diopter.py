@@ -1,4 +1,4 @@
-"""Unit tests for summicron.depth.diopter (Q-d S0, spec section 7 items 1-9)."""
+"""Unit tests for summicron.depth.diopter."""
 from __future__ import annotations
 
 import subprocess

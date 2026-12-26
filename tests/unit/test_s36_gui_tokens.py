@@ -1,5 +1,5 @@
 """Colour tokens of the page: every grey has R=G=B; exactly two non-grey accents, yellow for focus and blue for activity
-(RULINGS I4, amended 2026-12-05)."""
+"""
 import re
 from pathlib import Path
 

@@ -1,14 +1,14 @@
-"""Size guard for coarse-pitch PSF tensors (s41, stdlib only).
+"""Size guard: the renderer never upscales a kernel (stdlib only).
+
+At ``pix_scale = long_edge / corpus_ref_long_edge >= ZOOM_BELOW`` the stored
+kernel is used unzoomed, so above the reference size the blur comes out too
+small with no warning.
 
 A coarse tensor (``pitch_mult`` > 1, e.g. the 85 mm Petzval stored at twice the
-pitch) holds kernels that are correct only while the renderer *shrinks* them
-to the job pitch. The renderer never upscales a kernel: at
-``pix_scale = long_edge / corpus_ref_long_edge >= ZOOM_BELOW`` it uses the
-stored kernel unzoomed, and the blur would come out at half size with no
-warning. So a coarse tensor is refused above ``max_long_edge``.
-
-Tensors with ``pitch_mult`` <= 1 (every other shipped lens) are never refused
-here; a generic upscale check is a separate, open question.
+pitch) would be at half size there, so it is refused above ``max_long_edge``.
+A tensor on the shipped 5712 px reference at full pitch is refused above
+``pix_scale = 1 / ZOOM_BELOW`` (6012 px): 24 MP is the largest supported size.
+Full-pitch tensors on any other reference are not checked.
 """
 from __future__ import annotations
 
@@ -16,6 +16,9 @@ import math
 
 # The renderer's zoom switch: a kernel is resampled only while pix_scale < 0.95.
 ZOOM_BELOW = 0.95
+
+# corpus_ref_long_edge of the shipped full-pitch tensors (24 MP, 5712 x 4284).
+SUPPORTED_LONG_EDGE = 5712
 
 
 def _valid_ref(corpus_ref) -> bool:
@@ -59,11 +62,21 @@ def max_long_edge(corpus_ref, pitch_mult) -> int | None:
     return n
 
 
+def fits_full_pitch(long_edge, corpus_ref) -> bool:
+    """False only above the limit of a tensor on the shipped reference."""
+    if not _valid_ref(corpus_ref) or float(corpus_ref) != SUPPORTED_LONG_EDGE:
+        return True
+    return int(long_edge) / SUPPORTED_LONG_EDGE <= 1.0 / ZOOM_BELOW
+
+
 def refusal(h, w, corpus_ref, pitch_mult) -> str | None:
     """The refusal message for an ``h`` x ``w`` render, or None when it is fine."""
     m = as_pitch_mult(pitch_mult)
     if m <= 1:
-        return None
+        if fits_full_pitch(max(int(h), int(w)), corpus_ref):
+            return None
+        return (f"this render is {int(w)}x{int(h)}; 24 MP (5712 x 4284) is the largest "
+                f"supported size, use --downres {SUPPORTED_LONG_EDGE}")
     if not _valid_ref(corpus_ref):
         return (f"lens tensor is a coarse build (pitch x{m}) with no valid "
                 f"corpus_ref_long_edge; rebuild it with scripts/build_psf --pitch-mult")

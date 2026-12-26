@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from . import _core
 from .identity import f_number_text
 
-EXPERIMENTAL = ("petzval85",)   # s42: said on the card, in front of the focal length
+EXPERIMENTAL = ("petzval85",)   # said on the card, in front of the focal length
 
 
 @dataclass(frozen=True)
@@ -111,7 +111,7 @@ def with_tags(entries: list[LensEntry]) -> list[LensEntry]:
     35 mm): that one keeps its plain name forever. The tag is the id made filename-safe (no repeated
     dashes; "lens" if nothing is left), unique ignoring case ("-2", "-3" in registry order). A
     tagged lens whose id starts with letters also gets a design word (those letters, capitalised:
-    "petzval35" -> "Petzval"): its ``name`` becomes "Petzval 35 mm", ``shown_as`` is that name, and the
+    "petzval35x" -> "Petzval"): its ``name`` becomes "Petzval 35 mm", ``shown_as`` is that name, and the
     row carries ``design`` for the card title; if that title would equal another lens's title it is
     skipped. A lens in ``EXPERIMENTAL`` carries that word too, tagged or not. Otherwise, on
     screen a tagged lens is ``shown_as`` its card's line 2 if no other lens of the clash group has

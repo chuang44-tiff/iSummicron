@@ -1,12 +1,10 @@
-"""s37 B1 (locked-spec-s37-blend.md §2.1, §3.1): ``back_blend="tent"``.
+"""``back_blend="tent"``.
 
-Diopter tents on both sides of the focus plus the R10.2 diopter-knee identity
+Diopter tents on both sides of the focus plus the diopter-knee identity
 snap, behind the API-only switch ``RenderOptions.back_blend`` /
-``render(back_blend=)`` (default "legacy").
-
 Closed forms are written independently in this file (``np.interp`` of a one-hot
 column over the diopter nodes, float64) and fed the same depth array as the
-code under test. Node grids come from the R1 literals or from the shipped
+code under test. Node grids come from the v3 literals or from the shipped
 0.5.3 grid; nothing here reads ``runs/``.
 """
 from __future__ import annotations
@@ -29,7 +27,7 @@ from tests.fixtures.synthetic_tensor_v2 import FRONT_DIOPTERS
 
 ROOT = Path(__file__).resolve().parents[2]
 FOCUS = 0.7
-# R1: the 10 traced back nodes behind the 0.7 m focus, in diopters (last = 20 m cap).
+# The 10 traced back nodes behind the 0.7 m focus, in diopters (last = 20 m cap).
 BACK_DD = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.0 / FOCUS - 1.0 / 20.0])
 V3_OD = np.concatenate(([FOCUS], 1.0 / (1.0 / FOCUS - BACK_DD)))
 V2_OD = np.asarray(rk.OBJECT_DISTANCES_M, dtype=np.float64)
@@ -146,7 +144,7 @@ def test_back_clamps_and_nonfinite(grid):
         np.testing.assert_allclose(w[:, i], np.eye(D)[-1], atol=1e-6)
     assert (w[:, 7] == 0.0).all()                          # NaN: all rows 0 ...
     leg = cv.compute_slab_weights(z.astype(np.float32), od)[:, 0, 7]
-    assert (leg == 0.0).all()                              # ... as legacy (F11)
+    assert (leg == 0.0).all()                              # ... as legacy
     assert np.isfinite(w).all()
 
 
@@ -195,7 +193,7 @@ def test_front_continuous_at_zero_and_clamped_last_node():
     z = np.array([[1.0 / (1.0 / FOCUS + 0.05)]], dtype=np.float32)
     rows, _ = _front_rows(z)
     assert abs(rows[0, 0, 0] - 0.5) <= 1e-6 and abs(rows[1, 0, 0] - 0.5) <= 1e-6
-    # Q3: past +2.0 D the caller clamps to the nearest node: that node gets weight 1
+    # past +2.0 D the caller clamps to the nearest node: that node gets weight 1
     zc = np.array([[OD_F_WF[-1]]], dtype=np.float32)
     rows, _ = _front_rows(zc)
     np.testing.assert_allclose(rows[:, 0, 0], np.eye(len(OD_F_WF))[-1], atol=1e-6)
@@ -293,7 +291,7 @@ def test_v3_delta_weight_and_alpha_vanish_from_the_first_node(sign):
         z = _z_from_x(dd).reshape(1, -1)
         w0 = _wt(z, V3_OD)[0, 0, :]
         alpha = cv._tent_knee_alpha(np.maximum(1.0 / FOCUS - 1.0 / z, 0.0), kb)[0]
-    else:             # in front (up to the Q3 clamp)
+    else:             # in front (up to the clamp)
         z = np.maximum((1.0 / (1.0 / FOCUS + dd)).astype(np.float32),
                        np.float32(OD_F_WF[-1])).reshape(1, -1)
         rows, _ = _front_rows(z)
@@ -322,7 +320,7 @@ def test_v2_under_tent_alpha_zero_from_01_delta_stays_to_node_one():
     z = _z_from_x(dd).reshape(1, -1)
     assert (cv._tent_knee_alpha(1.0 / FOCUS - 1.0 / z, kb)[0] <= 1e-6).all()
     w0 = _wt(z, V2_OD)[0, 0, :]
-    assert (w0 > 0.0).all()                                # O-4b: the grid's nature
+    assert (w0 > 0.0).all()                                # the grid's nature
     assert w0[0] == pytest.approx(1.0 - 0.1 / (1 / FOCUS - 1 / V2_OD[1]), abs=1e-6)
 
 
@@ -395,12 +393,12 @@ def test_bad_back_blend_values(bad):
 
 
 def test_valid_back_blend_values_and_defaults():
-    assert RenderOptions(image_path=Path("x.png")).back_blend == "tent"   # s37 REPIN flip (R15.1)
+    assert RenderOptions(image_path=Path("x.png")).back_blend == "tent"   # the default
     assert RenderOptions(image_path=Path("x.png"), back_blend="tent").back_blend == "tent"
     assert inspect.signature(cv.render).parameters["back_blend"].default == "legacy"
     f = {f.name for f in dataclasses.fields(RenderOptions)}
     assert "back_blend" in f and "wedge_blend" in f
-    assert RenderOptions(image_path=Path("x.png")).wedge_blend == "linear"               # s44
+    assert RenderOptions(image_path=Path("x.png")).wedge_blend == "linear"
     assert inspect.signature(cv.render).parameters["wedge_blend"].default == "legacy"
 
 
@@ -694,7 +692,7 @@ def test_load_tensor_back_diopters_only_for_v3(tmp_path, v2_npz):
 
 
 # ---------------------------------------------------------------------------
-# slow: the tiled engine under tent stays within the 0.5.2 tiled ceilings (DEP-12)
+# slow: the tiled engine under tent stays within the 0.5.2 tiled ceilings
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow

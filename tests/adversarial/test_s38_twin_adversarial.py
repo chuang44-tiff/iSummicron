@@ -1,4 +1,4 @@
-"""s38 WP-B adversarial: two or more lenses with one focal length and f-number must not clash.
+"""Adversarial: two or more lenses with one focal length and f-number must not clash.
 
 The rule under attack is ``lenses.with_tags`` (export file name via ``identity.export_name``) and the
 page's ``LENSTAG`` block (export row label, stale-lens message). Real bugs are ``xfail(strict=True)``.
@@ -31,7 +31,7 @@ def ent(lens_id, focal=35.0, fnum=2.0, citation=PETZVAL):
 
 
 def shipped():
-    """The required shipped subset (lens 35, lens 50); further registry keys are not these tests' business (s39b TL10)."""
+    """The required shipped subset (lens 35, lens 50); further registry keys are not these tests' business."""
     es = [e for e in lenses.list_lenses() if e.id in ("35", "50")]
     assert [e.id for e in es] == ["35", "50"]
     return es
@@ -128,7 +128,7 @@ def test_bridge_list_lenses_is_byte_identical_and_untagged(tmp_path):
     b, _ = make_bridge(tmp_path)
     try:
         rows = b.listLenses()
-        rows = [r for r in rows if r["id"] in ("35", "50")]  # s39b TL10: the pair is a required subset of the registry
+        rows = [r for r in rows if r["id"] in ("35", "50")]  # the pair is a required subset of the registry
         assert json.dumps(rows) == LENSES_35_50
         assert all("tag" not in r for r in rows)
     finally:
@@ -264,7 +264,7 @@ def test_page_stale_message_carries_no_banned_text(page):
             assert not UI_BAN.search(page(_stale(rows, a, b)))
 
 
-# ---------------------------------------------------------------- auditor items
+# ---------------------------------------------------------------- further checks
 
 @pytest.mark.parametrize("photo", ["Demo_input.HEIC", "my photo (2).heic", ".hidden.heic", "a.b.c.jpg", "Éte \u65e5\u672c #1.heic",
                                    "...", "no_extension", "x;y&z.heic"])

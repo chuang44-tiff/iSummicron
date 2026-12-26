@@ -1,16 +1,14 @@
-"""s35 A2 (locked-spec-s35.md §3): unit tests for the pure front-build helpers
+"""Unit tests for the pure front-build helpers
 in ``scripts/build_psf/_gates.py``.
 
-The helpers are numpy-only and import WITHOUT optiland (the A2 contract): they
+The helpers are numpy-only and import WITHOUT optiland (the contract): they
 are imported here by inserting ``scripts/build_psf`` on sys.path, and an AST
 check pins the module's import set to numpy (+__future__/math).
 
 Covered helpers (required names): front_rng_key, front_cache_name,
 front_box_size, gs_rows (plus the separate binding-rule helper
 gs_binding_rows), gp_parity_ok, gz_distance_ok, gx_distinct_ok (plus rel_l2
-and the E10 report-only rim_ratio).
-
-New file only (Skeptic 27 naming); protected tests are not edited.
+and the report-only rim_ratio).
 """
 from __future__ import annotations
 
@@ -57,9 +55,9 @@ def test_front_rng_key_exact_shape():
 
 
 def test_front_rng_key_from_value_not_position():
-    # E9: the key comes from the delta_d value, not from the list position k
+    # the key comes from the delta_d value, not from the list position k
     # (the same (seed, r, delta_d) always yields the same key, and k is not
-    # part of the key at all; the field bin r IS part of the key, per spec)
+    # part of the key at all; the field bin r IS part of the key)
     a = g.front_rng_key(24, 5, 0.5)                      # this node at position k=0
     b = g.front_rng_key(24, 5, 0.7)                      # another delta -> another key
     assert a != b
@@ -100,7 +98,7 @@ def test_front_cache_name_disjoint_from_back_names():
     (50.0, 183),         # 2*(50+3)+1 = 107 < 183
     (88.0, 183),         # 2*(88+3)+1 = 183, exactly the floor
     (99.0, 205),         # integral h99.5 edge: ceil(99.0) == 99 -> 2*(99+3)+1
-    (99.7, 207),         # the lens-35 mirrored front case (research A §3)
+    (99.7, 207),         # the lens-35 mirrored front case
     (100.0, 207),        # ceil(100.0) == 100 -> 207
     (120.25, 249),       # 2*(121+3)+1
 ])
@@ -129,7 +127,7 @@ def test_front_box_size_rejects_bad_input():
 # --------------------------------------------------------------------------- gs_rows / binding
 @pytest.mark.parametrize("F,rows", [
     (1, [1]),
-    (2, [1, 2]),          # the A2 smoke: f1 and f2 both exist
+    (2, [1, 2]),          # the smoke case: f1 and f2 both exist
     (3, [1, 3]),          # deduplicated: F==3 replaces 3
     (4, [1, 3, 4]),
     (5, [1, 3, 5]),       # deduplicated: F==5 replaces 5
@@ -151,7 +149,7 @@ def test_gs_rows_invalid():
 
 @pytest.mark.parametrize("F,binding", [
     (1, [1]),             # F < 3: every row binds
-    (2, [1, 2]),          # the A2 smoke: f1 and f2 both bind
+    (2, [1, 2]),          # the smoke case: f1 and f2 both bind
     (3, [3]),             # F >= 3: every row except f1
     (4, [3, 4]),
     (10, [3, 5, 10]),     # f1 report-only, as v1 leaves d1 report-only
@@ -162,7 +160,7 @@ def test_gs_binding_rows(F, binding):
 
 # --------------------------------------------------------------------------- gp_parity_ok
 @pytest.mark.parametrize("parity,front,expected", [
-    (-148.0, True, True),     # research A §4.1: 35 on axis front
+    (-148.0, True, True),     # 35 on axis front
     (150.0, False, True),     # 35 on axis back
     (-297.0, True, True),     # 50 on axis front
     (298.0, False, True),     # 50 on axis back
@@ -234,7 +232,7 @@ def test_constants():
     assert g.G_X_M_DEFAULT == 3.0
 
 
-# --------------------------------------------------------------------------- rim_ratio (E10 report)
+# --------------------------------------------------------------------------- rim_ratio (report only)
 def test_rim_ratio_centre_bright():
     n = 101
     k = np.zeros((n, n))

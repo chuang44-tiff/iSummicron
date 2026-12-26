@@ -1,4 +1,4 @@
-"""Single argparse source for the render CLI flags (CLI-1a C3).
+"""Single argparse source for the render CLI flags.
 
 ``add_render_arguments(parser)`` installs every render flag on ``parser``.
 It is shared by ``summicron.render.convolve.build_parser()`` (the
@@ -77,9 +77,8 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         default=None,
         help="35 = 35 mm f/2 ray-traced from the expired US patent 3,006,249, "
              "Example II (default); 50 = 50 mm f/2 double-Gauss (optiland "
-             "sample); petzval35 = 35 mm f/2 Petzval ray-traced from the "
-             "expired US patent 2,500,046, using optiland; petzval85 = 85 mm f/2 "
-             "Petzval from the same patent (experimental), a coarse-pitch build that renders "
+             "sample); petzval85 = 85 mm f/2 Petzval ray-traced from the "
+             "expired US patent 2,500,046 (experimental), a coarse-pitch build that renders "
              "up to 2713 px long edge (use --downres). All are ray-traced "
              "with optiland.",
     )
@@ -114,7 +113,7 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--depth-guided",
         choices=["auto", "off", "on"],
         default="auto",
-        help="S1: 'on' = light luminance-guided smoothing of the LiDAR depth "
+        help="'on' = light luminance-guided smoothing of the LiDAR depth "
              "staircase (depth.guided.smooth_lidar_staircase, leaf defaults) "
              "inside extract_lidar_depth. 'auto' (default) = 'on' with LiDAR "
              "depth, else 'off'. Explicit 'on' requires LiDAR depth.",
@@ -123,9 +122,9 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--depth-mapping",
         choices=["auto", "linear", "diopter"],
         default="auto",
-        help="S1: depth -> defocus-axis mapping. 'auto' (default) = "
+        help="Depth -> defocus-axis mapping. 'auto' (default) = "
              "'diopter' with LiDAR depth, else 'linear'. 'linear' = "
-             "depth_m * --depth-scale path (the pre-Run-6 look). 'diopter' = "
+             "depth_m * --depth-scale path (the older look). 'diopter' = "
              "|1/z - 1/anchor| mapped onto the tensor D axis (consumes "
              "UNSCALED metres; --depth-scale != 1 is ignored with a warning). "
              "Explicit 'diopter' requires LiDAR depth.",
@@ -134,7 +133,7 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--depth-gain",
         type=_depth_gain_type,
         default="auto",
-        help="S1: diopter gain, 'auto' (default; physical, gain 1.0) or "
+        help="Diopter gain, 'auto' (default; physical, gain 1.0) or "
              "a number in (0, 10]. Only valid with --depth-mapping diopter/auto "
              "(except the inert default 'auto').",
     )
@@ -159,33 +158,31 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         default=None,
         help="Downsample so the long edge equals this value (e.g. 2048). "
              "Never upscales. Affects output filename suffix (_r<value>). "
-             "P1.10.4: replaces former `--working-long-edge` (collapsed; behavior "
-             "preserved via downres_array's HDR-aware scipy bilinear path).",
+             "Replaces the former `--working-long-edge`; the resize is bilinear "
+             "and keeps HDR values.",
     )
-    # P1.10.4 C5: --layered-gather / --no-layered-gather flag removed.
+    # --layered-gather / --no-layered-gather flag removed.
     # Layered gather is the SOLE rendering path. The render() kwarg
     # survives as a silently-accepted noop (default True) for ABI.
     parser.add_argument(
         "--bright-pass-thresh",
         type=_bright_thresh_type,
         default=None,
-        help="Dual-norm bright-pass threshold in linear luminance (P1.11 R1). "
+        help="Dual-norm bright-pass threshold in linear luminance. "
              "Pixels above T convolve with a peak-renormed kernel (bloom "
              "gain); pixels below T use the existing L1 path. Unset = 1.0 "
              "under --tonemap ci (targets HDR highlights) and "
              "max(1.0, 1.1*H(0.9)) under --tonemap input-lut; 'auto' = the "
              "latter (requires input-lut or tonemap auto). A number is used verbatim. Pass 1e9 "
-             "to disable (backward-compat -- bit-identical to pre-R1). See "
-             "doc/plan/phase1/section11/locked-spec-R1-brightpass.md.",
+             "to turn the bright pass off (same output as without it).",
     )
     parser.add_argument(
         "--bright-pass-region-size",
         type=int,
         default=31,
-        help="P1.10: morphological top-hat structuring-element size for "
-             "region-aware bright-pass. Default 31 since P1.10.2 (was 0 "
-             "pre-P1.10.2; pass 0 to disable, bit-identical to P1.11 "
-             "R1-PATCH). Recommended: 15 (small lights only — string"
+        help="Morphological top-hat structuring-element size for "
+             "region-aware bright-pass. Default 31; pass 0 to turn region "
+             "detection off, leaving the plain threshold. Recommended: 15 (small lights only — string"
              "lights, candle), 31 (canonical), 63 (large lights). Detector "
              "fires on pixels with high local-contrast (true highlights); "
              "flat-bright midtones (face, white shirt) get suppressed.",
@@ -194,7 +191,7 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--bright-pass-floor",
         type=float,
         default=0.10,
-        help="P1.10: floor multiplier on the region-detector signal. 0.0 = "
+        help="Floor multiplier on the region-detector signal. 0.0 = "
              "strict (only true local-contrast highlights bloom). 1.0 = no "
              "region gate. Default 0.10 preserves a small bloom for "
              "large-uniform-bright safety net (LED panel, sun-disc filling "
@@ -204,15 +201,14 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--bright-pass-norm-pct",
         type=float,
         default=99.0,
-        help="P1.10: percentile of detector values used as scene-scale "
+        help="Percentile of detector values used as scene-scale "
              "anchor. Default 99.0 (top 1%% of pixels define bloom ceiling). "
              "Range [50.0, 100.0]. Only consulted when --bright-pass-region-size > 0.",
     )
-    # P1.10.4 C4b: --radial-blend-mode flag deleted. Basis is the sole
+    # --radial-blend-mode flag deleted. Basis is the sole
     # radial-blend kernel; the `radial_blend_mode` kwarg survives on
     # render() as a silently-accepted noop (default "basis") to preserve
-    # call-site ABI for tests not enumerated in spec § 6. See
-    # doc/plan/phase1/section18/locked-spec-P1_10_4.md § 9 C4b.
+    # call-site ABI.
     parser.add_argument(
         "--hdr-source",
         choices=["auto", "none", "macos"],
@@ -221,14 +217,12 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
              "loader is available (macOS + pyobjc) AND the photo carries an "
              "HDR gain map, else 'none' (one note line). Explicit values "
              "are strict. 'none' = LDR sRGB via pillow/HEIF "
-             "(bit-identical to pre-P1.8 render). 'macos' = extended-linear "
+             "(the plain SDR render). 'macos' = extended-linear "
              "float32 via Core Image expandToHDR, then Apple's Core Image "
-             "CIToneMapHeadroom HDR→SDR step after render() (P1.10.2 retired "
-             "the prior Reinhard-tonemap stage). Requires macOS + the "
-             "[hdr-macos] extra. See doc/plan/phase1/section8/"
-             "locked-spec-hdr-access.md.",
+             "CIToneMapHeadroom HDR→SDR step after render(). Requires macOS "
+             "+ the [hdr-macos] extra.",
     )
-    # ---- P1.13 K11 LDR-anchored per-channel shadow match (locked-spec § 2)
+    # ---- LDR-anchored per-channel shadow match ------------------------------
     parser.add_argument(
         "--tonemap",
         choices=["auto", "ci", "input-lut"],
@@ -245,20 +239,20 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--shadow-match-mode",
         choices=["off", "on"],
         default="off",
-        help="P1.13 K11 LDR-anchored per-channel shadow match. PRE-tonemap "
-             "only (the post-tonemap variant from K10 was rejected -- killed "
+        help="LDR-anchored per-channel shadow match. PRE-tonemap "
+             "only (matching after the tonemap was rejected because it lost "
              "dynamic range). When 'on': preview-tonemap to derive per-channel "
              "shadow ratios in display-linear space, then apply on linear-HDR "
              "buffer pre-final-tonemap (full headroom). 'off' (default) = "
-             "bit-identical pre-K11. Requires --hdr-source != none.",
+             "no change to the output. Requires --hdr-source != none.",
     )
     parser.add_argument(
         "--shadow-band-hi",
         type=float,
         default=0.70,
-        help="P1.13 K11 LDR-luma cutoff defining 'shadow' band for "
+        help="LDR-luma cutoff defining 'shadow' band for "
              "--shadow-match-mode. Default 0.70 (covers shadow + mid; "
-             "G11-confirmed on Demo_input as the right coverage to fix "
+             "confirmed by eye on Demo_input as the right coverage to fix "
              "render's mid-band warm cast). 0.30 = shadow only (corrects "
              "shadow blue cast but leaves mid uncorrected). Range "
              "[0.0, 1.0]. Inert when --shadow-match-mode=off.",
@@ -267,7 +261,7 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--shadow-match-max-gain",
         type=float,
         default=4.0,
-        help="P1.13 K11 upper clamp on per-channel gain. Prevents pathological "
+        help="Upper clamp on per-channel gain. Prevents pathological "
              "over-lift on degenerate scenes. Default 4.0. Range [1.0, 16.0]. "
              "Inert when --shadow-match-mode=off.",
     )
@@ -275,9 +269,9 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--shadow-match-strength",
         type=float,
         default=1.0,
-        help="P1.13 K11 strength multiplier on auto-derived per-channel "
+        help="Strength multiplier on auto-derived per-channel "
              "shadow gain. Default 1.0 (exact LDR match; 1.2 was tried and "
-             "deemed too aggressive on G11 review). >1.0 overshoots; <1.0 "
+             "deemed too aggressive on visual review). >1.0 overshoots; <1.0 "
              "undershoots. Multiplied BEFORE clamp. Range [0.0, 4.0]. "
              "Inert when --shadow-match-mode=off.",
     )
@@ -304,22 +298,20 @@ def add_render_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
              "1e-5). With --occlusion-compositing on, the reference engine "
              "runs and a note is printed.",
     )
-    # ---- R-occlusion-layering (HALO-ONLY) -----------------------------------
+    # ---- occlusion compositing (halo only) ----------------------------------
     parser.add_argument(
         "--occlusion-compositing",
         choices=["off", "on"],
         default="off",
-        help="R-occlusion-layering premultiplied-alpha layered OVER "
-             "compositor. 'off' (default) = bit-identical kill-switch (the "
-             "existing PoU linear-weighted-sum gather; canonical-bench md5 "
-             "preserved). 'on' = ∇depth-gated three-regime matte: smooth "
-             "depth stays PoU-linear (no banding), true silhouettes get a "
+        help="Premultiplied-alpha layered OVER compositor for occlusion "
+             "edges. 'off' (default) = the plain linear weighted sum of the "
+             "depth slabs, output unchanged. 'on' = ∇depth-gated three-regime "
+             "matte: smooth depth stays a linear weighted sum (no banding), true silhouettes get a "
              "hard nearest-slab matte + guided-feather boundary band → "
              "premultiplied Porter-Duff OVER (kills the foreground/background "
              "occlusion-boundary milky halo by construction). The bright path "
-             "is unchanged this round (snowflakes deferred to "
-             "R-highlight-guard). See doc/plan/phase2/section3_occlusion-"
-             "layering/locked-spec-R-occlusion-layering.md.",
+             "is not changed by this option (small bright specks such as "
+             "snowflakes are not handled yet).",
     )
     # ---- removed in 0.5.0: tombstones (hidden). _validate_args turns any use
     # into a one-line error that points at the migration note.

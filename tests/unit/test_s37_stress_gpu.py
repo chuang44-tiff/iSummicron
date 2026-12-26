@@ -1,14 +1,13 @@
-"""s37 Tier C, package C4 (locked-spec-s37-engines.md section 2.4, section 3 C4):
-the STRESS family of the gpu engine (MLX, float32 spectra) on the v3 grid under
+"""The STRESS family of the gpu engine (MLX, float32 spectra) on the v3 grid under
 ``back_blend="tent"`` and ``box_parity="odd"``, gated by the gpu ratio rule
 
     (gpu error vs float64 truth) / (reference error vs the same truth) <= 7.0
 
-on p99.9 of e (user ruling 2026-11-14), full frame AND the field-edge annulus;
+on p99.9 of e, full frame AND the field-edge annulus;
 the per-pixel max is printed, never gated. Same rows, same truth
 (``tests/fixtures/s37_truth.py``) and same validity obligations as
 ``test_s37_stress_tiled.py``; the FRONT rows keep the 7.0 floor of the
-G-C9 per-region ``max()`` (same-scene CONTROL ratio, gather-level ratio
+per-region ``max()`` (same-scene CONTROL ratio, gather-level ratio
 measured with the gpu gather on the same code).
 
 Run in the separate env with ``export ISUMMICRON_REQUIRE_GPU=1`` (a missing

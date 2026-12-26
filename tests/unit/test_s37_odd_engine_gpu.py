@@ -1,17 +1,17 @@
-"""s37 C3 (DEP-C3, flagged for the auditor): the contract FLIP of the tier B
+"""The contract FLIP of the earlier
 refusal tests for the 'gpu' engine.
 
-C1 moved three refusal tests here verbatim (``test_odd_is_refused_on_tiled_and_gpu``,
+Three refusal tests once moved here verbatim (``test_odd_is_refused_on_tiled_and_gpu``,
 ``test_engine_stubs_raise_on_non_legacy``,
-``test_odd_refused_on_fast_engines_even_at_native_or_folded``). C3 makes the gpu
-engine honour ``box_parity="odd"``, so each is replaced by the stronger honour
+``test_odd_refused_on_fast_engines_even_at_native_or_folded``). The gpu
+engine now honours ``box_parity="odd"``, so each is replaced by the stronger honour
 assertion on the SAME inputs (same scenes, same tensors, same parametrisation):
 
 * the render is finite;
 * it differs from the gpu legacy-box render where Z is even;
 * it equals the gpu legacy-box render byte for byte (same process) where
   nothing is zoomed;
-* it lies inside the gpu HARD ceilings (tier C: max e 1e-4, p99.9 1e-5,
+* it lies inside the gpu HARD ceilings (max e 1e-4, p99.9 1e-5,
   energy 1e-5, u8 1, PSNR >= 70 dB, full frame and annulus) of the
   REFERENCE odd render;
 * it is NOT bit-identical to the reference (no fallback).
@@ -81,7 +81,7 @@ def test_odd_is_honoured_on_gpu(ref, zoomed):
 def test_engine_signatures_honour_odd():
     """Flip of ``test_engine_stubs_raise_on_non_legacy`` (mlx-free): the gpu
     gather and front call keep the keyword-only ``box_parity`` (default
-    legacy) and no longer raise the tier-B refusal; bad values still raise."""
+    legacy) and no longer raise the earlier refusal; bad values still raise."""
     from summicron.render import _engine_gpu as eg
 
     sig = inspect.signature(eg.gpu_layered_gather).parameters
@@ -114,8 +114,8 @@ def test_odd_honoured_on_gpu_at_native_or_folded(ref, ff, plant):
     native ps (ref 64 -> ps 1.0, nothing to fix) or folded
     ``front_focus=False`` (ref 80, ps 0.8).
 
-    DEVIATION (for the auditor): the original inputs plant point-like nodes
-    (peak/sum 0.8). Under odd those take the 8-wedge path (R10.4) in the
+    Note: the original inputs plant point-like nodes
+    (peak/sum 0.8). Under odd those take the 8-wedge path in the
     reference too (measured: reference odd != reference legacy at ref 64 with
     the plant), so "odd == legacy where nothing is zoomed" is asserted on the
     unplanted tensor (plant=False) and the planted row asserts the ceilings

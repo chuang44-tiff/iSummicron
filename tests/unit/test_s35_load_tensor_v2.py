@@ -1,38 +1,33 @@
-"""s35 A1F (locked-spec-s35.md §3): schema-v2 (L-sep) load_tensor tests.
+"""Schema-v2 (two-block layout) load_tensor tests.
 
-Proof obligations from the spec, plus the review-A1 fix items (real shape
-and table-rule coverage):
+Covered:
 
 - the v2 back view equals the v1 load of the same ``kernels`` bytes
   (``array_equal`` and ``tobytes``);
 - a v2 load emits no warning and no stdout (``recwarn``, ``capsys``);
-- each corruption in the A1 list is rejected with a clear ``ValueError``
+- each corruption is rejected with a clear ``ValueError``
   (``TensorValidationError`` is a ``ValueError``): an even box; non-ascending
-  ``front_signed_diopters``; a distance mismatch; a delta in the front
-  block; a front kernel equal to any back kernel of the same r after
-  centre-crop in any of the four E10 orientations (byte, or allclose
-  atol 1e-9); ``focus_distance_m`` missing; ``kernels_sha256`` or
+  ``front_signed_diopters``; a distance mismatch; a delta in the front block;
+  a front kernel equal to any back kernel of the same r after centre-crop in
+  any of the four orientations (byte, or allclose atol 1e-9);
+  ``focus_distance_m`` missing; ``kernels_sha256`` or
   ``kernels_front_sha256`` not matching; a value below -1e-6; a NaN;
-  ``focus_index`` != 10; ``signed_diopters`` inconsistent with the two
-  blocks;
-- the E10 branches at the REAL shipped shape: equal boxes 183/183
-  (mirrored copy, rot180 copy, reused back kernel) and the back-larger
-  branch (back box 203 > front box 183), including the 1e-12 outside-mass
-  case that must count as zero (review-A1 fix 3);
-- the §2 table rules: ``front_defocus_ratios`` must equal the Q2c-b
-  back-curve labels (a x3 scaling is rejected), ``front_build`` is
-  required and carries no filesystem path, the ``front_transmission*``
-  arrays are required, and the <U64/f64 dtypes are checked on the raw
-  stored arrays (review-A1 fix 2);
+  ``focus_index`` != 10; ``signed_diopters`` inconsistent with the two blocks;
+- the no-copy check at the REAL shipped shape: equal boxes 183/183 (mirrored
+  copy, rot180 copy, reused back kernel) and the back-larger branch (back box
+  203 > front box 183), including the 1e-12 outside-mass case that must count
+  as zero;
+- the table rules: ``front_defocus_ratios`` must equal the back-curve labels
+  (a x3 scaling is rejected), ``front_build`` is required and carries no
+  filesystem path, the ``front_transmission*`` arrays are required, and the
+  <U64/f64 dtypes are checked on the raw stored arrays;
 - the v1 return dict is unchanged (the existing key-set lock in
   ``tests/adversarial/test_p1_9_3_adversarial.py`` passes untouched);
 - ``signed_view`` round trip over all 11+F indices.
 
-Speed (review-A1 fix 1): the tensors are built at the real shape exactly
-once per module/class through module-scoped fixtures; every corruption is a
-shallow dict copy with the mutated array copied first.
-
-New file only (Skeptic 27 naming); protected tests are not edited.
+Speed: the tensors are built at the real shape exactly once per module/class
+through module-scoped fixtures; every corruption is a shallow dict copy with
+the mutated array copied first.
 """
 from __future__ import annotations
 
@@ -56,10 +51,10 @@ from tests.fixtures.synthetic_tensor_v2 import (
     write_synthetic_tensor_v2,
 )
 
-F_DEFAULT = len(FRONT_DIOPTERS)          # FH2: F = 12
+F_DEFAULT = len(FRONT_DIOPTERS)          # F = 12
 H_BACK_BIG = 203                         # back box larger than the 183 front box
 
-# Today's (v1) load_tensor return keys — identical to EXPECTED_DICT_KEYS in
+# Today's (v1) load_tensor return keys: identical to EXPECTED_DICT_KEYS in
 # tests/adversarial/test_p1_9_3_adversarial.py (that lock must stay green).
 V1_KEYS = {
     "kernels", "radial_edges", "defocus_ratios", "corpus_ref_long_edge",
@@ -151,7 +146,7 @@ class TestBackViewAndBytes:
     def test_v2_back_box_is_the_shipped_183(self, pair):
         _, v2p = pair
         t = load_tensor(v2p)
-        # real shipped shape: R = 12, D = 11, back box 183, FH2 front nodes
+        # real shipped shape: R = 12, D = 11, back box 183, the front nodes
         assert (t["R"], t["D"]) == (12, 11)
         assert t["kernels"].shape == (12, 11, H_BACK, H_BACK)
         assert t["front"]["signed_diopters"].shape == (12,)
@@ -167,7 +162,7 @@ class TestBackViewAndBytes:
 
     def test_v2_load_from_compressed_npz(self, seed, tmp_path):
         # the shipped artifacts are savez_compressed: exercise the
-        # inflate-once view (review-A1 fix 5) against deflated members.
+        # inflate-once view against deflated members.
         p = tmp_path / "v2_compressed.npz"
         d = dict(seed)
         d["kernels_sha256"] = np.array(rk.array_sha256(d["kernels"]))
@@ -241,7 +236,7 @@ class TestReturnKeySet:
 
 
 # ---------------------------------------------------------------------------
-# validate_v2 standalone (numpy-only helper; builder + s34 fork path)
+# validate_v2 standalone (numpy-only helper; builder and fork path)
 # ---------------------------------------------------------------------------
 
 
@@ -259,7 +254,7 @@ class TestValidateV2Helper:
             rk.validate_v2(d)
 
     def test_loader_error_for_schema2_without_front_block_names_schema_version(self, tmp_path):
-        # Mirrors tests/adversarial/test_v050_default_adversarial.py:273 —
+        # Mirrors tests/adversarial/test_v050_default_adversarial.py:
         # a "2.0" file missing the front keys must stay a TensorValidationError
         # whose text contains "schema_version" (and lists the missing keys).
         d = make_synthetic_v1_dict()
@@ -272,7 +267,7 @@ class TestValidateV2Helper:
 
 
 # ---------------------------------------------------------------------------
-# signed_view round trip (all 11+F indices, spec §2 signed index map)
+# signed_view round trip (all 11+F indices, signed index map)
 # ---------------------------------------------------------------------------
 
 
@@ -340,7 +335,7 @@ def _make_copy_mutator(orient):
     """Plant a centre-crop copy of back node (r=2, d=4) at front (2, 1).
 
     The default shape has front box > back box, so this exercises the
-    front-larger branch of the E10 check (the copy has no mass outside the
+    front-larger branch of the no-copy check (the copy has no mass outside the
     crop: the surrounding ring is zeroed).
     """
     def mutate(d):
@@ -350,8 +345,8 @@ def _make_copy_mutator(orient):
         if orient == "allclose":
             # not byte-equal, but within atol 1e-9: proves the allclose arm.
             # 1e-13 keeps the planted node's L1 error at ~3.1e-7, inside the
-            # front L1 rule (the v1 G-T tolerance 1e-6), so this test rejects
-            # on E10 and not on L1.
+            # front L1 rule (the v1 build-gate L1 tolerance 1e-6), so this test rejects
+            # on the no-copy check and not on L1.
             ramp = np.outer(np.arange(H_BACK, dtype=np.float32) + 1.0,
                             np.ones(H_BACK, dtype=np.float32))
             crop = np.ascontiguousarray(crop + ramp * np.float32(1e-13))
@@ -413,7 +408,7 @@ class TestCorruptions:
 
     @pytest.mark.parametrize("orient", ["identity", "flipud", "fliplr", "rot180", "allclose"])
     def test_front_copy_of_back_kernel_rejected(self, seed, tmp_path, orient):
-        # E10: allclose(atol=1e-9, rtol=0) (byte-equality is its atol=0
+        # no-copy check: allclose(atol=1e-9, rtol=0) (byte-equality is its atol=0
         # subset), any of the four orientations, after centre-crop in the
         # same r.
         p = _corrupted(seed, tmp_path, f"copy_{orient}.npz", _make_copy_mutator(orient))
@@ -468,7 +463,7 @@ class TestCorruptions:
 
 
 # ---------------------------------------------------------------------------
-# review-A1 fix 1: E10 at the REAL shipped shapes
+# no-copy check at the REAL shipped shapes
 # ---------------------------------------------------------------------------
 
 
@@ -499,7 +494,7 @@ class TestE10EqualBoxes183:
             load_tensor(p)
 
     def test_equal_box_front_l1_uses_abs_sum(self, eq_dict, tmp_path):
-        # review-A1 fix 5: the L1 rule is an abs-sum. Plant a node whose
+        # the L1 rule is an abs-sum. Plant a node whose
         # signed sum is exactly 1 but whose abs-sum is 1 + 2 * 5e-7 * 18300
         # ~ 1.018 (many pixels at -5e-7, still above the -1e-6 floor): the
         # old plain-sum rule passed it, the abs-sum rule rejects it.
@@ -518,7 +513,7 @@ class TestE10EqualBoxes183:
 
 
 class TestE10BackLarger:
-    """Back box 203 > front box 183: the back-larger E10 branch."""
+    """Back box 203 > front box 183: the back-larger no-copy branch."""
 
     @pytest.fixture(scope="class")
     def big_dict(self):
@@ -541,7 +536,7 @@ class TestE10BackLarger:
             load_tensor(p)
 
     def test_back_larger_tiny_outside_mass_still_checked(self, big_dict, tmp_path):
-        # review-A1 fix 3: a back copy with 1e-12 outside mass escaped the
+        # a back copy with 1e-12 outside mass escaped the
         # old strict-nonzero rule; outside values <= 1e-9 now count as zero
         # and the pair is still compared.
         def mutate(d):
@@ -581,7 +576,7 @@ class TestE10BackLarger:
 
 class TestE10FrontLargerTinyOutsideMass:
     def test_front_larger_tiny_outside_mass_still_checked(self, seed, tmp_path):
-        # same rule in the front-larger branch (review-A1 fix 3).
+        # same rule in the front-larger branch.
         def mutate(d):
             kf = d["kernels_front"].copy()
             c = H_FRONT // 2
@@ -596,7 +591,7 @@ class TestE10FrontLargerTinyOutsideMass:
 
 
 # ---------------------------------------------------------------------------
-# review-A1 fix 2: the §2 table rules validate_v2 must not skip
+# table rules validate_v2 must not skip
 # ---------------------------------------------------------------------------
 
 
@@ -641,7 +636,7 @@ class TestTableRules:
             load_tensor(p)
 
     def test_front_build_bytes_rejected(self, seed, tmp_path):
-        # §2 table pins <U; a bytes-typed provenance string must not pass
+        # the table pins <U; a bytes-typed provenance string must not pass
         # the 0-d string gate (the sha pins reject non-<U64 the same way).
         def mutate(d):
             d["front_build"] = np.array(
@@ -684,7 +679,7 @@ class TestTableRules:
 
     @pytest.mark.parametrize("key", ["focus_index", "front_kernel_box"])
     def test_int_scalar_keys_reject_float_string_and_shape(self, seed, tmp_path, key):
-        # §2 table: int () — no truncation of a float, no parsing of a
+        # table: int () means no truncation of a float, no parsing of a
         # string, no 1-element list.
         for bad in (np.array(10.7), np.array("10"), np.asarray([10])):
             d = dict(seed)

@@ -1,4 +1,4 @@
-"""s36 progress redesign (RULINGS 2026-12-05): the page's pure progress logic.
+"""GUI progress redesign: the page's pure progress logic.
 
 The logic lives in one marker-delimited block of ``web/app.js`` (``<progress-logic>``) with no DOM and no
 strings. These tests slice that block out and run it in JavaScriptCore through pyobjc (macOS only; skipped
@@ -151,7 +151,7 @@ def test_second_run_uses_first_runs_elapsed(js):
 
 
 def test_only_a_real_render_teaches(js):
-    """F1 + F4: a held/instant answer (elapsedS 0.0), a sub-second finish and a sleeping machine (> 30 min) teach nothing."""
+    """A held/instant answer (elapsedS 0.0), a sub-second finish and a sleeping machine (> 30 min) teach nothing."""
     got = js("""(() => { const st = {}, out = [];
         PROG.learnFrom(st, 'export:full', 4.3, 4.4); out.push(PROG.expectedFor(st, 'export:full'));
         PROG.learnFrom(st, 'export:full', 0.0, 0.003); out.push(PROG.expectedFor(st, 'export:full'));
@@ -175,7 +175,7 @@ def test_longer_than_usual_is_never_0_s(js):
 
 
 def test_memory_retry_continues_the_run(js):
-    """F2: the retry keeps clock, key, expected time, bar floor and the background flag (set before any status update)."""
+    """The retry keeps clock, key, expected time, bar floor and the background flag (set before any status update)."""
     got = js("""(() => { const was = { t0: 100, key: 'full:full', exp: 46, frac: 0.46, bg: true };
         const r = PROG.inherit({ kind: 'full', t0: 900, key: 'full:4096', exp: 60, frac: 0, size: 4096 }, was);
         const f = PROG.barFrac(r.frac, 1, r.exp);
@@ -189,7 +189,7 @@ def test_memory_retry_continues_the_run(js):
 @pytest.mark.parametrize("st,want", [
     ("{run: null, autoAt: 1234, pendingFull: null}", ["cancel-auto", True]),
     ("{run: {kind: 'full', bg: true}, autoAt: 0, pendingFull: null}", ["stop", True]),
-    ("{run: {kind: 'full', bg: false}, autoAt: 0, pendingFull: null}", ["stop", True]),  # Team Lead: any full size
+    ("{run: {kind: 'full', bg: false}, autoAt: 0, pendingFull: null}", ["stop", True]),  # any full size
     ("{run: {kind: 'preview'}, autoAt: 0, pendingFull: {size: 'full'}}", ["stop", False]),
     ("{run: {kind: 'export'}, autoAt: 0, pendingFull: null}", ["none", False]),
     ("{run: {kind: 'full', bg: true, stopReq: 5}, autoAt: 0, pendingFull: null}", ["none", False]),
@@ -197,7 +197,7 @@ def test_memory_retry_continues_the_run(js):
     ("{run: null, autoAt: 0, pendingFull: null}", ["none", False]),
 ])
 def test_escape_cancels_the_automatic_full_size(js, st, want):
-    """F3 (Team Lead rulings): Esc in the countdown cancels it; Esc on any full size (auto or F) stops it; both keep auto off."""
+    """Esc in the countdown cancels it; Esc on any full size (auto or F) stops it; both keep auto off."""
     e = js(f"PROG.escape({st})")
     assert [e["action"], e["autoOff"]] == want
 
@@ -247,7 +247,7 @@ def test_auto_timer_delay_and_cancel_sites_unchanged():
 
 
 def test_phase_word_is_lowercase_after_a_prefix():
-    """Team Lead 2026-12-05: "Preview: blurring background, ..."; the export row (no prefix) keeps the capital."""
+    """"Preview: blurring background, ..."; the export row (no prefix) keeps the capital."""
     sh = re.search(r"function stageHtml\(r, afterPrefix\) \{(.*?)\n\}", APP, re.S).group(1)
     assert "afterPrefix ? w.charAt(0).toLowerCase() + w.slice(1) : w" in sh
     jt = re.search(r"function jobText\(r\) \{(.*?)\n\}", APP, re.S).group(1)

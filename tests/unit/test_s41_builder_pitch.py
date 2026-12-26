@@ -1,4 +1,4 @@
-"""s41: ``--pitch-mult`` in the PSF builder (stored-pitch multiplier; mult 1 = today's build).
+"""``--pitch-mult`` in the PSF builder (stored-pitch multiplier; mult 1 = today's build).
 The build script is imported with a stub ``_lens_common`` (no optiland)."""
 from __future__ import annotations
 
@@ -83,4 +83,4 @@ def test_lens_json_is_clean_and_registered_id():
     text = json.dumps(d).lower()
     assert "spike" not in text and "throwaway" not in text
     assert "--pitch-mult 2" in d["build_env"]
-    assert d["half_field_deg"] == 5.9819
+    assert d["half_field_deg"] == 14.279

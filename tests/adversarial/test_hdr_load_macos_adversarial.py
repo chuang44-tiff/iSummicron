@@ -108,13 +108,13 @@ def test_load_hdr_heic_accepts_path_object(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# Wrong-polarity fixture — Post-mortem 1 required test
+# Wrong-polarity fixture (mandatory)
 # ---------------------------------------------------------------------------
 
 
 @MACOS_ONLY
 def test_load_hdr_heic_sdr_only_heic_stays_leq_one(tmp_path: Path):
-    """POST-MORTEM-1 WRONG-POLARITY FIXTURE: an SDR-only HEIC (no gain map,
+    """MANDATORY WRONG-POLARITY FIXTURE: an SDR-only HEIC (no gain map,
     no HDR content) passed through `expandToHDR` must return a finite float32
     array with max <= 1.001 (i.e., the loader does NOT fabricate HDR content
     where there is none), AND the render guard must still accept it as a
@@ -183,9 +183,9 @@ def test_load_hdr_heic_sdr_only_render_does_not_clip(tmp_path: Path):
 @MACOS_ONLY
 @pytest.mark.skipif(not HDR_FIXTURE.exists(), reason=f"missing {HDR_FIXTURE}")
 def test_load_hdr_heic_exact_shape():
-    """R0 (P1.11): portrait HEIC stays portrait.
+    """Portrait HEIC stays portrait.
 
-    IMG_6651 is stored 5712x4284 with EXIF Orientation=6 (needs 90-deg CW).
+    A test photo is stored 5712x4284 with EXIF Orientation=6 (needs 90-deg CW).
     After `_canonicalize_orientation`, the loader must return the display
     orientation — (H=5712, W=4284, 3) — matching `load_image()`.
     """
@@ -196,13 +196,13 @@ def test_load_hdr_heic_exact_shape():
 
 
 # ---------------------------------------------------------------------------
-# R0 orientation canonicalization (P1.11 I8 / I9)
+# orientation canonicalization
 # ---------------------------------------------------------------------------
 
 
 @MACOS_ONLY
 def test_load_hdr_heic_orientation_6_portrait_stored_landscape(tmp_path: Path):
-    """R0 I8: synthetic HEIC with EXIF Orientation=6.
+    """Synthetic HEIC with EXIF Orientation=6.
 
     Saved pixel array is (H=32, W=48), EXIF tag declares rotate 90-deg CW to
     display. pillow_heif reports `im.size = (48, 32)` (display orientation).
@@ -229,7 +229,7 @@ def test_load_hdr_heic_orientation_6_portrait_stored_landscape(tmp_path: Path):
 
 @MACOS_ONLY
 def test_load_hdr_heic_orientation_1_landscape_unchanged(tmp_path: Path):
-    """R0 I9: synthetic HEIC with EXIF Orientation=1 (identity).
+    """Synthetic HEIC with EXIF Orientation=1 (identity).
 
     Saved array (H=32, W=48), EXIF=1 (no rotation). pillow_heif reports
     `im.size = (48, 32)` i.e. display shape `(H=32, W=48)`. Core Image also

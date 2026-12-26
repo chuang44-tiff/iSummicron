@@ -1,6 +1,6 @@
 """Regression tests for downres_array HDR headroom preservation.
 
-P1.8.1: the prior LDR-only implementation clipped HDR to uint8 before Lanczos
+The prior LDR-only implementation clipped HDR to uint8 before Lanczos
 resize, destroying values > 1.0. These tests lock in the HDR-aware branch and
 a smoke test that the LDR path is unaffected.
 """

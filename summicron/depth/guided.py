@@ -61,8 +61,8 @@ def guided_filter(guide: np.ndarray, src: np.ndarray, r: int, eps: float) -> np.
         raise ValueError("r must be >= 1")
     if eps <= 0:
         raise ValueError("eps must be > 0")
-    # s43 (byte-exact): the boxes and the per-pixel arithmetic run in strips on
-    # threads; every expression is unchanged.
+    # The boxes and the per-pixel arithmetic run in strips on threads, with the
+    # same expressions, so the result is byte-exact.
     mean_I, mean_p = _box(I, r), _box(p, r)
     mean_Ip = _box(_each(lambda s: I[s] * p[s], I), r)
     mean_II = _box(_each(lambda s: I[s] * I[s], I), r)
@@ -122,7 +122,7 @@ def guided_upsample_depth(
 
 
 # ---------------------------------------------------------------------------
-# A1: LiDAR staircase smoothing (section15 locked spec, ruling 13 / 2.0)
+# LiDAR staircase smoothing
 # ---------------------------------------------------------------------------
 
 _ASPECT_TOL = 0.02

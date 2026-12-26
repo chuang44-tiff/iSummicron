@@ -1,4 +1,4 @@
-"""s36: the lens-chooser layout drawings (RULINGS 2026-12-06): static SVGs, made offline, one per shipped lens."""
+"""The lens-chooser layout drawings: static SVGs, made offline, one per shipped lens."""
 import re
 import shutil
 import subprocess
@@ -15,7 +15,7 @@ WEB = REPO / "summicron" / "gui" / "web"
 LAY = WEB / "lenses"
 ART = REPO / "summicron" / "_artifacts"
 NPZ = {"35": "psf_lens35_us3006249_fu0.4.npz", "50": "psf_lens50_doublegauss_fu0.4.npz",
-       "petzval35": "psf_lenspetzval35_us2500046_fu0.4.npz", "petzval85": "psf_lenspetzval85_us2500046_fu0.4.npz"}
+       "petzval85": "psf_lenspetzval85_us2500046_fu0.4.npz"}
 UNIT = 10.0  # drawing units per mm (generator constant)
 NS = "{http://www.w3.org/2000/svg}"
 

@@ -1,4 +1,4 @@
-"""Run 6 default flip, SLOW: T-def bitwise equality and the non-LiDAR smoke (G6)."""
+"""Default flip, SLOW: the default equals the explicit look, and the non-LiDAR smoke."""
 from __future__ import annotations
 
 import os
@@ -21,7 +21,7 @@ pytestmark = pytest.mark.slow
 
 @pytest.mark.parametrize("rel,fxy", SCENES, ids=["IMG_6915", "Demo_input"])
 def test_default_render_equals_explicit_new_look(rel, fxy):
-    """T-def / G3: ``auto`` resolves to exactly the explicit approved look."""
+    """``auto`` resolves to exactly the explicit approved look."""
     img = ROOT / rel
     if not img.exists():
         pytest.skip(f"missing {img}")
@@ -68,7 +68,7 @@ def _cli(args: list[str]) -> subprocess.CompletedProcess:
 
 
 def test_non_lidar_defaults_render_and_equal_explicit_old_path(tmp_path):
-    """G6: PNG / JPEG / depth-less HEIC render by default; the fallback is
+    """PNG / JPEG / depth-less HEIC render by default; the fallback is
     exactly the explicit monocular + linear + ci render."""
     try:
         from summicron.depth.estimate import load_depth_model  # noqa: F401
@@ -89,7 +89,7 @@ def test_non_lidar_defaults_render_and_equal_explicit_old_path(tmp_path):
             assert o1.exists()
             assert "depth_source auto -> monocular" in r1.stdout, tag
             # A Display-P3 SDR file loaded with --hdr-source macos can carry
-            # headroom > 1.001 (spec R2.9): auto then resolves to input-lut, and
+            # headroom > 1.001: auto then resolves to input-lut, and
             # the explicit equivalent is that tonemap, not ci.
             ex = list(explicit)
             if "tonemap=input-lut" in r1.stdout:

@@ -1,4 +1,4 @@
-"""S1 tone fix G: summicron.io.tone_lut (numpy only)."""
+"""Tone fix: summicron.io.tone_lut (numpy only)."""
 from __future__ import annotations
 
 import warnings
@@ -176,7 +176,7 @@ def test_identity_lut_threshold_in_range():
     assert 1.0 <= thr <= 1.12
 
 
-# ---- rev 3: per-luma-bin saturation scale (C3) -----------------------------------
+# ---- per-luma-bin saturation scale -----------------------------------
 
 from summicron.io.tone_lut import fit_input_sat, fit_input_tone  # noqa: E402
 

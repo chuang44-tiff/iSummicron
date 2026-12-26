@@ -1,13 +1,10 @@
-"""P1.11 R1-PATCH soft-knee — Adversarial subagent hunt round (R1-PATCH-ADV).
+"""Bright-pass soft knee: extra adversarial tests.
 
-Tests here are Adversarial-subagent-written (separate from Coder's
-``test_convolve_brightpass_softknee_adversarial.py``) so the next fix round
-can tell them apart at a glance.
+These complement ``test_convolve_brightpass_softknee_adversarial.py`` and
+cover further axes.
 
-``xfail(strict=True)`` marks demonstrated bugs in the Coder's implementation;
-plain passing tests add coverage on axes the Coder did not probe.
-
-Paired with LOCKED SPEC: doc/plan/phase1/section11/locked-spec-R1-PATCH-softknee.md
+``xfail(strict=True)`` marks demonstrated bugs in the implementation;
+plain passing tests add coverage.
 """
 from __future__ import annotations
 
@@ -38,26 +35,26 @@ def _blur_tensor(k: int = 33) -> dict:
     }
 
 
-# P1.10.2 Cut 3: --bright-pass-knee CLI flag and bright_knee render() kwarg
-# removed; demoted to module constant `_BRIGHT_KNEE = 0.20` in convolve.py.
-# Tests pinning the now-removed kwarg behavior (default=0.20 source-grep,
+# The --bright-pass-knee CLI flag and bright_knee render() kwarg were removed;
+# the knee is now the module constant `_BRIGHT_KNEE = 0.20` in convolve.py.
+# Tests of the removed kwarg behaviour (default=0.20 source-grep,
 # both-call-sites forwarding source-grep, K=0 hard-boolean, K=-0.1 invalid,
 # K=0.5>T contamination, K=NaN/Inf rejection, K=0 vs K=0.4 canopy compare)
-# all DELETED here. Tests that take K as ambient (K=0.4 mid-band semantics
-# still hold under K=0.20) lose the kwarg arg only.
+# are deleted. Tests that take K as ambient lose only the kwarg argument
+# (K=0.4 mid-band semantics still hold under K=0.20).
 
 
 # ---------------------------------------------------------------------------
-# Hunt idea 5: pure-white float precision at T=1.0, K=0.4.
+# Pure-white float precision at T=1.0, K=0.4.
 # ---------------------------------------------------------------------------
 
 def test_pure_white_at_default_thresh_gives_half_weight():
-    """Hunt idea 5: with T=1.0, K=0.4, a lum=1.0 pixel has
+    """With T=1.0, K=0.4, a lum=1.0 pixel has
     ``(1.0 - 0.6) / 0.8 = 0.5`` → smoothstep(0.5) = 0.5 exactly.
 
     This means pure white content is SPLIT 50/50 bright/diffuse at defaults.
-    Document this behavior — if future refactor changes the curve (see hunt
-    idea 7), this test will catch the semantic shift.
+    Document this behavior: if a future refactor changes the curve (see the
+    curve-pinning test below), this test will catch the semantic shift.
     """
     # Compute the math directly.
     lum = 1.0
@@ -71,11 +68,11 @@ def test_pure_white_at_default_thresh_gives_half_weight():
 
 
 # ---------------------------------------------------------------------------
-# Hunt idea 6: kernel-sum amplification asymmetry. DESIGN QUESTION.
+# Kernel-sum amplification asymmetry (a design question).
 # ---------------------------------------------------------------------------
 
 def test_knee_midband_energy_amplification():
-    """Hunt idea 6: a flat image at ``lum = T`` (middle of knee) splits
+    """A flat image at ``lum = T`` (middle of knee) splits
     50/50. Diffuse path keeps magnitude ~1·img; bright path multiplies by
     kernel_sum (~peak-normed gaussian sum ≈ kH·kW/area ≈ 100 for our test
     tensor). Combined pixel contribution is ~50.5·img versus ~1·img for
@@ -116,14 +113,14 @@ def test_knee_midband_energy_amplification():
 
 
 # ---------------------------------------------------------------------------
-# Hunt idea 7: pin smoothstep curve (not linear, not cosine).
+# Pin the smoothstep curve (not linear, not cosine).
 # ---------------------------------------------------------------------------
 
 def test_smoothstep_curve_shape_pinned():
-    """Hunt idea 7: the spec locked ``3x²-2x³`` cubic smoothstep. A future
+    """The curve is the ``3x²-2x³`` cubic smoothstep. A future
     refactor to a cosine ramp or linear would silently change semantics.
 
-    Pin the shape at three internal points. If Coder swaps curves, this
+    Pin the shape at three internal points. If someone swaps curves, this
     fails. Derivatives at endpoints must be 0 (C¹ continuity).
     """
     # Directly evaluate the same formula as production.
@@ -148,11 +145,11 @@ def test_smoothstep_curve_shape_pinned():
 
 
 # ---------------------------------------------------------------------------
-# Hunt idea 8: is_delta interaction with non-zero knee.
+# is_delta interaction with non-zero knee.
 # ---------------------------------------------------------------------------
 
 def test_is_delta_branch_suppresses_bright_at_nonzero_knee():
-    """Hunt idea 8: when ``is_delta`` fires (d=0 slab), the bright path is
+    """When ``is_delta`` fires (d=0 slab), the bright path is
     skipped inside the inner loop. At K=0.4, a mid-band pixel has
     ``bright_weight=0.5`` — but on an all-delta tensor that weight should
     still produce output ≈ input (because the delta branch routes the FULL
@@ -177,16 +174,16 @@ def test_is_delta_branch_suppresses_bright_at_nonzero_knee():
     )
 
 
-# P1.10.2 Cut 3: test_soft_knee_beats_hard_boolean_on_uniform_canopy_strict
-# DELETED — compared bright_knee=0.0 vs bright_knee=0.4, both removed.
+# test_soft_knee_beats_hard_boolean_on_uniform_canopy_strict was deleted: it
+# compared bright_knee=0.0 vs bright_knee=0.4, both removed.
 
 
 # ---------------------------------------------------------------------------
-# Hunt idea 11: midtone leak magnitude at K=0.4.
+# Midtone leak magnitude at K=0.4.
 # ---------------------------------------------------------------------------
 
 def test_midtone_leak_band_magnitude_at_default_knee():
-    """Regression gate for TL REVISION 2 + 3 — confirms default K keeps
+    """Regression gate: confirms default K keeps
     lum=0.7 midtones at bright_weight=0 exactly.
 
     With T=1.0 and K=0.20 (current default, narrowed from initial 0.4 after
@@ -213,37 +210,38 @@ def test_midtone_leak_band_magnitude_at_default_knee():
 
 
 # ---------------------------------------------------------------------------
-# Hunt idea 12: positional-arg backward-compat.
+# Positional-arg backward-compat.
 # ---------------------------------------------------------------------------
 
 def test_render_kwargs_stable_for_positional_callers():
-    """Hunt idea 12: positional-arg backward-compat. P1.10.2 Cut 3 removed
-    ``bright_knee`` from the signature; pin the post-removal order so any
+    """Positional-arg backward-compat. ``bright_knee`` was removed
+    from the signature; pin the post-removal order so any
     future kwarg insertion that breaks positional callers past
     ``bright_thresh`` is caught at import time.
     """
     import inspect
     sig = inspect.signature(render)
     params = list(sig.parameters)
-    # P1.10.2 Cut 3: bright_knee removed (demoted to module constant).
-    # P1.audit Item 3: on_progress + cancel added as keyword-only params
-    # (after `*`) — does NOT affect positional callers past bright_thresh
-    # because they are kwarg-only. Pin includes them for drift detection.
+    # bright_knee removed (demoted to module constant).
+    # on_progress and cancel are keyword-only params (after `*`): they do NOT
+    # affect positional callers past bright_thresh. The pin includes them for
+    # drift detection.
     expected = [
         "image_srgb", "tensor", "depth_m",
         "hdr_source", "bright_thresh",
         "bright_pass_region_size", "bright_pass_floor", "bright_pass_norm_pct",
         "occlusion_compositing",
         "slab_batch_size", "on_progress", "cancel", "stats",
-        "bright_stamp_gain",  # S22 S1 (keyword-only tail)
-        "engine",  # S33 (keyword-only tail)
-        "front_focus", "front_mask",  # s35 A5 (keyword-only tail)
-        "back_blend",  # s37 B1 (keyword-only tail, FIXED SWITCH, default "legacy")
-        "box_parity",  # s37 B2 (keyword-only tail, FIXED SWITCH, default "legacy")
-        "back_halo",  # s40 (keyword-only tail, API-only switch, default "off")
-        "edge_layers",  # s42 (keyword-only tail, API-only switch, default "off")
-        "_linear_depth",  # s42 (keyword-only tail, private: set by the pipeline only)
-        "wedge_blend",  # s44 (keyword-only tail, API-only switch, default "legacy")
+        "bright_stamp_gain",  # (keyword-only tail)
+        "engine",  # (keyword-only tail)
+        "front_focus", "front_mask",  # (keyword-only tail)
+        "back_blend",  # (keyword-only tail, FIXED SWITCH, default "legacy")
+        "box_parity",  # (keyword-only tail, FIXED SWITCH, default "legacy")
+        "back_halo",  # (keyword-only tail, API-only switch, default "off")
+        "edge_layers",  # (keyword-only tail, API-only switch, default "off")
+        "edge_lights",  # (keyword-only tail, API-only switch, default "off")
+        "_linear_depth",  # (keyword-only tail, private: set by the pipeline only)
+        "wedge_blend",  # (keyword-only tail, API-only switch, default "legacy")
     ]
     assert params == expected, (
         f"render() signature drifted: got {params}, expected {expected}. "
@@ -251,6 +249,6 @@ def test_render_kwargs_stable_for_positional_callers():
     )
 
 
-# P1.10.2 Cut 3: test_nan_knee_rejected_or_produces_zero_output and
-# test_inf_knee_raises_or_produces_nan_gate_failure DELETED — both probed
-# the now-removed bright_knee kwarg. K is the module constant 0.20.
+# test_nan_knee_rejected_or_produces_zero_output and
+# test_inf_knee_raises_or_produces_nan_gate_failure were deleted: both probed
+# the removed bright_knee kwarg. K is the module constant 0.20.

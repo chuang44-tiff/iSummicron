@@ -1,6 +1,6 @@
 """M5 — USAF in-focus sharpness (gradient-energy ratio).
 
-M6 — fall-off curve is [drop-if-tight] per LOCKED SPEC §3.M6; implemented in
+M6: fall-off curve is optional; implemented in
 minimal form returning a dict of per-tile ratios when requested.
 """
 from __future__ import annotations
@@ -54,7 +54,7 @@ def m5_in_focus_sharpness(
 def m6_falloff_curve(
     input_rgb: np.ndarray, rendered_rgb: np.ndarray, annotation: dict
 ) -> dict:
-    """Per-tile gradient-energy ratio keyed by depth (string). [drop-if-tight]
+    """Per-tile gradient-energy ratio keyed by depth (string). Optional.
 
     Minimal implementation so the metric is invokable behind the metrics filter.
     """

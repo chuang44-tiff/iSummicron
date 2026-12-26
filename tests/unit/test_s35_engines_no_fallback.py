@@ -1,17 +1,18 @@
-"""s35 Tier C (C2): G-C6 tiled half — the tiled engine never falls back to
-the reference (locked-spec-s35-engines.md §4 G-C6, facts 5/6).
+"""The tiled engine (and, in the last part, the gpu engine) never falls back
+to the reference.
+
 
 (i)  a scene whose back pass is PURE IDENTITY (only in-focus and front
      pixels): the tiled output is NOT bit-identical to the reference — the
      front pass really ran on the tiled engine (a whole-frame fallback would
-     make it identical; the frozen gate's whole-frame check is blind to a
-     PARTIAL fallback, fact 9, so the raise-patch below is the real teeth);
+     make it identical; a whole-frame check is blind to a
+     PARTIAL fallback, so the raise-patch below is the real test);
 (ii) during a tiled render with front pixels every reference convolution
      entry point is patched to RAISE (``convolve._apply_kernel``,
      ``_scatter_one_slab_fixed_d_basis``, ``_layered_gather_diffuse``,
      ``_build_image_fft_state``, ``_fftconvolve_hoisted``, ``_irfft2_rows``,
-     ``_kernel_rfft2_staged`` and the C1 ``_front.reference_executor``):
-     the render must COMPLETE (fact 5: the engine module calls none of them);
+     ``_kernel_rfft2_staged`` and ``_front.reference_executor``):
+     the render must COMPLETE (the engine module calls none of them);
 (iii) FFT-shape spy: every 2-D FFT the ENGINE module ``_engine_tiled``
      issues (its own ``sp_fft`` namespace) has spatial side equal to that
      render's N from ``ts.tile_n_for_ksize`` — a larger transform is a
@@ -20,14 +21,14 @@ the reference (locked-spec-s35-engines.md §4 G-C6, facts 5/6).
 (iv) on a front-free scene NO front function (``_front.front_composite``,
      the shared plan, any executor) is entered (spy, not bit-identity);
 (v)  cancel before the front pass and mid-row raise ``CancelledError`` with
-     the engine's text and leave no pool thread behind (G-C11 tiled half);
+     the engine's text and leave no pool thread behind;
 (vi) no ``RuntimeWarning`` about ``_MAX_ACTIVE_SLABS`` is raised in a tiled
-     front render (the one-row stacks cannot fire it, §2.4);
-(vii) C3 gpu half: (i)-(vi) for the gpu engine (marked ``gpu``, skipped
+     front render (the one-row stacks cannot fire it);
+(vii) gpu half: (i)-(vi) for the gpu engine (marked ``gpu``, skipped
      with a printed reason where mlx is absent; the FFT-shape spy reads the
      MLX FFT calls instead of ``sp_fft``, and the cancel leg additionally
      asserts the cache limit is restored by the gather's ``finally``), plus
-     the C3 "FAST does not import mlx" subprocess check: a tiled front
+     the "FAST does not import mlx" subprocess check: a tiled front
      render in a clean interpreter must leave ``"mlx" not in sys.modules``.
 """
 from __future__ import annotations
@@ -70,7 +71,7 @@ def _live_modules():
 
 
 def _need_gpu():
-    """C3 gpu half: every gpu-leg test skips with a printed reason where
+    """Every gpu-leg test skips with a printed reason where
     mlx is absent (marked ``gpu``); none of them may fail the FAST suite."""
     from summicron.render import _engine_gpu
     reason = _engine_gpu.availability()
@@ -215,13 +216,13 @@ def test_front_free_scene_never_enters_a_front_function(monkeypatch):
                         _spy("tiled_ex", real_tiled_ex))
     tensor, u8, depth, mask = fes.row_sweep()
     depth = np.full_like(depth, fes.FOCUS)          # front-free: no front px
-    mask = np.zeros_like(mask)                      # the E2 sign mask too
+    mask = np.zeros_like(mask)                      # the sign mask too
     _render("tiled", (tensor, u8, depth, mask))
     assert entered == [], entered
 
 
 # ---------------------------------------------------------------------------
-# (v) cancel: before the front pass, and mid-row (G-C11 tiled half)
+# (v) cancel: before the front pass, and mid-row
 # ---------------------------------------------------------------------------
 
 def _leftover_pool_threads(before):
@@ -290,8 +291,7 @@ def test_no_max_active_slabs_warning_in_front_render():
 
 
 # ---------------------------------------------------------------------------
-# C3 gpu half (locked-spec-s35-engines.md §3 C3 "the gpu halves of
-# test_s35_engines_no_fallback.py"): (i)-(vi) for the gpu engine. Every leg
+# gpu half: (i)-(vi) for the gpu engine. Every leg
 # is marked gpu and skipped with a printed reason where mlx is absent.
 # ---------------------------------------------------------------------------
 
@@ -300,7 +300,7 @@ def test_gpu_identity_back_front_render_not_bit_identical():
     """(i) gpu: only in-focus and front pixels — a bit-identical whole
     render against the reference would mean the gpu engine copied the
     reference front pass (a fallback). It is not (FFT round-off moves the
-    composite), yet it is within the gpu ceilings (tier C)."""
+    composite), yet it is within the gpu ceilings (TIERS["C"])."""
     _need_gpu()
     from tests.fixtures import tolerance
     scene = fes.identity_back()
@@ -317,7 +317,7 @@ def test_gpu_identity_back_front_render_not_bit_identical():
 @pytest.mark.gpu
 def test_gpu_reference_convolution_entries_are_never_used(monkeypatch):
     """(ii) gpu: during a front render every reference convolution entry
-    point is patched to RAISE — the render must COMPLETE (fact 5: neither
+    point is patched to RAISE: the render must COMPLETE (neither
     engine module calls any of them; the gpu front pass reaches the
     convolution only through gpu_layered_gather)."""
     _need_gpu()
@@ -412,20 +412,20 @@ def test_gpu_front_free_scene_never_enters_a_front_function(monkeypatch):
                         _spy("gpu_ex", real_gpu_ex))
     tensor, u8, depth, mask = fes.row_sweep()
     depth = np.full_like(depth, fes.FOCUS)          # front-free: no front px
-    mask = np.zeros_like(mask)                      # the E2 sign mask too
+    mask = np.zeros_like(mask)                      # the sign mask too
     _render("gpu", (tensor, u8, depth, mask))
     assert entered == [], entered
 
 
 @pytest.mark.gpu
 def test_gpu_cancel_before_front_pass_raises(monkeypatch):
-    """(v) gpu (G-C11): a cancel set after the shared plan, before any
+    """(v) gpu: a cancel set after the shared plan, before any
     front row, raises CancelledError from the first front gather. The
     cancelled front gather itself raises BEFORE it enters the re-entrant
     ``_CACHE_LOCK`` (the pre-slab check precedes the mlx import), so the
     limit-restoration assertion here is proved by the earlier back/V2b
     gathers of the same render; the mid-row test below is the real
-    restore-from-``finally`` guard (s33 pattern: sentinel limit)."""
+    restore-from-``finally`` guard (sentinel limit)."""
     _need_gpu()
     mx = pytest.importorskip("mlx.core")
     ev = threading.Event()
@@ -452,7 +452,7 @@ def test_gpu_cancel_before_front_pass_raises(monkeypatch):
 
 @pytest.mark.gpu
 def test_gpu_cancel_mid_row_raises_and_pool_down_cache_restored(monkeypatch):
-    """(v) gpu (G-C11): cancel set MID-ROW (after the first front-shape
+    """(v) gpu: cancel set MID-ROW (after the first front-shape
     kernel spectra of the render) raises CancelledError, leaves no pool
     thread behind, and the cache limit comes back from the gather's
     ``finally`` (the 0.5.2 re-entrant guard, 0.5.2 code unchanged)."""
@@ -474,18 +474,18 @@ def test_gpu_cancel_mid_row_raises_and_pool_down_cache_restored(monkeypatch):
     entry = mx.get_active_memory()
     monkeypatch.setattr(gpu_mod, "_gpu_kernel_spectra", spec_spy)
     scene = fes.dense_block(dp=0.6, light=15)
-    # The engine's own text (G-C11): both gpu cancel sites in the
+    # The engine's own text: both gpu cancel sites in the
     # unchanged 0.5.2 gather start their message with "render cancelled"
     # ("... inside slab d (gpu engine)" / "... at slab 0/D"); which one
     # trips depends on the wave count, so the prefix is asserted, not the
     # full string. The spy-fired and cache-limit reports come AFTER the
     # raise, so a failure before the front pass is never masked by them
-    # (the C2 tiled test notes the same hazard).
+    # (the tiled test notes the same hazard).
     with pytest.raises(CancelledError, match="render cancelled"):
         _render("gpu", scene, cancel=ev)
     assert fired, "no front-shape kernel spectra were ever transformed"
     # restored to the sentinel by the cancelled gather's finally (the
-    # 0.5.2 re-entrant guard; s33 test_s33_gpu_core.py:844 pattern):
+    # 0.5.2 re-entrant guard; same pattern as in test_s33_gpu_core.py):
     assert mx.set_cache_limit(limit0) == 1 << 33
     import gc
     gc.collect()
@@ -502,7 +502,7 @@ def test_gpu_cancel_mid_row_raises_and_pool_down_cache_restored(monkeypatch):
 @pytest.mark.gpu
 def test_gpu_no_max_active_slabs_warning_in_front_render():
     """(vi) gpu: the one-row stacks cannot fire the _MAX_ACTIVE_SLABS
-    warning (§2.4: no new warning)."""
+    warning (no new warning)."""
     _need_gpu()
     scene = fes.row_sweep()
     with warnings.catch_warnings(record=True) as rec:
@@ -513,12 +513,13 @@ def test_gpu_no_max_active_slabs_warning_in_front_render():
 
 
 def test_tiled_front_render_subprocess_never_imports_mlx():
-    """C3 proof ("FAST does not import mlx ... a new subprocess check that
-    a front render with engine=\"tiled\" leaves ``\"mlx\" not in
-    sys.modules``"): run one real tiled front render in a CLEAN interpreter
+    """A new subprocess check that a front render with engine="tiled" leaves
+    ``"mlx" not in sys.modules``: run one real tiled front render in a CLEAN
+    interpreter
     and ask it. mlx is an optional lazy import only — the module-level
-    surface of the engines and the pipeline must never pull it in (C3 wired
-    the gpu executor behind a lazy import inside ``_gpu_front_executor``;
+    surface of the engines and the pipeline must never pull it in (wired
+    surface of the engines and the pipeline must never pull it in (the
+    gpu executor is behind a lazy import inside ``_gpu_front_executor``;
     this test is the guard). The subprocess asserts the worktree itself
     (summicron.__file__ starts with the repo root) exactly like this
     suite's conftest."""

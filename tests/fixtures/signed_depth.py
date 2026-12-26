@@ -1,4 +1,4 @@
-"""Synthetic depth helpers for the s35 signed-depth unit tests."""
+"""Synthetic depth helpers for the signed-depth unit tests."""
 from __future__ import annotations
 
 import numpy as np

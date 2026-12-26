@@ -1,9 +1,9 @@
-"""Test-local copy of the S33 tolerance metric (Tier B / C ceilings).
+"""Test-local copy of the 0.5.2 engine tolerance metric.
 
 Same arithmetic as ``scripts/s33/gate_tolerance.py`` (the frozen gate): with
 ``e = |d| / max(ref, 1)`` per element in the linear domain, the full frame and
 the field-edge annulus (radial_frac > 0.8) are each judged on max e, p99.9 of
-e, energy ratio and u8 max |d|; Tier C adds PSNR >= 70 dB (peak 1.0).
+e, energy ratio and u8 max |d|; the gpu tier adds PSNR >= 70 dB (peak 1.0).
 
 This copy exists so the public FAST suite can judge an engine without
 ``scripts/s33`` or ``runs/``. ``tests/unit/test_s33_tiled_core.py`` cross-checks

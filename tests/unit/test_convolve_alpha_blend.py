@@ -1,4 +1,4 @@
-"""P1.9.1: per-pixel α(defocus) blend unit tests."""
+"""Per-pixel α(defocus) blend unit tests."""
 from __future__ import annotations
 import inspect
 import numpy as np

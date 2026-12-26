@@ -1,14 +1,15 @@
-"""FROZEN oracle for the S33 Tier A (byte-exact) speed round.
+"""FROZEN oracle for the byte-exact speed work on the render hot path.
+
 
 VERBATIM copy of the base hot-path functions and module constants taken from
-``git show 2a741a8:summicron/render/convolve.py`` (main at the cut of the speed work). The function bodies below are pasted unchanged, extracted
+``git show 2a741a8:summicron/render/convolve.py`` (main at the cut of the speed work). The function code below is pasted unchanged, extracted
 with ``ast`` by node span (``_emit``, ``_make_delta``, ``_bright_stamp``,
 ``_fft_geometry``, ``_radial_basis_weights``, ``compute_slab_weights``,
 ``_build_basis_kernel``, ``_build_image_fft_state``, ``_fftconvolve_hoisted``,
 ``_apply_kernel``, ``_scatter_one_slab_fixed_d_basis``,
 ``_layered_gather_diffuse`` and the constants ``_MAX_ACTIVE_SLABS``,
 ``_EMPTY_SKIP_THRESH``, ``_SLAB_BATCH_SIZE``, ``N_ANG``). Only this docstring
-and the import block are new.
+and the import block are new; comments have since been reworded.
 
 Purpose: tests/adversarial/test_s33_exact_adversarial.py asserts that the
 current ``summicron.render.convolve`` gather is ``tobytes``-equal to this
@@ -41,7 +42,7 @@ def _emit(on_progress: _OnProgress, msg: str) -> None:
 
     ``on_progress=None`` is the CLI default; in that mode this helper is
     a thin wrapper over the existing ``print()`` calls so stdout stays
-    byte-identical to the pre-P1.audit-Item-3 CLI.
+    byte-identical to the earlier CLI.
     """
     if on_progress is None:
         print(msg)
@@ -111,9 +112,9 @@ def _radial_basis_weights(
     Boundary clamp: at ``radial_frac < r_centers[0]``, full weight on
     ``ri=0``; at ``radial_frac > r_centers[-1]``, full weight on ``ri=Nr-1``.
 
-    This is the vectorized r-axis half of ``_bilinear_weights:343-349``.
-    Returns shape ``(Nr, H, W)`` float32 — **scalar collapse is a critical
-    bug** (see locked-spec-P1_10_1.md § S8.3); without per-pixel dependence
+    This is the vectorized r-axis half of ``_bilinear_weights``.
+    Returns shape ``(Nr, H, W)`` float32; **scalar collapse is a critical
+    bug**; without per-pixel dependence
     the basis blend reduces to legacy slab structure with NO ring fix.
 
     Parameters
@@ -174,8 +175,6 @@ def compute_slab_weights(
     each bin center. Endpoints clamp: slab 0 gets weight 1 for `depth < d_0`,
     slab D-1 gets weight 1 for `depth > d_{D-1}`. Finally row-normalized to
     enforce partition-of-unity exactly (handles numerical drift + edge clamp).
-
-    See doc/plan/phase1/section12/locked-spec-R2-layered.md § "Slab weights".
     """
     depth_m = np.asarray(depth_m, dtype=np.float32)
     grid = np.asarray(distance_grid, dtype=np.float32)
@@ -183,7 +182,7 @@ def compute_slab_weights(
     H, W = depth_m.shape
 
     # Build per-slab triangle-of-support [d_{d-1}, d_d, d_{d+1}, d_{d+2}] with
-    # width ±2·bin (measured in grid units — effectively the distance between
+    # width ±2·bin (measured in grid units, effectively the distance between
     # neighboring bin centers). The smoothstep rises on [d_{d-1}, d_d] and
     # falls on [d_{d+1}, d_{d+2}] so neighbor bins overlap ~50%.
     slab_w = np.zeros((D, H, W), dtype=np.float32)
@@ -220,14 +219,13 @@ def compute_slab_weights(
 
         slab_w[d] = w_slab
 
-    # Row-normalize so Σ_d slab_w[d](x) = 1 exactly (G5 gate).
+    # Row-normalize so Σ_d slab_w[d](x) = 1 exactly.
     wsum = slab_w.sum(axis=0)
     wsum = np.maximum(wsum, 1e-12)
-    # R-native-mem item 2 (in-place normalise) was REVERTED by its own keep rule:
+    # In-place normalise was tried here and reverted:
     # the 2048 tracemalloc ablation measured an in-call peak drop of 9P
-    # (113 MB), not the >= 2*D*P - 1 MiB (276 MB) the spec requires, because
+    # (113 MB), not the >= 2*D*P - 1 MiB (276 MB) required, because
     # rebinding ``slab_w`` already frees the input before the ``astype`` copy.
-    # See doc/plan/phase2/section17_native-memory/coder-mem-report.md.
     slab_w = slab_w / wsum[None, :, :]
     return slab_w.astype(np.float32)
 
@@ -244,12 +242,12 @@ def _build_basis_kernel(
     via `_radial_basis_weights[ri, y, x]`.
 
     D-axis stance: D-axis remains 2-tap bilinear at the same scalar
-    `d_center` as legacy. Per-pixel D-axis blend is OUT OF SCOPE for P1.10.1
+    `d_center` as legacy. Per-pixel D-axis blend is not done
     (preserves the R-cubic / D-linear interp scheme). Layered path pins one `d_idx` per
     slab via `use_idx=True`.
 
     Tail (pix_scale zoom + L1 renorm) preserves per-kernel L1
-    semantics. P1.10.4 C3: slab counterpart deleted; basis is the only
+    semantics. The slab counterpart is deleted; basis is the only
     kernel-build path.
     """
     if use_idx:
@@ -272,13 +270,13 @@ def _build_basis_kernel(
         ).astype(np.float32)
 
     # --- Tail: zoom + L1 renorm. ---
-    # Q-b R-infocus-delta: the S2 d0 delta survives cubic ndimage_zoom as a
+    # In-focus delta: the d0 delta survives cubic ndimage_zoom as a
     # sub-pixel-offset blob (zoom grid is not centre-aligned). A STRICT delta
     # (exactly one nonzero, at (kH//2, kW//2)) maps to an
     # exact centred delta at the scaled size. Off-centre deltas and blended
     # (d_t > 0) kernels fall through to the ordinary zoom.
-    # d>=1 centring → B4 / R-highlight-guard (cubic misfires as is_delta on
-    # 52-64/132 slices; area resample loses ~70% bright energy; Q-b R1/R2).
+    # d>=1 centring is not handled here (cubic misfires as is_delta on
+    # 52-64/132 slices; area resample loses ~70% bright energy).
     if pix_scale < 0.95:
         nz = np.argwhere(kernel_base != 0)
         if (
@@ -322,11 +320,11 @@ def _build_image_fft_state(
     img_bright_padded: np.ndarray,
     kernel_size: int,
 ) -> dict:
-    """R-perf-1 I3: hoist per-channel image rfft2 to once-per-render.
+    """Hoist per-channel image rfft2 to once-per-render.
 
     The slab/legacy scatter loops call ``fftconvolve(img, kernel,
     mode="same")`` ~ ``D × Nr × (1 + 2 × N_ANG)`` times per render. The
-    image side of every one of those FFTs is identical — only the
+    image side of every one of those FFTs is identical; only the
     kernel changes. Pre-computing ``rfft2(img)`` once per channel
     (3 channels × 3 buffers = 9 complex64 spectra ≈ 36 MB at 2048²)
     saves ~2/3 of the FFT work, since each call now needs only the
@@ -342,15 +340,14 @@ def _build_image_fft_state(
     * ``img_F, img_diffuse_F, img_bright_F``: per-channel rfft2
       spectra of shape ``(3, fshape[0], fshape[1] // 2 + 1)``.
 
-    Skeptic concern #3 carve-out: the ``is_delta`` branch inside
+    The ``is_delta`` branch inside
     ``_apply_kernel`` does NOT use the hoisted image FFTs (it short-
     circuits to a mask-modulated identity copy via the dedicated
     ``img_F`` only). Measured ``is_delta`` fraction of the legacy
     resampled kernels on the canonical bench is 8/132 ``(d, ri)`` pairs
-    at downres 512 — but those are d=1 slices, NOT the d0 delta (at 2048
-    the legacy d0 delta is smeared off-centre and is not ``is_delta``;
-    see Q-b R-infocus-delta). The 1.7× hoist
-    multiplier holds.
+    at downres 512; but those are d=1 slices, NOT the d0 delta (at 2048
+    the legacy d0 delta is smeared off-centre and is not ``is_delta``).
+    The 1.7× hoist
     """
     H_pad, W_pad = img_padded.shape[:2]
     geo = _fft_geometry(H_pad, W_pad, kernel_size, padded=True)
@@ -410,20 +407,20 @@ def _apply_kernel(
 ):
     """Apply kernel_base via the is_delta/angular-scatter body.
 
-    S22 S1: ``bright_stamp_gain`` selects the bright-pass stamp (None = peak
+    ``bright_stamp_gain`` selects the bright-pass stamp (None = peak
     stamp, today's arithmetic; a float = L1 stamp ``rotated * gain``).
 
-    P1.10.4 C3: now exclusively serves the basis scatter paths
+    Now exclusively serves the basis scatter paths
     (`_scatter_one_slab_fixed_d_basis`).
-    Renamed in C3a from `_apply_slab_kernel` to `_apply_kernel` (slab path
+    Renamed from `_apply_slab_kernel` to `_apply_kernel` (slab path
     fully removed; the "slab" qualifier is no longer meaningful).
 
-    R-perf-1 I3: when ``fft_state`` is supplied, the per-channel
+    When ``fft_state`` is supplied, the per-channel
     convolutions route through ``_fftconvolve_hoisted`` (pre-computed
     image rfft2s) instead of ``scipy.signal.fftconvolve``. ``fft_state
     is None`` falls back to the original ``fftconvolve`` path bit-for-
     bit (preserves any direct caller that does not have a hoisted
-    bundle handy — currently only synthetic adversarial harnesses).
+    bundle handy; currently only synthetic adversarial harnesses).
     """
     is_delta = kernel_base.max() > 0.5 * kernel_base.sum()
     if fft_state is None:
@@ -461,7 +458,7 @@ def _apply_kernel(
                 weight_sum += w_ang
         return
 
-    # R-perf-1 I3 hoisted path.
+    # Hoisted path.
     fshape = fft_state["fshape"]
     sy = fft_state["slice_y"]
     sx = fft_state["slice_x"]
@@ -471,7 +468,7 @@ def _apply_kernel(
     if is_delta:
         if w.max() < 0.01:
             return
-        # is_delta carve-out (Skeptic #3): hoist applies — we still reuse
+        # is_delta carve-out: hoist applies; we still reuse
         # the pre-computed `img_F` per channel, so even the 6 % delta
         # branch benefits from one fewer FFT per channel.
         for c in range(3):
@@ -522,13 +519,13 @@ def _scatter_one_slab_fixed_d_basis(
     fft_state: dict | None = None,
     bright_stamp_gain: float | None = None,
 ):
-    """P1.10.1 per-pixel radial-basis scatter — layered (fixed-D) path.
+    """Per-pixel radial-basis scatter, layered (fixed-D) path.
 
     Iterates raw-tensor radial-basis indices `ri ∈ [0, Nr)` with per-pixel
-    weights `basis_w[ri, y, x]`. P1.10.4 C3: slab counterpart deleted; this
+    weights `basis_w[ri, y, x]`. The slab counterpart is deleted; this
     is the sole layered fixed-D scatter path.
 
-    P1.audit Item 3: ``cancel`` is an optional cooperative cancellation
+    ``cancel`` is an optional cooperative cancellation
     event polled at each radial-bin iteration. When set, raises
     :class:`summicron.render.api.CancelledError`.
     """
@@ -568,25 +565,25 @@ def _layered_gather_diffuse(
     bright_stamp_gain=None,
     active_slab_cap=None,
 ):
-    """The P1.12 depth-layered-gather diffuse assembly — the LIVE OFF path.
+    """The depth-layered-gather diffuse assembly, the LIVE OFF path.
 
-    R-occlusion-layering round-2 fix: extracted VERBATIM from the OFF
+    Extracted VERBATIM from the OFF
     ``else:`` (layered) block inside :func:`render` so that BOTH the OFF
     path AND ``_layered_composite`` regime-a call the *same code* (not a copy).
-    The probe-round-1 post-mortem caught the round-1 bug where
+    The first version had a bug where
     ``_layered_composite`` reimplemented only the bare ``output += out_d*mix``
     PoU sum and silently omitted the slab-batching driver, the streaming
-    holes-fill (``best_d_color``/``argmin``), and the per-batch GC — so the ON
+    holes-fill (``best_d_color``/``argmin``), and the per-batch GC, so the ON
     path re-rendered the entire diffuse image differently from OFF even where
     the selector ``s≈0``. Reusing this helper makes regime-a bit-faithful to
     OFF by construction.
 
     This is a PURE EXTRACTION: identical float ops, identical iteration order,
-    identical accumulators. The G1 pin md5 is preserved.
+    accumulators. The bench md5 is preserved.
 
     Returns ``(output, output_bright, weight_sum, delta_weight_sum,
     acc_alpha)``. ``emit_log`` gates the two ``_emit`` diagnostics so the
-    OFF path keeps its exact stdout (G1) while the ON regime-a call stays
+    OFF path keeps its exact stdout while the ON regime-a call stays
     quiet (the ON branch prints its own occlusion log instead).
     """
     D_gate = slab_w.shape[0]
@@ -599,7 +596,7 @@ def _layered_gather_diffuse(
     # Porter-Duff over accumulator state.
     acc_alpha = np.zeros((H, W), dtype=np.float32)
 
-    # R-perf-1 I1+I2: slab-batching driver + streaming holes-fill.
+    # Slab-batching driver + streaming holes-fill.
     if slab_batch_size is None:
         batch_size = _SLAB_BATCH_SIZE
     else:
@@ -703,7 +700,7 @@ def _layered_gather_diffuse(
             batch_out_d[local] = out_d
             batch_out_b[local] = out_b_d
 
-        # I2 streaming-holes-fill: update running argmin from this batch.
+        # Streaming-holes-fill: update running argmin from this batch.
         for local in range(batch_end - batch_start):
             d_global = batch_start + local
             alpha_d = batch_alpha[local]
@@ -737,7 +734,7 @@ def _layered_gather_diffuse(
             f"holes={int((acc_alpha < 0.02).sum())} pixels"
         )
 
-    # Holes-fill (I6).
+    # Holes-fill.
     holes = acc_alpha < 0.02
     if holes.any():
         has_valid = best_d_dist < HUGE  # (H, W)

@@ -1,4 +1,4 @@
-"""R16.1 / DEP-16: box_parity='odd' renders at tiny zoomed sizes.
+"""box_parity='odd' renders at tiny zoomed sizes.
 
 A zoomed kernel side Z = round(N * ps) of 0 used to raise
 "box_parity='odd': K=1 != scaled_ksize=3" (scaled_ksize has a floor of 3).
