@@ -199,7 +199,7 @@ def test_all_nan_depth_returns_flat_focus():
 def test_none_tap_matches_p2_anchor_value():
     """tap=None -> anchor=find_anchor_depth(depth_m, 2.0). Verify equivalence."""
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     depth_m = extract_lidar_depth(HEIC, target_hw=(768, 576))
     shifted_none, anchor_none = apply_tap_focus_shift(depth_m, None, focus_target_m=FOCUS_M)
     expected_anchor = find_anchor_depth(depth_m, percentile=2.0)

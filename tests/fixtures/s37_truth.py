@@ -30,7 +30,7 @@ Contents
   (back node literals, field-varying non-symmetric back kernels in the
   shipped 183 box, the SHIPPED front block of the lens).
 * scene builders (``gather_stress_case``, ``front_stress_scene``,
-  ``tent_row_scene``) and engine runners, shared by the per-engine files.
+  ``tent_row_scene``) and engine helpers, shared by the per-engine files.
 
 No product code is edited; nothing here reads ``runs/`` except the optional
 truth cache (``S37_TRUTH_CACHE_DIR``, keyed by every input byte and the
@@ -42,6 +42,7 @@ import contextlib
 import hashlib
 import io
 import os
+import tempfile
 import warnings
 from functools import lru_cache
 from pathlib import Path
@@ -95,6 +96,20 @@ def _arr_digest(h, a):
     h.update(a.tobytes())
 
 
+def _write_whole(path, write):
+    """``write(file)`` into a temporary file beside ``path``, then rename it over
+    ``path``: parallel test workers never read a half-written cache file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            write(fh)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def _cached(tag, parts, fn):
     """Run ``fn()`` (returns an ndarray or a tuple of ndarrays); cache on disk
     when ``S37_TRUTH_CACHE_DIR`` is set. ``parts`` are arrays / scalars."""
@@ -113,9 +128,8 @@ def _cached(tag, parts, fn):
         z = np.load(f)
         return tuple(z[f"a{i}"] for i in range(len(z.files))) if len(z.files) > 1 else z["a0"]
     out = fn()
-    d.mkdir(parents=True, exist_ok=True)
     arrs = out if isinstance(out, tuple) else (out,)
-    np.savez(f, **{f"a{i}": a for i, a in enumerate(arrs)})
+    _write_whole(f, lambda fh: np.savez(fh, **{f"a{i}": a for i, a in enumerate(arrs)}))
     return out
 
 
@@ -252,7 +266,7 @@ def assert_stress_s37(kw, ref5, got5, what, *, box_parity, ceiling, tier="B",
     raw = tol.summary(tol.evaluate((ref5[0] + ref5[1]).astype(np.float32),
                                    (got5[0] + got5[1]).astype(np.float32), tier))
     res = stress_ratio_s37(kw, ref5, got5, box_parity=box_parity)
-    print(f"[s37-stress] {what}\n  raw Tier {tier}: {raw}\n  vs truth: {format_ratio(res)}")
+    print(f"[stress] {what}\n  raw Tier {tier}: {raw}\n  vs truth: {format_ratio(res)}")
     if ref_truth_bound is not None:
         for reg, v in res.items():
             assert v["ref"][1] <= ref_truth_bound, (
@@ -289,7 +303,7 @@ def assert_render_ratio(truth, ref, got, what, *, ceiling=None, limits=None):
         if ceiling is None:
             raise TypeError("assert_render_ratio needs ceiling or limits")
         limits = {reg: float(ceiling) for reg in res}
-    print(f"[s37-stress] {what} (hard ceiling: p99.9 ratio full={limits['full']:.3g} "
+    print(f"[stress] {what} (hard ceiling: p99.9 ratio full={limits['full']:.3g} "
           f"edge={limits['edge']:.3g})\n  vs truth: {format_ratio(res)}")
     for reg, v in res.items():
         assert v["ratio"][1] <= limits[reg], (
@@ -371,7 +385,7 @@ def truth_render_s37(
         raise ValueError(f"depth_m shape {depth_m.shape} != (H, W) = {(H, W)}")
     front_block = tensor.get("front")
     if front_block is None:
-        raise ValueError("s37 truth requires a schema-2.0 tensor (front block)")
+        raise ValueError("the float64 truth requires a schema-2.0 tensor (front block)")
     focus_od = float(object_distances_m[0])
 
     front_mask = np.asarray(front_mask, dtype=bool)
@@ -655,7 +669,7 @@ def even_z(box, ps):
 
 
 # ---------------------------------------------------------------------------
-# gather-level row builders and engine runners
+# gather-level row builders and engine helpers
 # ---------------------------------------------------------------------------
 
 def gather_kw(img, depth, *, tensor, K, ps, gain, thresh=0.5, tent=True, odd=True):
@@ -957,7 +971,7 @@ def tiny_scene(h=48, w=64, seed=5):
 
 
 # ---------------------------------------------------------------------------
-# row runners shared by the per-engine files (they import pytest lazily)
+# row helpers shared by the per-engine files (they import pytest lazily)
 # ---------------------------------------------------------------------------
 
 _GATHER_RATIOS: dict = {}
@@ -1030,7 +1044,7 @@ def assert_ob16_row(engine, sc):
     import pytest
 
     from summicron.render._resolve import PEAK_FRONT_REFUSAL
-    assert sc["mask"].any(), "an OB-16 row is a FRONT row: no front pixels"
+    assert sc["mask"].any(), "a peak-stamp row is a FRONT row: no front pixels"
     tag = f"{sc['name']} lens {sc['lens']} {sc['scale']} FRONT"
     for eng in ("reference", engine):
         with pytest.raises(ValueError) as ei:
@@ -1038,7 +1052,7 @@ def assert_ob16_row(engine, sc):
                 cv.render(sc["img"], dict(sc["t"]), depth_m=sc["depth"], engine=eng,
                           on_progress=lambda _s: None, **render_kwargs(sc, front_on=True))
         assert str(ei.value) == PEAK_FRONT_REFUSAL, (eng, tag, str(ei.value))
-        print(f"[s37-stress] OB-16 {eng} {tag}: refused with the peak-front ValueError")
+        print(f"[stress] peak-front {eng} {tag}: refused with the peak-front ValueError")
 
 
 def front_row(engine, name, lens, scale, *, tensor=None):
@@ -1053,8 +1067,8 @@ def front_row(engine, name, lens, scale, *, tensor=None):
     s35._assert_control_preconditions(sc_c, stats_c, lines_c)
     tag = f"{engine} {name} lens {lens} {scale}"
     res_c = render_ratio(scene_truth(sc_c), ref_c, eng_c)
-    print(f"[s37-stress] {tag} CONTROL (REPORTED, not gated; the s35 switch-OFF "
-          f"byte-equality is replaced by this report, DEP-C7)\n  vs truth: {format_ratio(res_c)}")
+    print(f"[stress] {tag} CONTROL (REPORTED, not gated; the switch-OFF "
+          f"byte-equality is replaced by this report)\n  vs truth: {format_ratio(res_c)}")
 
     sc_f = front_stress_scene(lens, name, scale, control=False, tensor=tensor)
     if (lens, name) in s35._OB16_FRONT_ROWS:
@@ -1067,7 +1081,7 @@ def front_row(engine, name, lens, scale, *, tensor=None):
     ceil = ceiling_of(engine)
     limits = {reg: max(ceil, res_c[reg]["ratio"][1], gather[reg]) for reg in ("full", "edge")}
     for reg in ("full", "edge"):
-        print(f"[s37-stress] {tag} FRONT {reg}: per-region ceiling max(base {ceil}, "
+        print(f"[stress] {tag} FRONT {reg}: per-region ceiling max(base {ceil}, "
               f"CONTROL {res_c[reg]['ratio'][1]:.3g}, gather-level {gather[reg]:.3g}) "
               f"= {limits[reg]:.3g}")
     return assert_render_ratio(scene_truth(sc_f), ref_f, eng_f, f"{tag} FRONT", limits=limits)
@@ -1104,7 +1118,7 @@ def twin_agreement(kw, what, tile_n=None):
     numbers."""
     ref5, _ = run_engine_gather("reference", kw)
     res = stress_ratio_s37(kw, ref5, ref5, box_parity="odd")
-    print(f"[s37-stress] truth agreement (gather twin) {what}: " + format_ratio(res))
+    print(f"[stress] truth agreement (gather twin) {what}: " + format_ratio(res))
     for reg, v in res.items():
         assert v["ref"][1] <= REF_TRUTH_BOUND, (
             f"STOP {what}: reference vs truth p99.9 {v['ref'][1]:.3g} > {REF_TRUTH_BOUND:g} ({reg})")

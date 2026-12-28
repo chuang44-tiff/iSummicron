@@ -393,7 +393,7 @@ def _flat_light(fronts: list[Light], controls: list[Light],
             return fl, c
     raise RuntimeError(
         "no feasible flat-background position for the flat_light front "
-        "light (user ruling 2026-11-21)")
+        "light")
 
 
 def build_chart() -> Chart:

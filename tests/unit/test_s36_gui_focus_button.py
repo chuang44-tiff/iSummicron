@@ -225,7 +225,7 @@ def test_armed_hint_also_leads_the_countdown_text():
     assert 'return { h: busy ? hint + esc(STR["S-JOIN"]) + m.h : hint };' in mh
     # with no run, base message while the countdown runs is the countdown sentence itself (so "hint · countdown text")
     bm = re.search(r"function baseMessage\(\) \{(.*?)\n\}", APP, re.S).group(1)
-    assert bm.index('S-FS-COUNTDOWN') < bm.index("const R = sr();")
+    assert bm.index('S-FS-COUNTDOWN') < bm.index("const R = fullMatch();")
 
 
 # ---- the page's own tap, arm, focus and open functions, run with stubs ----
@@ -262,7 +262,7 @@ let state = () => ({ armed: S.armed, missed: !!S.missed, ring: classes.has('miss
 # the tap tests only need to know that a render was asked for; the lens tests run the real scheduling instead
 _INERT = """
 const schedulePreview = () => calls.push('schedulePreview'), startFull = () => calls.push('startFull');
-const clearTimeout = () => {}, cancelAuto = () => {};
+const clearTimeout = () => {}, cancelAuto = () => {}, fullMatch = () => null;
 """
 _TIMERS = """
 let timers = [], tid = 0;

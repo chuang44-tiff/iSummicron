@@ -184,12 +184,12 @@ def test_front_slabs_zero_estimates_are_unchanged():
 
 def test_native_front_render_fits_the_budget():
     """The native switch-ON render fits the
-    budget (12 GiB then, 12.5 since 2026-12-23). The measured native peak RSS of every engine
+    12 GiB budget. The measured native peak RSS of every engine
     is <= 12 GiB (reference 11.38 / 11.65, tiled 10.19 / 9.97, gpu 10.83 /
     10.84 GiB), the second guard ADMITS native front
     scenes by default, and its estimate bounds the recorded measurement.
     No env override."""
-    assert convolve.MAX_BYTES == 25 * _GIB // 2
+    assert convolve.MAX_BYTES == 12 * _GIB
     assert os.environ.get("ISUMMICRON_MAX_BYTES") is None
     native_rows = [r for r in _MEASURED_FRONT_ROWS if r[0] == 5712]
     assert native_rows

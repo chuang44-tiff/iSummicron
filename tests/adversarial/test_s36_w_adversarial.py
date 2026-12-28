@@ -44,7 +44,7 @@ def _reaped(pid: int) -> bool:
 
 
 def test_pool_grace_kill_fires_even_when_the_child_keeps_printing(tmp_path):
-    """Section 2: 'on cancel: token first, then a kill after grace_s with no exit'. The grace check sits in the
+    """The rule: 'on cancel: token first, then a kill after grace_s with no exit'. The grace check sits in the
     ``msg is None`` branch only, so a child that ignores the token but prints a line every < 50 ms is never killed."""
     pool = worker.RenderPool(grace_s=0.5, job_fn="_s36_w_jobs:chatty_stall")
     out: dict = {}
@@ -103,7 +103,7 @@ def test_pool_close_landing_during_respawn_leaves_no_live_child(tmp_path):
 
 
 def test_pool_recycles_leave_no_zombies_no_temp_and_no_fd_growth(tmp_path):
-    """Section 2 (g): no zombies, no temp file; plus pipe/sentinel fds do not grow over many recycles."""
+    """No zombies, no temp file; plus pipe/sentinel fds do not grow over many recycles."""
     pids = set()
     with worker.RenderPool(job_fn=FAKE, recycle_every=2) as pool:
         pool.run(_preq(tmp_path, "warm"), lambda s: None)

@@ -85,16 +85,17 @@ const LENSTAG = (() => {
 })();
 /* </lens-tag> */
 
-/* <progress-logic> Pure functions for the progress line (RULINGS 2026-12-05, progress redesign). No DOM, no STR:
+/* <progress-logic> Pure functions for the progress line. No DOM, no STR:
    tests/unit/test_s36_gui_progress.py evaluates this block on its own. Times are in seconds. */
 const PROG = (() => {
   const SEED = { preview: 9, full: 60, export: 60 };  /* expected time when no run of that key has finished yet */
   const CAP = 0.92;                                    /* the bar never claims more than this before "done" */
   const PHASES = ["read", "back", "front", "finish"];
-  /* "preview", "full:full", "full:4096", "export:full", "export:2048"; the automatic full size counts as "full" */
-  function runKey(kind, size) {
-    if (kind === "preview") return "preview";
-    return kind + ":" + (size == null || size === "auto" ? "full" : String(size));
+  /* "preview", "full:full", "full:4096", "export:full", "export:2048"; the automatic full size counts as "full".
+     Each engine has its own times: "preview:gpu", "full:4096:tiled" */
+  function runKey(kind, size, engine) {
+    const k = kind === "preview" ? "preview" : kind + ":" + (size == null || size === "auto" ? "full" : String(size));
+    return engine ? k + ":" + engine : k;
   }
   function expectedFor(store, key) {
     const v = store ? store[key] : null;
@@ -112,6 +113,18 @@ const PROG = (() => {
     const el = typeof elapsedS === "number" && isFinite(elapsedS) ? elapsedS : wallSecs;
     if (typeof el === "number") learn(store, key, el); /* learn() applies the [1 s, 30 min] bounds */
     return store;
+  }
+  /* a progress or done event names the engine of this run: the run moves to that engine's key and expected time.
+     Two engines in one run mean the CPU took over, so its time covers both tries and teaches nothing (run.mixed).
+     Returns the engine to guess for the next run: the last gpu or tiled seen */
+  function noteEngine(run, store, engine, last) {
+    if (run.engine !== engine) {
+      if (run.engine) run.mixed = true;
+      run.engine = engine;
+      const key = String(run.key).replace(/:(gpu|tiled|reference)$/, "") + ":" + engine;
+      if (key !== run.key) { run.key = key; run.exp = expectedFor(store, key); }
+    }
+    return engine === "reference" ? last : engine;
   }
   /* a memory retry continues the run it replaces: same clock, key, expected time, bar floor and background flag */
   function inherit(run, prev) {
@@ -155,11 +168,11 @@ const PROG = (() => {
   }
   /* whole seconds before the automatic full size starts: 3, 2, 1 */
   const countdown = (msLeft) => Math.min(3, Math.max(1, Math.ceil(msLeft / 1000)));
-  return { SEED, CAP, MIN_LEARN, MAX_LEARN, runKey, expectedFor, learn, learnFrom, inherit, escape, capNotes, phaseOf, nextPhase, phaseName, barFrac, timeLeft, countdown };
+  return { SEED, CAP, MIN_LEARN, MAX_LEARN, runKey, expectedFor, learn, learnFrom, noteEngine, inherit, escape, capNotes, phaseOf, nextPhase, phaseName, barFrac, timeLeft, countdown };
 })();
 /* </progress-logic> */
 
-/* <input-logic> Pure pieces of the focus button and the scroll wheel (RULINGS 2026-12-05, focus button and scroll zoom). No DOM. */
+/* <input-logic> Pure pieces of the focus button and the scroll wheel. No DOM. */
 const FOC = (() => {
   /* the armed-focus state machine. ev: "button" | "key" (toggle), "click" (a plain click on the photo), "esc", "open" (a photo opened),
      "close" (no photo). Returns {armed, consumed, setFocus}: setFocus is true for the click that uses the arm; consumed is true for an Esc
@@ -215,16 +228,20 @@ const q = new URLSearchParams(location.search);
 const S = {
   stub: false, photo: null, lenses: [], lensId: null,
   focus: null, depthM: undefined, anchor: null, snapUntil: 0,
+  edge: true, /* the Edge lights switch. Like the focus point it is part of what a picture is: runs and held results carry it */
   prev: {}, lastPrev: null, full: {}, lastFull: null,
   run: null, pendingPrev: false, pendingFull: null, pvTimer: 0, autoTimer: 0, autoAt: 0,
   learned: {}, /* run key -> seconds of the last finished run with that key (expected time of the next one) */
+  engine: null, /* "gpu" or "tiled", as last named by an event: the guess for the next run's key */
+  cpuSaid: new Set(), /* reason lines already in the Notes this session */
+  tookN: 0, /* counts finished renders: the newer of two times is the one shown */
   armed: false, /* one focus pick is armed (button or key A); never on by itself */
   autoOff: false, /* Esc cancelled the automatic full size: it waits for the next tap, lens switch or opened photo */
   barDone: 0, /* until this time the bar shows 100 % for the run that just finished */
   fmode: "auto", fsNoFit: false, noFit: "", retried: {}, ended: new Set(), lastFullTime: null,
   view: { z: 0, cx: 0.5, cy: 0.5 }, /* z: device px per full-size px; 0 is Fit; cx, cy: view centre as fractions of the frame */
   rings: false, surround: 0, railOn: true,
-  problem: null, took: null, notes: [], unknown: 0,
+  problem: null, notes: [], unknown: 0,
   exports: [], xopen: false, xsize: "full", xwant: "full", xsuggest: null,
   pbox: null, opening: null, emptyMode: null,
   keysOn: false, drawerOn: false, tpOn: false,
@@ -237,7 +254,7 @@ const lensOverCap = () => { const l = lens(); return !!(l && l.maxLongEdge && S.
 const memMax = () => (S.photo && S.photo.memMaxPx) || 0;
 const sizeAllowed = (v) => { const l = lens(); return LIM.allowed(v, S.photo ? Math.max(S.photo.w, S.photo.h) : 0, (l && l.maxLongEdge) || 0, memMax()); };
 function clampXsize() { S.xsize = lensOverCap() ? "2048" : S.xwant; if (S.photo && S.photo.memMaxPx) S.xsize = LIM.pick(S.xsize, Math.max(S.photo.w, S.photo.h), 0, S.photo.memMaxPx); }
-const fullMatch = () => { const r = S.full[S.lensId]; return r && eq(r.focus, S.focus) ? r : null; };
+const fullMatch = () => { const r = S.full[S.lensId]; return r && eq(r.focus, S.focus) && r.edge === S.edge ? r : null; };
 /* the full-size result whose pixels the viewer can still fetch */
 const zoomFull = () => { const r = fullMatch(); return r && !deadJobs.has(r.jobId) ? r : null; };
 function sr() { const r = S.full[S.lensId]; return r && eq(r.focus, S.focus) ? r : S.lastFull || r || null; }
@@ -361,10 +378,11 @@ let picWanted = null;
 function pickPicture() {
   if (!S.photo) return null;
   const P = S.prev[S.lensId];
-  if (P && eq(P.focus, S.focus)) return { url: P.url, kind: "preview" };
+  if (P && eq(P.focus, S.focus) && P.edge === S.edge) return { url: P.url, kind: "preview" };
   if (S.lastPrev) {
-    const only = S.lastPrev.lensId !== S.lensId && eq(S.lastPrev.focus, S.focus);
-    return { url: S.lastPrev.url, kind: only ? "stale-lens" : "stale-focus", shown: S.lastPrev.lensId };
+    const L = S.lastPrev, here = eq(L.focus, S.focus);
+    const kind = here && L.lensId !== S.lensId ? "stale-lens" : here && L.edge !== S.edge ? "stale-edge" : "stale-focus";
+    return { url: L.url, kind, shown: L.lensId };
   }
   return { url: S.photo.originalUrl, kind: "original" };
 }
@@ -465,7 +483,7 @@ function placeMark() {
   m.classList.toggle("on", inside);
   m.style.left = x + "px"; m.style.top = y + "px";
   const P = S.prev[S.lensId];
-  const solid = P && eq(P.focus, S.focus) && !(S.run && S.run.kind === "preview" && !eq(S.run.focus, S.focus)) && !S.pvTimer && !S.pendingPrev;
+  const solid = P && eq(P.focus, S.focus) && P.edge === S.edge && !(S.run && S.run.kind === "preview" && !(eq(S.run.focus, S.focus) && S.run.edge === S.edge)) && !S.pvTimer && !S.pendingPrev;
   m.classList.toggle("dashed", !solid);
 }
 /* field rings: 0.3 and 0.8 of the way from the frame centre to the corner, drawn through the same mapping */
@@ -501,7 +519,7 @@ function buildRack() {
   rack.querySelectorAll(".lens").forEach((b) => { const el = b.querySelector(".lay"); layoutSvg(b.dataset.id).then((svg) => { if (svg) el.innerHTML = svg; }); });
   updateRail();
 }
-/* Optical layout drawing, one static file per lens: web/lenses/lens<id>.svg, made offline by scripts/s36/make_lens_layouts.py.
+/* Optical layout drawing, one static file per lens: web/lenses/lens<id>.svg, made offline by a generator script in the development repository.
    Inlined (not <img>) so its currentColor follows the card colour. A lens without a file shows nothing. */
 const LAYOUTS = {};
 /* defence in depth before innerHTML: the file must parse as an svg and hold no script, foreignObject, link or on* attribute */
@@ -530,11 +548,11 @@ function layoutSvg(id) {
 }
 function lensWord(id) {
   const r = S.run;
-  if (r && r.lensId === id && r.kind === "preview" && eq(r.focus, S.focus)) return fmt("S-LENS-RENDERING");
+  if (r && r.lensId === id && r.kind === "preview" && eq(r.focus, S.focus) && r.edge === S.edge) return fmt("S-LENS-RENDERING");
   const F = S.full[id];
-  if (F && eq(F.focus, S.focus)) { const px = Math.max(F.w, F.h); return F.scale >= 0.999 ? fmt("S-LENS-FULL") : fmt("S-LENS-REDUCED", { px }); }
+  if (F && eq(F.focus, S.focus) && F.edge === S.edge) { const px = Math.max(F.w, F.h); return F.scale >= 0.999 ? fmt("S-LENS-FULL") : fmt("S-LENS-REDUCED", { px }); }
   const P = S.prev[id];
-  if (P && eq(P.focus, S.focus)) return fmt("S-LENS-PREVIEW");
+  if (P && eq(P.focus, S.focus) && P.edge === S.edge) return fmt("S-LENS-PREVIEW");
   return "";
 }
 function updateRail() {
@@ -556,6 +574,8 @@ function updateRail() {
   const fb = $("fset"); fb.disabled = !S.photo; fb.setAttribute("aria-pressed", String(S.armed));
   if (S.armed && S.focus) fs.textContent = plain("S-FOCUS-REPICK"); /* choosing a new spot: the old distance stays until the click */
   document.body.classList.toggle("nofocus", !!S.photo && !S.focus);
+  const es = $("edge"); es.disabled = !S.photo; es.setAttribute("aria-checked", String(S.edge));
+  $("edgeval").textContent = STR[S.edge ? "S-ON" : "S-OFF"];
   updateExport();
 }
 /* --- the focus button: arms ONE focus pick; nothing else ever sets the focus by a plain click --- */
@@ -569,7 +589,7 @@ function armEvent(ev) { const t = FOC.next(S.armed, ev, !!S.photo); setArmed(t.a
 /* --- status line --- */
 /* a run's expected time is fixed when it starts (a full size turned into an export keeps it, so the bar never jumps back) */
 function stampRun(run, size) {
-  run.key = PROG.runKey(run.kind, size); run.exp = PROG.expectedFor(S.learned, run.key); run.frac = 0; run.ph = 0;
+  run.key = PROG.runKey(run.kind, size, run.exact ? null : S.engine); run.exp = PROG.expectedFor(S.learned, run.key); run.frac = 0; run.ph = 0;
   return run;
 }
 const runSecs = (r) => (now() - r.t0) / 1000;
@@ -600,6 +620,12 @@ function messageHtml() {
   const busy = !!S.run || (S.autoAt && S.autoAt > now()); /* a run, or the countdown to the automatic full size, keeps its own text */
   return { h: busy ? hint + esc(STR["S-JOIN"]) + m.h : hint };
 }
+/* the time of the newest render held for the current lens and focus, or null: {kind, s, px, cpu, n} */
+function shownTook() {
+  let t = null;
+  for (const r of [S.prev[S.lensId], S.full[S.lensId]]) if (r && r.took && eq(r.focus, S.focus) && r.edge === S.edge && !(t && t.n > r.took.n)) t = r.took;
+  return t;
+}
 function baseMessage() {
   if (S.problem) return { h: problemIcon() + S.problem, problem: true };
   const r = S.run;
@@ -615,18 +641,20 @@ function baseMessage() {
     return { h };
   }
   if (S.autoAt && S.autoAt > now()) return { h: fmt("S-FS-COUNTDOWN", { n: PROG.countdown(S.autoAt - now()) }) };
-  const R = sr();
+  const R = fullMatch(); /* only the full size of this lens and focus says something about its size */
   if (R && R.reducedBy === "lens-limit") return { h: fmt("S-FS-LENSLIMIT", { px: Math.max(R.w, R.h) }) }; /* outranks TOOSMALL */
   if (LIM.memoryReduced(R, memMax())) return { h: fmt("S-FS-MEMSMALL", { px: Math.max(R.w, R.h) }) };
   if (R && R.scale < 0.999 && Math.max(R.w, R.h) < 4096) return { h: fmt(memMax() ? "S-FS-TOOSMALL-MEM" : "S-FS-TOOSMALL") };
   if (R && R.reducedBy === "memory-cap") return { h: fmt("S-FS-CAPHINT") };
   if (S.noFullAsset) return { h: fmt("S-DEMO-NOFULL") };
-  if (S.fsNoFit && !R) return { h: fmt("S-FS-PRESSF") };
+  if (S.fsNoFit === [S.lensId, S.focus, S.edge].join() && !R) return { h: fmt("S-FS-PRESSF") };
   if (S.rings) return { h: fmt("S-RINGS-ON") };
   if (S.photo && !S.focus) return { h: fmt(S.missed ? "S-FOCUS-PRESS-FIRST" : "S-FOCUS-PRESS") };
-  if (S.took) {
-    if (S.took.kind === "full" && S.took.px) return { h: fmt("S-FS-READY-REDUCED", { px: S.took.px, s: secs(S.took.s) }) };
-    return { h: fmt(S.took.kind === "full" ? "S-FS-READY" : "S-PREVIEW-TOOK", { s: secs(S.took.s) }) };
+  const t = shownTook();
+  if (t) {
+    if (t.kind === "full" && t.px) return { h: fmt(t.cpu ? "S-FS-READY-REDUCED-CPU" : "S-FS-READY-REDUCED", { px: t.px, s: secs(t.s) }) };
+    const id = t.kind === "full" ? (t.cpu ? "S-FS-READY-CPU" : "S-FS-READY") : (t.cpu ? "S-PREVIEW-TOOK-CPU" : "S-PREVIEW-TOOK");
+    return { h: fmt(id, { s: secs(t.s) }) };
   }
   return { h: "" };
 }
@@ -646,7 +674,7 @@ function gradeHtml() {
 }
 function staleHtml(p) {
   if (p.kind === "stale-lens") return fmt("S-GRADE-STALE-LENS", LENSTAG.staleParams(lensById(p.shown), lens()));
-  return fmt("S-GRADE-STALE-FOCUS");
+  return fmt(p.kind === "stale-edge" ? "S-GRADE-STALE-EDGE" : "S-GRADE-STALE-FOCUS");
 }
 function updateStatus() {
   $("grade").innerHTML = gradeHtml();
@@ -763,7 +791,9 @@ function updateExport() {
   $("xedge").innerHTML = fmt("S-X-LONGEDGE", { px: longEdge() }) + (memMax() && !lim ? "<br>" + fmt("S-X-MEMLIMIT", { px: memMax() }) : "");
   const held = S.photo && S.focus && heldForExport();
   let hh = fmt(held ? "S-X-HELD" : "S-X-NEW");
-  if (srStale() === "focus" || (S.photo && S.focus && pickPicture() && pickPicture().kind.indexOf("stale") === 0)) hh += " " + fmt("S-X-STALE");
+  const shown = S.photo && S.focus ? pickPicture() : null;
+  if (shown && shown.kind === "stale-edge") hh += " " + fmt("S-GRADE-STALE-EDGE");
+  else if (srStale() === "focus" || (shown && shown.kind.indexOf("stale") === 0)) hh += " " + fmt("S-X-STALE");
   $("xheld").innerHTML = hh;
   $("xcancel").title = plain("T-XCANCEL-FORM"); $("xgo").title = plain("T-XGO");
   $("xrows").querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", () => {
@@ -795,21 +825,22 @@ async function doExport() {
   };
   if (heldForExport()) { row.state = "running"; row.saving = true; updateExport(); await saveIt(fullMatch().jobId); return; }
   const r = S.run;
-  if (r && r.kind === "full" && r.lensId === S.lensId && eq(r.focus, S.focus) && r.jobId != null && !r.stopReq) {
+  if (r && r.kind === "full" && r.lensId === S.lensId && eq(r.focus, S.focus) && r.edge === S.edge && r.jobId != null && !r.stopReq) {
     try { await B.protect(r.jobId); } catch (e) { /* fall through to queue */ }
     r.kind = "export"; r.bg = false; r.row = row; r.exportSize = size; updateExport(); updateStatus(); return;
   }
   /* a new protected job; it pre-empts a running preview or view, which is re-queued */
-  if (r && r.kind !== "export") { S.pendingPrev = r.kind === "preview" || S.pendingPrev; if (r.kind === "full") S.pendingFull = { size: "full" }; requestStop(r); S.pendingExport = { row, size, exact, lensId: S.lensId, focus: S.focus.slice() }; }
-  else if (r) { S.pendingExport = { row, size, exact, lensId: S.lensId, focus: S.focus.slice() }; }
-  else startExportJob({ row, size, exact, lensId: S.lensId, focus: S.focus.slice() });
+  if (r && r.kind !== "export") { S.pendingPrev = r.kind === "preview" || S.pendingPrev; if (r.kind === "full") S.pendingFull = { size: "full" }; requestStop(r); S.pendingExport = { row, size, exact, lensId: S.lensId, focus: S.focus.slice(), edge: S.edge }; }
+  else if (r) { S.pendingExport = { row, size, exact, lensId: S.lensId, focus: S.focus.slice(), edge: S.edge }; }
+  else startExportJob({ row, size, exact, lensId: S.lensId, focus: S.focus.slice(), edge: S.edge });
   updateExport(); updateStatus();
 }
 function startExportJob(x, prev) {
   S.pendingExport = null;
-  const run = PROG.inherit(stampRun({ kind: "export", jobId: null, lensId: x.lensId, focus: x.focus, t0: now(), row: x.row, exportSize: x.size, stage: "prepare" }, x.size), prev);
+  const run = PROG.inherit(stampRun({ kind: "export", jobId: null, lensId: x.lensId, focus: x.focus, edge: x.edge, t0: now(), row: x.row, exportSize: x.size, stage: "prepare" }, x.size), prev);
   S.run = run;
-  B.startFullSize({ imageId: S.photo.imageId, lensId: x.lensId, focusXY: x.focus, size: x.size, exact: x.exact, forExport: true }).then((r) => {
+  /* a request names the edge lights setting only when it is off: on is the bridge's default */
+  B.startFullSize({ imageId: S.photo.imageId, lensId: x.lensId, focusXY: x.focus, size: x.size, exact: x.exact, forExport: true, ...(x.edge === false && { edgeLights: false }) }).then((r) => {
     if (!r || r.error || r.jobId == null) {   /* a refused start (e.g. a retry size the bridge rejects): end the row, say why */
       x.row.state = "failed"; jobEnded(run); showError({ kind: (r && r.error) || "internal" }); updateExport(); updateStatus(); return;
     }
@@ -882,8 +913,30 @@ async function loadLenses() {
 function selectLens(id) {
   if (id === S.lensId || !lensById(id)) return;
   userAction(); S.lensId = id; S.autoOff = false; S.noFit = ""; clampXsize();
-  const P = S.prev[id];
-  if (S.photo && S.focus && !(P && eq(P.focus, S.focus))) schedulePreview(0); else scheduleAuto();
+  const P = S.prev[id], r = S.run;
+  const mine = r && !r.stopReq && r.kind !== "export" && r.lensId === id && eq(r.focus, S.focus) && r.edge === S.edge; /* this lens's render is still running */
+  if (S.photo && S.focus && !mine && !(P && eq(P.focus, S.focus) && P.edge === S.edge)) schedulePreview(0);
+  else {
+    /* nothing to start for this lens: drop what an earlier switch queued, and stop another lens's render (never an export) */
+    clearTimeout(S.pvTimer); S.pvTimer = 0; S.pendingPrev = false; S.pendingFull = null;
+    if (r && r.kind !== "export" && r.lensId !== id) requestStop(r);
+    scheduleAuto();
+  }
+  drawAll();
+}
+/* The Edge lights switch. Like a lens switch: a held preview that matches is shown at once, else the preview is made
+   again. A preview or full size made with the other setting is stopped; an export keeps the setting it started with. */
+function setEdge(on) {
+  if (on === S.edge) return;
+  userAction(); S.edge = on; S.autoOff = false; S.noFit = "";
+  if (!on) logLine(fmt("S-LOG-EDGE-OFF"));
+  S.pendingFull = null;
+  const r = S.run, P = S.prev[S.lensId];
+  if (r && r.kind !== "export" && r.edge !== on) requestStop(r);
+  if (S.photo && S.focus) {
+    if (!(P && eq(P.focus, S.focus) && P.edge === on)) schedulePreview(400);
+    else { clearTimeout(S.pvTimer); S.pvTimer = 0; S.pendingPrev = false; scheduleAuto(); }
+  }
   drawAll();
 }
 function schedulePreview(delay) {
@@ -905,9 +958,9 @@ function requestPreview() {
 }
 function startPreviewNow(exact) {
   S.pendingPrev = false;
-  const run = stampRun({ kind: "preview", jobId: null, lensId: S.lensId, focus: S.focus.slice(), t0: now(), stage: "read-photo", exact: !!exact });
+  const run = stampRun({ kind: "preview", jobId: null, lensId: S.lensId, focus: S.focus.slice(), edge: S.edge, t0: now(), stage: "read-photo", exact: !!exact });
   S.run = run;
-  const req = { imageId: S.photo.imageId, lensId: run.lensId, focusXY: run.focus };
+  const req = { imageId: S.photo.imageId, lensId: run.lensId, focusXY: run.focus, ...(run.edge === false && { edgeLights: false }) };
   if (exact) req.exact = true;
   B.startPreview(req).then((r) => { run.jobId = r.jobId; if (run.cancelNow) B.cancel(run.jobId).catch(() => {}); })
     .catch((e) => { jobEnded(run); showError({ kind: "internal", exc: (e && e.name) || "Error" }); });
@@ -922,9 +975,9 @@ function startFull(size, exact) {
 }
 function startFullNow(size, exact, prev) {
   S.pendingFull = null; S.fsNoFit = false; S.noFullAsset = false;
-  const run = PROG.inherit(stampRun({ kind: "full", jobId: null, lensId: S.lensId, focus: S.focus.slice(), t0: now(), stage: "read-photo", size, exact: !!exact, bg: size === "auto" }, size), prev);
+  const run = PROG.inherit(stampRun({ kind: "full", jobId: null, lensId: S.lensId, focus: S.focus.slice(), edge: S.edge, t0: now(), stage: "read-photo", size, exact: !!exact, bg: size === "auto" }, size), prev);
   S.run = run;
-  B.startFullSize({ imageId: S.photo.imageId, lensId: run.lensId, focusXY: run.focus, size, exact: !!exact, forExport: false }).then((r) => {
+  B.startFullSize({ imageId: S.photo.imageId, lensId: run.lensId, focusXY: run.focus, size, exact: !!exact, forExport: false, ...(run.edge === false && { edgeLights: false }) }).then((r) => {
     if (r && r.error) { refused(run); jobEnded(run); showError({ kind: r.error }); updateStatus(); return; }
     if (!r || r.jobId == null) {
       refused(run); jobEnded(run);
@@ -937,13 +990,13 @@ function startFullNow(size, exact, prev) {
 }
 /* An automatic full size that failed (run.bg, kept by its retries). Call before anything that schedules the next automatic
    start, or the countdown repeats for ever. A stopped or replaced run is not a failure. */
-function refused(run) { if (run.bg && !run.stopReq) { S.fsNoFit = true; S.noFit = [run.lensId, run.focus].join(); } }
+function refused(run) { if (run.bg && !run.stopReq) S.fsNoFit = S.noFit = [run.lensId, run.focus, run.edge].join(); }
 function scheduleAuto() {
   cancelAuto();
   if (S.fmode !== "auto" || S.autoOff || !S.photo || !S.focus || S.run) return;
   if (fullMatch() || S.pendingPrev || S.pvTimer) return;
-  if (S.noFit === [S.lensId, S.focus].join()) return; /* already refused: the status says to press F */
-  const P = S.prev[S.lensId]; if (!(P && eq(P.focus, S.focus))) return;
+  if (S.noFit === [S.lensId, S.focus, S.edge].join()) return; /* already refused: the status says to press F */
+  const P = S.prev[S.lensId]; if (!(P && eq(P.focus, S.focus) && P.edge === S.edge)) return;
   S.autoAt = now() + 3000; /* the status line counts down to it (3, 2, 1) */
   S.autoTimer = setTimeout(() => { S.autoAt = 0; if (!S.run && !fullMatch()) startFull("auto"); else updateStatus(); }, 3000);
 }
@@ -977,35 +1030,46 @@ function showError(e) {
   logLine(internal ? fmt("S-LOG-ERR-INTERNAL", { exc: e.exc || "Error" }) : S.problem); updateStatus();
 }
 
+/* why the CPU stood in for the GPU: the Notes line for each engineReason */
+const CPU_LINE = { "no-mlx": "S-LOG-CPU-NOMLX", "no-metal": "S-LOG-CPU-NOMETAL", memory: "S-LOG-CPU-MEMORY",
+  "gpu-error": "S-LOG-CPU-FAILED", "gpu-died": "S-LOG-CPU-FAILED", forced: "S-LOG-CPU-FORCED" };
 async function onDone(evt, run) {
   const kind = evt.kind || run.kind;
   const elapsed = evt.elapsedS != null ? evt.elapsedS : (now() - run.t0) / 1000;
+  if (evt.settings && evt.settings.engine) S.engine = PROG.noteEngine(run, S.learned, evt.settings.engine, S.engine);
   if (run.stopReq && run.kind !== "export") { jobEnded(run); return; } /* cached, not shown */
   /* only a real finish teaches the expected time (stopped, cancelled, failed and demo-without-pixels runs do not) */
-  const learnIt = () => { if (!run.stopReq) { PROG.learnFrom(S.learned, run.key, evt.elapsedS, runSecs(run)); S.barDone = now() + 250; setTimeout(updateStatus, 260); } };
+  const learnIt = () => { if (!run.stopReq) { if (!run.mixed) PROG.learnFrom(S.learned, run.key, evt.elapsedS, runSecs(run)); S.barDone = now() + 250; setTimeout(updateStatus, 260); } };
+  /* the CPU stood in for the GPU (the demo and the exact engine send no reason) */
+  const st = evt.settings || {}, cpu = st.engine === "tiled" && !!st.engineReason;
+  const sayCpu = () => { /* each sentence once per session */
+    const id = cpu && CPU_LINE[st.engineReason];
+    if (id && !S.cpuSaid.has(id)) { S.cpuSaid.add(id); logLine(fmt(id)); }
+  };
   if (run.kind === "preview") {
-    learnIt();
+    learnIt(); sayCpu();
     if (evt.imageUrl) {
-      const entry = { url: evt.imageUrl, focus: run.focus, lensId: run.lensId, w: evt.w, h: evt.h };
+      const entry = { url: evt.imageUrl, focus: run.focus, edge: run.edge, lensId: run.lensId, w: evt.w, h: evt.h,
+        took: { kind: "preview", s: elapsed, cpu, n: ++S.tookN } };
       try { await loadImg(evt.imageUrl); } catch (e) { /* show anyway */ }
       S.prev[run.lensId] = entry; S.lastPrev = entry;
     }
     if (evt.anchorM != null || evt.anchorM === null) S.anchor = { focus: run.focus, m: evt.anchorM };
-    S.took = { kind: "preview", s: elapsed };
     S.run = null; showPicture(); drawAll();
     afterEnd();
     return;
   }
   /* full size or export */
-  const R = { jobId: evt.jobId, lensId: run.lensId, focus: run.focus, w: evt.w, h: evt.h, scale: evt.scale != null ? evt.scale : 1,
+  const R = { jobId: evt.jobId, lensId: run.lensId, focus: run.focus, edge: run.edge, w: evt.w, h: evt.h, scale: evt.scale != null ? evt.scale : 1,
     anchorM: evt.anchorM, reducedBy: evt.reducedBy || null, settings: evt.settings || {}, elapsedS: elapsed };
   if (evt.demoNoFull || (!evt.w && !evt.h)) { S.noFullAsset = true; refused(run); S.run = null; afterEnd(); return; }
-  learnIt();
+  learnIt(); sayCpu();
   S.full[run.lensId] = R; S.lastFull = R;
   if (R.anchorM != null) S.anchor = { focus: run.focus, m: R.anchorM };
-  if (run.kind === "full") { S.took = { kind: "full", s: elapsed, px: R.reducedBy ? Math.max(R.w, R.h) : 0 }; S.lastFullTime = elapsed;
+  if (run.kind === "full") { const px = R.reducedBy ? Math.max(R.w, R.h) : 0; R.took = { kind: "full", s: elapsed, px, cpu, n: ++S.tookN }; S.lastFullTime = elapsed;
     /* the status line gives way to the next preview, so the result line is always kept in the log drawer */
-    logLine(S.took.px ? fmt("S-FS-TOOK-REDUCED", { px: S.took.px, s: secs(elapsed) }) : fmt("S-FS-TOOK", { s: secs(elapsed) })); }
+    logLine(px ? fmt(cpu ? "S-FS-TOOK-REDUCED-CPU" : "S-FS-TOOK-REDUCED", { px, s: secs(elapsed) })
+      : fmt(cpu ? "S-FS-TOOK-CPU" : "S-FS-TOOK", { s: secs(elapsed) })); }
   if (run.row && run.kind === "export") {
     S.run = null; /* save the held result */
     try {
@@ -1017,7 +1081,7 @@ async function onDone(evt, run) {
   }
   S.run = null;
   /* the "Rendered at N px" log line comes from the bridge's "reduced" note, once */
-  drawAll(); afterEnd({ lensId: run.lensId, focus: run.focus });
+  drawAll(); afterEnd({ lensId: run.lensId, focus: run.focus, edge: run.edge });
 }
 /* auto: a full-size or export render just finished for this lens and focus */
 function afterEnd(auto) {
@@ -1025,9 +1089,9 @@ function afterEnd(auto) {
   if (S.pendingPrev && S.photo && S.focus) { startPreviewNow(); return; }
   if (S.pendingFull) { const f = S.pendingFull; startFullNow(f.size); return; }
   /* the photo must not sit on the original (or an older picture) beside a finished render: make the preview for the same lens and focus */
-  if (auto && S.photo && S.focus && auto.lensId === S.lensId && eq(auto.focus, S.focus)) {
+  if (auto && S.photo && S.focus && auto.lensId === S.lensId && eq(auto.focus, S.focus) && auto.edge === S.edge) {
     const P = S.prev[S.lensId];
-    if (!(P && eq(P.focus, S.focus))) { startPreviewNow(); return; }
+    if (!(P && eq(P.focus, S.focus) && P.edge === S.edge)) { startPreviewNow(); return; }
   }
   updateAll(); updateRail(); placeMark(); scheduleAuto();
 }
@@ -1045,6 +1109,7 @@ function handleEvent(evt) {
   if (run.jobId == null && evt.jobId != null) run.jobId = evt.jobId;
   if (evt.jobId != null && run.jobId != null && evt.jobId !== run.jobId) return;
   if (evt.type === "progress") {
+    if (evt.engine) S.engine = PROG.noteEngine(run, S.learned, evt.engine, S.engine);
     run.stage = evt.stage || run.stage;
     run.ph = PROG.nextPhase(run.ph, run.stage, evt.step, evt.steps);
     if (evt.stage === "blur" && evt.steps) stepLog(run, evt.step, evt.steps);
@@ -1063,7 +1128,7 @@ function handleEvent(evt) {
       S.retried[run.jobId] = true;
       const was = run; S.run = null;
       /* the retry continues the same run (clock, expected time, bar floor, background flag) before its first status update */
-      if (was.kind === "export") startExportJob({ row: was.row, size: evt.suggestionPx, exact: false, lensId: was.lensId, focus: was.focus }, was);
+      if (was.kind === "export") startExportJob({ row: was.row, size: evt.suggestionPx, exact: false, edge: was.edge, lensId: was.lensId, focus: was.focus }, was);
       else startFullNow(evt.suggestionPx, false, was);
       if (S.run) S.run.retried = true;
       return;
@@ -1071,7 +1136,7 @@ function handleEvent(evt) {
     if (k === "tiled-refused" && !run.exact) {
       logLine(fmt("S-LOG-EXACT-RETRY")); S.run = null;
       if (run.kind === "preview") startPreviewNow(true); else if (run.kind === "full") { startFullNow(run.size, true); S.run.bg = run.bg; } /* run.size can be a retry's px */
-      else startExportJob({ row: run.row, size: run.exportSize, exact: true, lensId: run.lensId, focus: run.focus });
+      else startExportJob({ row: run.row, size: run.exportSize, exact: true, lensId: run.lensId, focus: run.focus, edge: run.edge });
       return;
     }
     if (run.row) run.row.state = "failed";
@@ -1103,8 +1168,8 @@ async function openPath(path) {
   if (S.run && S.run.kind !== "export") S.run = null;
   lastTap = null;
   S.photo = { imageId: r.imageId, name: r.name || base, w: r.w, h: r.h, originalUrl: r.originalUrl, memMaxPx: r.memMaxPx || 0 };
-  S.emptyMode = null; S.focus = null; S.depthM = undefined; S.anchor = null; S.autoOff = false; setArmed(false);
-  S.prev = {}; S.lastPrev = null; S.full = {}; S.lastFull = null; S.took = null; S.problem = null;
+  S.emptyMode = null; S.focus = null; S.depthM = undefined; S.anchor = null; S.autoOff = false; S.edge = true; setArmed(false);
+  S.prev = {}; S.lastPrev = null; S.full = {}; S.lastFull = null; S.problem = null;
   S.view = { z: 0, cx: 0.5, cy: 0.5 }; S.noFullAsset = false; S.fsNoFit = false; S.noFit = ""; S.pendingPrev = false; S.pendingFull = null; S.retried = {};
   tiles.clear(); failCount.clear(); deadJobs.clear(); S.pbox = null;
   document.title = S.photo.name;
@@ -1327,6 +1392,7 @@ function onKey(e) {
   const t = e.target;
   if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
   const k = e.key, meta = e.metaKey || e.ctrlKey;
+  if (k === " " && t && t.id === "edge") return; /* Space presses the focused switch */
   if (k === " ") { spaceDown = true; if (S.photo) e.preventDefault(); return; }
   if (k === "Shift" || k === "Meta" || k === "Control" || k === "Alt") return;
   const lower = k.length === 1 ? k.toLowerCase() : k;
@@ -1389,6 +1455,8 @@ function boot() {
   $("xopen").addEventListener("click", () => openExport(true));
   $("fset").addEventListener("click", (e) => { armEvent("button"); e.currentTarget.blur(); });
   $("fset").title = plain("T-SETFOCUS");
+  /* a mouse click leaves no focus ring behind; Return or Space keep the focus on the switch */
+  $("edge").addEventListener("click", (e) => { setEdge(!S.edge); if (e.detail) e.currentTarget.blur(); });
   $("xcancel").addEventListener("click", () => openExport(false));
   $("xgo").addEventListener("click", doExport);
   $("notes").addEventListener("click", () => toggleDrawer(!S.drawerOn));
@@ -1400,13 +1468,14 @@ function boot() {
   addEventListener("resize", layout);
   setInterval(() => { if (S.run) updateAll(); else if (S.autoAt || S.barDone > now()) updateStatus(); }, 100);
   S.stub = B.has("debugForce");
+  $("edgeblock").classList.toggle("hidden", S.stub); /* the demo's pictures are prepared */
   T0 = now();
   loadLenses().catch(() => {}).then(() => { layout(); updateEmpty(); });
   layout();
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => {
     document.body.classList.add("ready"); document.documentElement.dataset.ready = "1"; layout(); B.uiReady().catch(() => {});
   });
-  /* probe handle (scripts/s36/probe_window.py); only with the stub bridge */
+  /* probe handle for window tests; only with the stub bridge */
   if (S.stub) window.__app = { S, openPath, setFocus, arm: (on) => setArmed(on !== false), startFull, debugForce, layout, panTo, viewInfo, redraw: drawView };
 }
 

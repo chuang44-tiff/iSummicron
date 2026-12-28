@@ -239,7 +239,7 @@ def test_read_region_sentinels_are_invisible(monkeypatch, group, value):
     assert res1["A_F"][S].tobytes() == res0["A_F"][S].tobytes()
     assert res1["den"][S].tobytes() == res0["den"][S].tobytes()
     assert lin1.tobytes() == lin0.tobytes()
-    # stats identical (the Q-a array references alpha/dmap/img_lin are
+    # stats identical (the array references alpha/dmap/img_lin are
     # excluded; every scalar stat, the front_coverage/den/out/energy keys
     # included, must be identical):
     sc0 = {k: v for k, v in st0.items() if not isinstance(v, np.ndarray)}

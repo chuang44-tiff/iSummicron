@@ -1,18 +1,21 @@
 """In-process canonical bench via ``RenderOptions.canonical_bench``.
 
-SLOW (real HEIC + Core Image). ``render_image(canonical_bench(...))`` must
-reproduce the pinned CLI md5s (occlusion OFF / ON), surface non-zero diagnostics,
-plumb ``center_ssim`` (Q-a: ``== focus_fidelity['ssim_band']``), and ``return_linear``
-must not perturb the u8 output.
+SLOW (real HEIC + Core Image). The shared ``g1_render`` fixture (conftest) must
+reproduce the pinned md5 and surface non-zero diagnostics, with ``center_ssim``
+(``== focus_fidelity['ssim_band']``) and ``return_linear`` not perturbing the u8
+output. Occlusion on is checked at 512 px.
 """
 from __future__ import annotations
 
 import hashlib
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from summicron.render._bench import G1_FOCUS_XY, G1_IMAGE, G1_MD5, ON_MD5
+from summicron.render._bench import CANONICAL_FLAGS, G1_FOCUS_XY, G1_IMAGE, G1_MD5
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = ROOT / G1_IMAGE
@@ -25,28 +28,13 @@ def _md5(p: Path) -> str:
 
 
 def _skip_unless_ready():
-    import sys
-
     if not IMAGE.exists():
         pytest.skip(f"canonical image missing: {IMAGE}")
     if sys.platform != "darwin":
         pytest.skip("canonical bench needs macOS Core Image")
 
 
-@pytest.mark.parametrize(
-    "mode,expected", [("off", G1_MD5), ("on", ON_MD5)]
-)
-def test_canonical_bench_api_md5_and_diagnostics(tmp_path, mode, expected):
-    _skip_unless_ready()
-    from summicron.render.api import RenderOptions, render_image
-
-    out = tmp_path / "o.jpg"
-    opts = RenderOptions.canonical_bench(
-        IMAGE, G1_FOCUS_XY, out_path=out, occlusion_compositing=mode
-    )
-    res = render_image(opts)
-    assert out.exists() and res.output_path == out
-    assert _md5(out) == expected
+def _assert_diagnostics(res):
     assert res.diagnostics.bright_pixels_pct > 0.0
     assert res.diagnostics.alpha_mean > 0.0
     ff = res.diagnostics.focus_fidelity
@@ -55,17 +43,46 @@ def test_canonical_bench_api_md5_and_diagnostics(tmp_path, mode, expected):
     assert res.diagnostics.center_ssim == ff["ssim_band"]
 
 
-def test_canonical_bench_api_return_linear_keeps_u8_md5(tmp_path):
+@pytest.mark.pin
+def test_canonical_bench_api_md5_and_diagnostics(g1_render):
+    res = g1_render.result
+    assert g1_render.out.exists() and res.output_path == g1_render.out
+    assert _md5(g1_render.out) == G1_MD5
+    _assert_diagnostics(res)
+
+
+@pytest.mark.pin
+def test_canonical_bench_api_return_linear_keeps_u8_md5(g1_render):
+    assert g1_render.result.output_linear is not None
+    assert _md5(g1_render.out) == G1_MD5
+
+
+def test_canonical_bench_api_occlusion_on_diagnostics_and_cli_bytes(tmp_path):
+    """Occlusion on, 512 px: diagnostics are filled in and the API writes the
+    same bytes as the command line. The full-size pin of this mode is in
+    ``test_back_compat_canonical.py``."""
     _skip_unless_ready()
     from summicron.render.api import RenderOptions, render_image
 
-    out = tmp_path / "lin.jpg"
+    out = tmp_path / "api.jpg"
     opts = RenderOptions.canonical_bench(
-        IMAGE, G1_FOCUS_XY, out_path=out, return_linear=True
+        IMAGE, G1_FOCUS_XY, out_path=out, occlusion_compositing="on", downres=512
     )
     res = render_image(opts)
-    assert res.output_linear is not None
-    assert _md5(out) == G1_MD5
+    assert out.exists() and res.output_path == out
+    _assert_diagnostics(res)
+
+    flags = list(CANONICAL_FLAGS)
+    flags[flags.index("--downres") + 1] = "512"
+    cli = tmp_path / "cli.jpg"
+    subprocess.run(
+        [sys.executable, "-m", "summicron.render.convolve", "--image", str(IMAGE), *flags,
+         "--focus-xy", *(str(v) for v in G1_FOCUS_XY), "--occlusion-compositing", "on",
+         "--output", str(cli)],
+        check=True, capture_output=True, cwd=str(ROOT), timeout=900,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+    )
+    assert _md5(out) == _md5(cli)
 
 
 def test_canonical_bench_engine_is_reference():

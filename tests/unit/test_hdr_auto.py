@@ -1,4 +1,4 @@
-"""Rev 3 (section20): ``--hdr-source auto`` default + Run 7 audit fixes."""
+"""The ``--hdr-source auto`` default and its follow-up fixes."""
 from __future__ import annotations
 
 import io
@@ -223,7 +223,7 @@ def test_explicit_shadow_match_with_auto_resolving_none_is_value_error(tmp_path)
 # ---- audit fixes -------------------------------------------------------------------
 
 def test_bright_pass_auto_with_ci_tonemap_resolves_to_one(tmp_path):
-    """Run 7 fix 1: 'auto' threshold + tonemap resolving to ci -> 1.0."""
+    """'auto' threshold + tonemap resolving to ci -> 1.0."""
     cap, ps = _fakes()
     res, _ = _run(_opts(tmp_path, bright_pass_thresh="auto"), ps)
     assert cap["render"]["bright_thresh"] == 1.0
@@ -263,7 +263,7 @@ def test_monocular_error_text_is_collapsed_to_one_line():
 @pytest.mark.slow
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS HDR loader")
 def test_cli_gray_png_macos_bright_pass_auto_renders(tmp_path):
-    """Run 7 fix 1, real pipeline: flat gray PNG, explicit macos loader,
+    """Real pipeline: flat gray PNG, explicit macos loader,
     ``--bright-pass-thresh auto`` (tonemap resolves to ci) must render."""
     import os
     import subprocess

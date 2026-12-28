@@ -432,6 +432,6 @@ class TestDispatchSignatureParity:
         # (not strictly a bug, but a code-hygiene smell).
         assert not present_forbidden, (
             f"basis-path scatter retains legacy slab plumbing args: "
-            f"{present_forbidden}. Per spec § S2 the basis path collapses "
+            f"{present_forbidden}. The basis path collapses "
             f"the r-axis and should not need these."
         )

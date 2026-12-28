@@ -2,7 +2,7 @@
 
 For ``--engine gpu`` the hard stress rule is
 
-    (gpu error vs float64 truth) / (reference error vs the same truth) <= S33_STRESS_CEILING (8.5, set below)
+    (gpu error vs float64 truth) / (reference error vs the same truth) <= GPU_RATIO_CEILING (7.0, set below)
 
 on p99.9 of e, full frame AND the field-edge annulus (tiled stays 1.5). The
 per-pixel max (absolute e and its ratio) is PRINTED, never gated. The real-scene
@@ -33,13 +33,10 @@ from tests.unit.test_s33_tiled_stress_ratio import STRESS  # noqa: E402
 pytestmark = pytest.mark.gpu
 
 GPU_RATIO_CEILING = 7.0       # float32 spectra (supersedes the earlier 5.0); tiled is 1.5
-# this file's gate only (``GPU_RATIO_CEILING`` is also used elsewhere): was 7.0, worst today 7.97;
-# to be brought back down in the round after 0.6.0
-S33_STRESS_CEILING = 8.5
 
 
 def assert_gpu_stress(kw, ref5, got5, what):
-    """The hard gpu stress gate: p99.9 ratio <= S33_STRESS_CEILING, full frame and annulus.
+    """The hard gpu stress gate: p99.9 ratio <= GPU_RATIO_CEILING, full frame and annulus.
     weight_sum / delta_weight_sum / acc_alpha must be bit-equal. Prints the raw
     gpu numbers, the ratio table and the per-pixel max (not gated)."""
     for i, name in ((2, "weight_sum"), (3, "delta_weight_sum"), (4, "acc_alpha")):
@@ -49,8 +46,8 @@ def assert_gpu_stress(kw, ref5, got5, what):
     res = stress_ratio(kw, ref5, got5)
     print(f"[gpu-stress] {what}\n  raw Tier C: {tc}\n  vs truth: {format_ratio(res)}")
     for reg, v in res.items():
-        assert v["ratio"][1] <= S33_STRESS_CEILING, (
-            f"{what}: {reg} p99.9 ratio {v['ratio'][1]:.3g} > {S33_STRESS_CEILING}: "
+        assert v["ratio"][1] <= GPU_RATIO_CEILING, (
+            f"{what}: {reg} p99.9 ratio {v['ratio'][1]:.3g} > {GPU_RATIO_CEILING}: "
             f"{format_ratio(res)}")
     return res
 

@@ -18,9 +18,9 @@ TARGET_HW = (768, 576)
 @pytest.fixture(scope="module")
 def z_native() -> np.ndarray:
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     z = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
-    assert z is not None, "No depth aux image returned for IMG_6651."
+    assert z is not None, "No depth aux image returned for the test photo."
     return z
 
 
@@ -56,7 +56,7 @@ def test_g3_shape_dtype_meters_range(z_native):
 def test_g4_monotonicity_spot_check():
     """raw[i] > raw[j]  =>  depth_m[i] < depth_m[j] (higher raw = nearer = smaller meters)."""
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     import pillow_heif
     heif = pillow_heif.open_heif(str(HEIC), convert_hdr_to_8bit=False)
     di = heif.info["depth_images"][0]

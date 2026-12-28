@@ -29,20 +29,20 @@ tests/
 pytest tests/unit/ tests/adversarial/ tests/correctness/ -v -m "not slow"
 ```
 
-**FULL** (section end or Team Lead override):
+**FULL** (before a release or on request):
 ```bash
 pytest tests/ -v
 ```
 
-FULL includes `slow`-marked tests that load Depth Anything 3 Base onto MPS or touch the real NAS corpus subset. Slow tests must skip gracefully if weights are not cached (first run on a cold machine should not be a false failure).
+FULL includes `slow`-marked tests that load Depth Anything 3 Base onto MPS or large local data. Slow tests must skip gracefully if weights are not cached (first run on a cold machine should not be a false failure).
 
 ## xfail lifecycle
 
-Adversarial agent writes failing tests as `@pytest.mark.xfail(reason="BUG: ...")`. Coder fixes the underlying bug and removes the xfail marker in the next round. Team Lead tracks open vs resolved count in the TLDR report. Section cannot PASS with unresolved xfails unless Team Lead explicitly defers with a documented reason.
+A reviewer writes failing tests as `@pytest.mark.xfail(reason="BUG: ...")`. The author fixes the underlying bug and removes the xfail marker in the next round. Open and resolved counts are tracked. A change cannot pass with unresolved xfails unless it is explicitly deferred with a documented reason.
 
 ## "Tests that only fit the synthetic fixture" rule
 
-Every test using a hand-built kernel / synthetic blob / hand-written `.npz` must also assert an invariant that would catch a real algorithm bug (energy conservation, rotation invariance, bin addressing). Tests that only prove "my synthetic fixture round-trips through my synthetic pipeline" are rejected by the Auditor.
+Every test using a hand-built kernel / synthetic blob / hand-written `.npz` must also assert an invariant that would catch a real algorithm bug (energy conservation, rotation invariance, bin addressing). Tests that only prove "my synthetic fixture round-trips through my synthetic pipeline" are rejected in review.
 
 ## Related
 

@@ -13,7 +13,7 @@ shows the LiDAR depth at the tap with a co-planar warning, and prints the
 canonical bench command with `--focus-xy` baked in — ready to copy into a
 shell.
 
-**Built 2026-04-19 (P1.10).** Motivation: every round P1.5 → P1.9.1 shipped
+**Built 2026-04-19.** Motivation: several rounds in a row shipped
 correct renderer improvements that were undermined by the user picking the
 wrong pixel or the wrong axis. The picker kills that failure mode: what you
 click is what the renderer sees.
@@ -22,7 +22,7 @@ click is what the renderer sees.
 
 ```bash
 conda run -n isummicron python -m summicron.tools.anchor_picker \
-  --image iphoneImage/IMG_6651.HEIC
+  --image iphoneImage/Demo_input.HEIC
 ```
 
 A window opens. Click on the subject. Each click:
@@ -42,10 +42,10 @@ tap=(0.5000,0.7500) depth_center=0.462m IQR=0.001m annulus=0.464m
 WARN: co-planar surface (center≈annulus); subject may not isolate
 
 conda run -n isummicron python -m summicron.render.convolve \
-  --image iphoneImage/IMG_6651.HEIC \
+  --image iphoneImage/Demo_input.HEIC \
   --depth-source lidar --depth-scale 10 --downres 2048 --hdr-source macos \
   --focus-xy 0.5000 0.7500 \
-  --output runs/vibe_bench/IMG_6651_bench.jpg
+  --output runs/vibe_bench/bench_pick.jpg
 ```
 
 Interpreting the fields:
@@ -64,7 +64,7 @@ Interpreting the fields:
 | Flag | Default | Purpose |
 |---|---|---|
 | `--image PATH` | required | HEIC / JPEG / PNG. HEIC gets EXIF auto-applied by `pillow_heif`. |
-| `--depth-source` | `lidar` | `lidar` reads Portrait HEIC LiDAR aux. `monocular` runs Depth Anything V2 with `FAR_M=1.0`. (`none` choice removed in P1.10.2 Cut 5.) |
+| `--depth-source` | `lidar` | `lidar` reads Portrait HEIC LiDAR aux. `monocular` runs Depth Anything V2 with `FAR_M=1.0`. (The `none` choice was removed.) |
 | `--tensor PATH` | canonical | Documentation only — the picker does not render; the tensor path is just substituted into the emitted command. |
 | `--no-show` | off | Skip `plt.show()` and exit immediately. Used by tests; prints a placeholder command. |
 
@@ -124,8 +124,7 @@ conda run -n isummicron python -m pytest tests/unit/tools/ tests/adversarial/too
 ```
 
 Expected: all tests pass in a few seconds. Any xfails are
-documented tracking debt (see (dev-only planning doc, not shipped)
-§ Carry-forward items).
+documented tracking debt.
 
 ### Architecture
 
@@ -139,9 +138,6 @@ documented tracking debt (see (dev-only planning doc, not shipped)
 
 ### Further reading
 
-- **Locked spec:** (dev-only planning doc, not shipped)
-- **Round TLDR:** (dev-only planning doc, not shipped)
-- **Real-data probe:** (dev-only planning doc, not shipped)
 - **Canonical bench command spec:** `runs/vibe_bench/README.md`
 - **Why this round exists:** repeated anchor-selection failures on
   near-coplanar subjects (for example a stuffed animal in front of a sofa)

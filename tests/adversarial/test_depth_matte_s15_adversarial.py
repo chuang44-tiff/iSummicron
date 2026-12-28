@@ -1,4 +1,4 @@
-"""Adversarial probes for section15 Track A (matte correction + staircase smoothing)."""
+"""Adversarial probes for matte correction + staircase smoothing."""
 from __future__ import annotations
 
 import warnings

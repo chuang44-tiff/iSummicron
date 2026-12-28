@@ -1,4 +1,4 @@
-/* Every user-visible sentence lives here (design brief section 5).
+/* Every user-visible sentence lives here.
    {name} marks a parameter. A parameter followed by " mm", " m", " s", " px" or " %"
    is rendered as a numeral with a quiet unit (see fmt() in app.js). */
 "use strict";
@@ -22,6 +22,11 @@ window.STR = {
   "T-SETFOCUS": "Press this or the A key, then click what should be sharp (A)",
   "S-FOCUS-NODEPTH": "No depth reading at this point.",
   "S-FOCUS-USED": "Focus used",
+  "S-EDGE": "Edge lights",
+  "S-EDGE-HINT": "Turn off if a chain, a ring or wet hair gets blurred.",
+  "S-ON": "On",
+  "S-OFF": "Off",
+  "S-LOG-EDGE-OFF": "Edge lights off.",
   "S-LENS-APERTURE": "Aperture shape assumed.",
   "S-LENS-FRAMING": "Framing unchanged.",
   "S-LENS-FULL": "Full size",
@@ -37,6 +42,7 @@ window.STR = {
   "S-GRADE-REDUCED": "Rendered at {px} px, {pct} % of full size.",
   "S-GRADE-LOADING": "Loading full-size pixels…",
   "S-GRADE-STALE-FOCUS": "Shows the previous focus point.",
+  "S-GRADE-STALE-EDGE": "Shows the previous edge lights setting.",
   "S-GRADE-STALE-LENS": "Shows {shown} mm{shownTag}. {wanted} mm{wantedTag} is rendering.",
   "S-FS-PRESSF": "Full size not rendered. Press F.",
   "S-FS-CAP": "{px} px render (memory), {pct} % of full size",
@@ -46,9 +52,14 @@ window.STR = {
   "S-FS-TOOSMALL": "Too small to judge blur shape. Press F for full size.",
   "S-FS-TOOK": "Full size in {s} s",
   "S-FS-TOOK-REDUCED": "{px} px render in {s} s",
+  "S-FS-TOOK-CPU": "Full size in {s} s, on the CPU",
+  "S-FS-TOOK-REDUCED-CPU": "{px} px render in {s} s, on the CPU",
   "S-FS-READY": "Full size ready, {s} s. Zoom in to see the blur.",
   "S-FS-READY-REDUCED": "{px} px render in {s} s. Zoom in to see the blur.",
-  "S-PREVIEW-TOOK": "Preview in {s} s",
+  "S-FS-READY-CPU": "Full size ready, {s} s, on the CPU. Zoom in to see the blur.",
+  "S-FS-READY-REDUCED-CPU": "{px} px render in {s} s, on the CPU. Zoom in to see the blur.",
+  "S-PREVIEW-TOOK": "Preview took {s} s",
+  "S-PREVIEW-TOOK-CPU": "Preview took {s} s, on the CPU",
   "S-ZOOM-FIT": "Fit",
   "S-ZOOM-PCT": "{z} %",
   "S-ZOOM-MINUS": "−",
@@ -57,7 +68,7 @@ window.STR = {
   "S-ZOOM-RENDERPX": "{k}× render pixels",
   "S-RINGS-ON": "Rings at 0.3 and 0.8 of the way to the corner",
 
-  /* progress line (RULINGS 2026-12-05): phase words, time left; step counts go to the Notes drawer only */
+  /* progress line: phase words, time left; step counts go to the Notes drawer only */
   "ST-PH-read": "Reading photo",
   "ST-PH-back": "Blurring background",
   "ST-PH-front": "Blurring foreground",
@@ -81,6 +92,11 @@ window.STR = {
   "S-LOG-sdr": "Standard-range photo.",
   "S-LOG-engine-fast": "Fast engine.",
   "S-LOG-engine-exact": "Exact engine.",
+  "S-LOG-CPU-NOMLX": "The GPU could not be used: a needed component is missing. Used the CPU.",
+  "S-LOG-CPU-NOMETAL": "The GPU could not be used: this Mac has no supported GPU. Used the CPU.",
+  "S-LOG-CPU-MEMORY": "The GPU could not be used: not enough memory. Used the CPU.",
+  "S-LOG-CPU-FAILED": "The GPU render failed. Used the CPU.",
+  "S-LOG-CPU-FORCED": "Set to use the CPU.",
   "S-LOG-REDUCED": "Rendered at {px} px (memory limit).",
   "S-NOTE-LENSLIMIT": "Rendered at {px} px (lens limit).",
   "S-LOG-EXACT-RETRY": "Fast engine not available for this render; used the exact engine.",
@@ -141,7 +157,7 @@ window.STR = {
   "T-KEYS": "Keys (?)",
   "T-STOP-EXPORT": "Cancel this export",
 
-  /* key sheet (section 4) */
+  /* key sheet */
   "K-TITLE": "Keys",
   "K-ROWS": [
     ["⌘O", "Open photo"],

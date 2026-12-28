@@ -38,8 +38,8 @@ def test_load_hdr_heic_returns_float32_3ch():
 @pytest.mark.parametrize(
     "fixture",
     [
-        pytest.param(HDR_FIXTURE, id="IMG_6651"),
-        pytest.param(HDR_FIXTURE_6915, id="IMG_6915"),
+        pytest.param(HDR_FIXTURE, id="hdr-photo"),
+        pytest.param(HDR_FIXTURE_6915, id="bench-photo"),
     ],
 )
 def test_load_hdr_heic_matches_load_image_shape(fixture):
@@ -67,6 +67,6 @@ def test_load_hdr_heic_max_exceeds_one():
     # a test photo, the premise of this loader is invalid.
     assert result.max() > 1.001, (
         f"HDR max {result.max():.4f} did not exceed 1.0; "
-        "expandToHDR did not recover HDR content on IMG_6651."
+        "expandToHDR did not recover HDR content on the test photo."
     )
     assert np.isfinite(result).all()

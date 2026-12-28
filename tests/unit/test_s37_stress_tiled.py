@@ -235,7 +235,7 @@ def test_planted_parity_control_gather():
     ref = (ref5[0] + ref5[1]).astype(np.float32)
     good = T._err(ref, sum(T.truth_gather_s37(kw, box_parity="odd")), None)[1]
     bad = T._err(ref, sum(T.truth_gather_s37(kw, box_parity="legacy")), None)[1]
-    print(f"[s37-control] parity: aware {good:.3g} legacy-truth {bad:.3g} ratio {bad / good:.3g}")
+    print(f"[control] parity: aware {good:.3g} legacy-truth {bad:.3g} ratio {bad / good:.3g}")
     assert bad > 10.0 * good, (good, bad)
 
 
@@ -247,7 +247,7 @@ def test_planted_weight_control_gather():
     good = T._err(ref, sum(T.truth_gather_s37(kw, box_parity="odd")), None)[1]
     kwl = dict(kw, slab_w=cv.compute_slab_weights(depth, t["object_distances_m"]))
     bad = T._err(ref, sum(T.truth_gather_s37(kwl, box_parity="odd")), None)[1]
-    print(f"[s37-control] weights: aware {good:.3g} legacy-weight truth {bad:.3g} ratio {bad / good:.3g}")
+    print(f"[control] weights: aware {good:.3g} legacy-weight truth {bad:.3g} ratio {bad / good:.3g}")
     assert bad > 10.0 * good, (good, bad)
 
 
@@ -293,7 +293,7 @@ def test_planted_render_parity_and_weight_controls_front():
     for label, (bb, bp) in {"parity": ("tent", "legacy"), "weights": ("legacy", "odd")}.items():
         bad = T.truth_render_s37(img, dict(t), back_blend=bb, box_parity=bp, **kw)
         b_full, b_edge = T._err(lin, bad, None)[1], T._err(lin, bad, ann)[1]
-        print(f"[s37-control] render {label}: aware ({g_full:.3g},{g_edge:.3g}) "
+        print(f"[control] render {label}: aware ({g_full:.3g},{g_edge:.3g}) "
               f"wrong ({b_full:.3g},{b_edge:.3g})")
         assert b_full > 10.0 * g_full and b_edge > 10.0 * g_edge, (label, g_full, g_edge, b_full, b_edge)
 
@@ -312,7 +312,7 @@ def test_sensitivity_truth_agreement(lens):
     truth = T.scene_truth(sc)
     ann = tol.annulus_mask(sc["h"], sc["w"])
     full, edge = T._err(ref, truth, None), T._err(ref, truth, ann)
-    print(f"[s37-stress] truth agreement lens {lens}: full (max,p99.9)=({full[0]:.3g},{full[1]:.3g}) "
+    print(f"[stress] truth agreement lens {lens}: full (max,p99.9)=({full[0]:.3g},{full[1]:.3g}) "
           f"edge=({edge[0]:.3g},{edge[1]:.3g})")
     assert full[1] <= T.REF_TRUTH_BOUND and edge[1] <= T.REF_TRUTH_BOUND, (
         f"STOP: reference vs truth p99.9 above {T.REF_TRUTH_BOUND:g}: {full} {edge}")
@@ -455,7 +455,7 @@ def test_precond_stress_scene_builders(lens, name):
 
 
 # ---------------------------------------------------------------------------
-# SLOW: the four tent rows (section 2.4(d))
+# SLOW: the four tent rows
 # ---------------------------------------------------------------------------
 
 @pytest.mark.slow

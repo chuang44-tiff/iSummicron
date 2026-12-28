@@ -221,6 +221,6 @@ def test_chroma_delta_safety_in_focus(chroma_fixture):
     # all live under the same delta guard at defocus=0.
     diff = np.abs(out_lin - img).max()
     assert diff < 0.05, (
-        f"{name}: max-abs-diff {diff:.4f} > 0.05 — S2 delta guard violated "
+        f"{name}: max-abs-diff {diff:.4f} > 0.05 — delta guard violated "
         f"under basis-default path"
     )

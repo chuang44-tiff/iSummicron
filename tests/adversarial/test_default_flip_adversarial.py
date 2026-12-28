@@ -1,4 +1,4 @@
-"""Run 6 default flip: adversarial edge cases around the ``auto`` resolution."""
+"""Default flip: adversarial edge cases around the ``auto`` resolution."""
 from __future__ import annotations
 
 import sys

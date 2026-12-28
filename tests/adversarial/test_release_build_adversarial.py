@@ -3,7 +3,7 @@
 Two halves:
 
 * Synthetic trees (always run): probe ``scripts/release/privacy_gate.py`` with
-  seeds the coder's self-test does not cover — the structural npz scan (zip and
+  seeds the gate's self-test does not cover — the structural npz scan (zip and
   npy slack, which no md5 pin can excuse), JSON / YAML decoded strings, the exact
   patent URL, draft markers, structured-dtype / UTF-16 / IPv6 encodings, a pin
   that does not match the tensor, the build script's own guards.
@@ -590,12 +590,14 @@ def test_overlay_disclaimer_and_lens_facts():
 
 @pytest.mark.skipif(not OVERLAY.is_dir(), reason="no overlay")
 def test_overlay_quickstart_command_matches_canonical_flags():
-    """The README quick-start flags equal summicron.render._bench.CANONICAL_FLAGS."""
+    """The quick-start flags in docs/usage.md equal summicron.render._bench.CANONICAL_FLAGS."""
     from summicron.render._bench import CANONICAL_FLAGS
 
-    rd = (OVERLAY / "README.md").read_text()
-    cmd = re.search(r"```bash\n(isummicron render[^\n]*)\n```", rd).group(1)
+    usage = (OVERLAY / "docs" / "usage.md").read_text()
+    try_it = usage.split("\n## Try it\n")[1].split("\n## ")[0]
+    cmd = re.search(r"```bash\n(isummicron render[^\n]*)\n```", try_it).group(1)
     toks = cmd.split()
+    assert toks[toks.index("--image") + 1] == f"iphoneImage/{dp.demo().input}"
     assert "--focus-xy" in toks and toks[toks.index("--focus-xy") + 1:][:2] == list(dp.demo().focus)
     i = toks.index(CANONICAL_FLAGS[0])
     assert tuple(toks[i:i + len(CANONICAL_FLAGS)]) == tuple(CANONICAL_FLAGS), cmd
@@ -1303,3 +1305,61 @@ def test_b8prep_stage_test_tree_tracks_the_shipped_files(tmp_path):
     assert r.returncode == 0, r.stderr
     ls = subprocess.run(["git", "ls-files"], cwd=w / "stage-test", capture_output=True, text=True).stdout.split()
     assert "summicron/_artifacts/psf_x.npz" in ls
+
+
+# ── synthetic: internal wording (P12). Seeds are assembled from pieces: this file ships too. ──
+def _wording(tmp: Path, rel: str, body: str) -> list[str]:
+    p = tmp / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(body)
+    rep = pg.Report()
+    pg.check_wording(rep, rel, p)
+    return rep.fails
+
+
+TAG, PHOTO, PLAN = "s" + "53", "IMG" + "_6915", "doc/" + "plan"
+
+
+@pytest.mark.parametrize("rel,body,line", [
+    # anywhere, code included
+    ("summicron/a.py", "x = 1\ny = '" + "R-" + "CLEAN'\n", 2),
+    ("docs/a.md", "see the " + "Team " + "Lead\n", 1),
+    ("tests/a.yml", "a: 1\nb: " + "Run" + "ner\n", 2),
+    # comments, docstrings, Markdown
+    ("summicron/b.py", "x = 1  # from " + TAG + "\n", 1),
+    ("summicron/c.py", 'def f():\n    """One.\n\n    See section ' + '41.\n    """\n', 4),
+    ("docs/b.md", "photo " + PHOTO + "\n", 1),
+    ("summicron/gui/web/a.js", "let a;\n/* " + TAG + " */\n", 2),
+    # outside tests/
+    ("summicron/d.py", "P = '" + PLAN + "/x'\n", 1),
+    ("docs/c.md", "the " + "Locked " + "spec\n", 1),
+])
+def test_wording_is_refused_with_line_and_without_echo(tmp_path, rel, body, line):
+    fails = _wording(tmp_path, rel, body)
+    assert len(fails) == 1 and fails[0].startswith(f"FAIL [P12] {rel}:{line} ("), fails
+    for seed in ("CLEAN", "Team", "Run" + "ner", TAG, "section", PHOTO, PLAN, "spec"):
+        assert seed not in fails[0].split(" ", 3)[3], fails
+
+
+def test_wording_controls_pass(tmp_path):
+    code = f'{TAG} = 1\nname = "{PHOTO} {TAG}"\nphoto = "IMG_8475"  # IMG_8475\n'
+    assert _wording(tmp_path, "summicron/e.py", code) == []
+    assert _wording(tmp_path, "tests/f.py", f"# {PLAN}/x\nP = '{PLAN}'\n") == []
+
+
+def test_wording_folder_name_passes_but_a_bare_tag_fails(tmp_path):
+    tag = "s" + "37"
+    assert _wording(tmp_path, "tests/h.py", f'"""Wraps scripts/{tag} and runs/{tag}."""\n') == []
+    assert len(_wording(tmp_path, "tests/i.py", f'"""Wraps {tag}."""\n')) == 1
+
+
+@pytest.mark.parametrize("body", ["def (:\n", 'x = """open\n'])
+def test_wording_unparsable_python_fails(tmp_path, body):
+    fails = _wording(tmp_path, "summicron/g.py", body)
+    assert any("cannot parse python" in f for f in fails), fails
+
+
+def test_wording_check_is_part_of_the_gate(tmp_path, tokens):
+    t = _tree(tmp_path)
+    (t / "notes.md").write_text("open " + "OB-" + "16\n")
+    assert "P12" in _checks(_run_gate(t, tokens))

@@ -34,7 +34,7 @@ def test_command_emitter_substitutes_focus_xy():
     out = emit_canonical_command("iphoneImage/IMG_6651.HEIC", 0.5, 0.75)
     assert "--focus-xy 0.5000 0.7500" in out
     assert "--image iphoneImage/IMG_6651.HEIC" in out
-    assert out.endswith("--output runs/vibe_bench/IMG_6651_bench.jpg")
+    assert out.endswith("--output runs/vibe_bench/bench_pick.jpg")
 
 
 def test_canonical_template_constant_keys():
@@ -127,7 +127,7 @@ def test_load_image_passthrough_heic():
     pytest.importorskip("pillow_heif")
     heic = Path("iphoneImage/IMG_6651.HEIC")
     if not heic.exists():
-        pytest.skip("IMG_6651.HEIC not present")
+        pytest.skip("test photo not present")
     from summicron.render.convolve import load_image
     arr = load_image(heic)
     assert arr.dtype == np.float32
@@ -143,7 +143,7 @@ def test_load_image_passthrough_heic():
 def test_no_show_smoke_exits_zero():
     heic = Path("iphoneImage/IMG_6651.HEIC")
     if not heic.exists():
-        pytest.skip("IMG_6651.HEIC not present")
+        pytest.skip("test photo not present")
     proc = subprocess.run(
         [sys.executable, "-m", "summicron.tools.anchor_picker",
          "--image", str(heic), "--no-show"],

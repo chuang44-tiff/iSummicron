@@ -395,7 +395,6 @@ class TestMemGuardProjection:
     def test_occlusion_term_added_but_under_cap(self):
         # ON >= OFF (non-strict, the gather peak is shared) and both stay
         # <= 0.90 x cap at native for k=183.
-        # The bound stays 0.90 x 12 GiB: the 12.5 GiB cap must not loosen it.
         off = _CV._estimate_peak_bytes(4284, 5712, 11, occlusion=False)
         on = _CV._estimate_peak_bytes(4284, 5712, 11, occlusion=True)
         assert on >= off, "ON projection must not be below OFF"

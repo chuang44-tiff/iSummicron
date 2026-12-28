@@ -222,7 +222,7 @@ def _load_s35_gate():
     except (ImportError, FileNotFoundError) as exc:
         pytest.skip(f"frozen gate not importable: {exc}")
     assert getattr(ge, "liveness", None) is not None, (
-        "loaded gate is not the s35 front-free gate (wrong module?)"
+        "loaded gate is not the front-free gate (wrong module?)"
     )
     assert getattr(ge, "main", None) is not None
     return C, ge
@@ -257,7 +257,7 @@ def test_gate_exact_v1_mode():
     from tests.fixtures.synthetic_tensor_v2 import U2_NOTE
     C, ge = _load_s35_gate()
     if C.ROOT.resolve() != C.EXPECTED_ROOT.resolve():
-        pytest.skip(f"frozen s35 harness runs only in {C.EXPECTED_ROOT} (R5; spec §7)")
+        pytest.skip(f"frozen dev harness runs only in {C.EXPECTED_ROOT}")
     assert C.front_field_present(), "A5 regression: RenderOptions lost front_focus"
     if not C.MANIFEST.is_file():
         pytest.skip(f"golden manifest missing: {C.MANIFEST}")

@@ -1,4 +1,5 @@
-"""Default flip, SLOW: the default equals the explicit look, and the non-LiDAR smoke."""
+"""Default flip, SLOW: the non-LiDAR smoke (the default on the built-in depth is
+compared with the explicit look in ``test_default_equals_explicit.py``)."""
 from __future__ import annotations
 
 import os
@@ -9,31 +10,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from summicron.render.api import RenderOptions, render_image
-
 ROOT = Path(__file__).resolve().parents[2]
-SCENES = (
-    ("iphoneImage/IMG_6915.HEIC", (0.40, 0.45)),
-    ("iphoneImage/Demo_input.HEIC", (0.40, 0.39)),
-)
 pytestmark = pytest.mark.slow
-
-
-@pytest.mark.parametrize("rel,fxy", SCENES, ids=["IMG_6915", "Demo_input"])
-def test_default_render_equals_explicit_new_look(rel, fxy):
-    """``auto`` resolves to exactly the explicit approved look."""
-    img = ROOT / rel
-    if not img.exists():
-        pytest.skip(f"missing {img}")
-    a = render_image(RenderOptions.canonical_bench(
-        img, fxy, return_linear=True, save=False))
-    b = render_image(RenderOptions.canonical_bench(
-        img, fxy, return_linear=True, save=False,
-        depth_guided="on", depth_mapping="diopter", tonemap="input-lut"))
-    assert a.diagnostics.resolved["tonemap"] == "input-lut"
-    assert a.diagnostics.resolved["depth_mapping"] == "diopter"
-    assert np.array_equal(a.output_u8, b.output_u8)
-    assert np.array_equal(a.output_linear, b.output_linear)
 
 
 def _synthetic_inputs(tmp_path: Path) -> dict[str, Path]:

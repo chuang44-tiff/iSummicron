@@ -54,9 +54,8 @@ Manual steps, each enforced by a test that stays red until it is done:
 * M5 (release step): the NOTICE credit. No automated gate (legal text).
 * M6 (GUI): the per-lens GUI icon ``summicron/gui/web/lenses/lens<key>.svg``.
   Test: ``tests/unit/test_s36_gui_lens_layout.py::test_page_maps_every_lens_id_to_an_existing_svg``.
-  Two GUI generators list the lenses by hand and need the new key too:
-  ``scripts/s36/make_lens_layouts.py`` (``LENSES``) and
-  ``scripts/s36/make_mock_assets.py`` (``LENSES``).
+  Two GUI generators in the development repository (lens layout drawings and
+  demo pictures) list the lenses by hand and need the new key too.
 
 Optional: a bench render pin in ``_bench.py``; never required.
 """

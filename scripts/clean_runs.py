@@ -55,7 +55,7 @@ ON_MD5_PRE_S37 = "0786293178b678091b2de1b8eb540083"
 G1_MD5_PRE_S40 = "fd557dcef74030c4d5b019f4d1c3c244"
 
 # Pins from before the 0.6.0 flip (edge layers, 64 blur angles): the 0.5.5 renders, frozen
-# for the ``_s40`` local G1 file (there is no local copy of the ON render).
+# for the ``_s40`` local copy of the G1 render (there is no local copy of the ON render).
 G1_MD5_PRE_S47 = "4080d854669f2d0108065b58af3f9794"
 ON_MD5_PRE_S47 = "998396b41401d3330780831e7a78cfe9"
 

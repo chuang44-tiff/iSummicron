@@ -232,7 +232,7 @@ def _odd_input(kind: str, tmp_path: Path) -> Path:
 )
 def test_odd_inputs_raise_clear_runtimeerror(kind, tmp_path):
     if kind == "truncated_heic" and not HDR_6915.exists():
-        pytest.skip("needs IMG_6915.HEIC")
+        pytest.skip("test photo not present")
     p = _odd_input(kind, tmp_path)
     with pytest.raises(RuntimeError) as ei:
         load_hdr_heic(p)
@@ -279,7 +279,7 @@ def test_ldr_low_key_dark_frame_stays_dark(tmp_path):
 
 @darwin_only
 @pytest.mark.slow
-@pytest.mark.skipif(not HDR_6915.exists(), reason="needs IMG_6915.HEIC")
+@pytest.mark.skipif(not HDR_6915.exists(), reason="test photo not present")
 def test_p3_tagged_ldr_exceeds_one_but_is_not_hdr(tmp_path):
     """Display-P3-tagged SDR derived from the HDR HEIC (gain map dropped):
     gamut conversion to extended-linear sRGB pushes a few saturated pixels
@@ -331,7 +331,7 @@ def test_every_repo_heic_has_hdr_headroom_and_display_shape(path):
 
 @darwin_only
 @pytest.mark.slow
-@pytest.mark.skipif(not HDR_6915.exists(), reason="needs IMG_6915.HEIC")
+@pytest.mark.skipif(not HDR_6915.exists(), reason="test photo not present")
 def test_space_and_unicode_path_loads_identically(tmp_path):
     d = tmp_path / "dir with space ünï"
     d.mkdir()
@@ -380,7 +380,7 @@ def _platform_diag() -> str:
 
 @darwin_only
 @pytest.mark.slow
-@pytest.mark.skipif(not HDR_6915.exists(), reason="needs IMG_6915.HEIC")
+@pytest.mark.skipif(not HDR_6915.exists(), reason="test photo not present")
 def test_determinism_within_and_across_fresh_processes(tmp_path):
     outs, npys = [], []
     for i in range(2):

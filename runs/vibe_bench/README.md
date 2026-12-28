@@ -3,7 +3,7 @@
 The bench is the fixed render used to check that a change does not alter the output by accident. It is a
 regression guard, not a quality judgement: the same command on the same input must give the same bytes.
 
-The bench photo (`IMG_6915.HEIC`, an iPhone Portrait photo of a person) is a private test image and is not
+The bench photo (called `bench_photo.HEIC` here) is a private iPhone Portrait test image and is not
 distributed. The commands below show the exact flags; to try the same look on the public sample, use the
 quick start in the main README.
 
@@ -30,10 +30,10 @@ renderer uses the default 35 mm tensor shipped in the wheel.
 
 ```bash
 python -m summicron.render.convolve \
-  --image iphoneImage/IMG_6915.HEIC \
+  --image iphoneImage/bench_photo.HEIC \
   --depth-source lidar --downres 2048 --hdr-source macos \
   --focus-xy 0.40 0.45 \
-  --output runs/vibe_bench/IMG_6915_bench.jpg
+  --output runs/vibe_bench/bench.jpg
 ```
 
 The default look comes from the `auto` defaults: with LiDAR depth the depth is refined with a guided filter and
@@ -46,18 +46,18 @@ The 50 mm f/2 lens:
 
 ```bash
 python -m summicron.render.convolve \
-  --image iphoneImage/IMG_6915.HEIC \
+  --image iphoneImage/bench_photo.HEIC \
   --depth-source lidar --downres 2048 --hdr-source macos --lens 50 \
   --focus-xy 0.40 0.45 \
-  --output runs/vibe_bench/IMG_6915_bench_lens50.jpg
+  --output runs/vibe_bench/bench_lens50.jpg
 ```
 
 Occlusion compositing on (about 1.3 to 1.6 times the render time):
 
 ```bash
 python -m summicron.render.convolve \
-  --image iphoneImage/IMG_6915.HEIC \
+  --image iphoneImage/bench_photo.HEIC \
   --depth-source lidar --downres 2048 --hdr-source macos \
   --focus-xy 0.40 0.45 --occlusion-compositing on \
-  --output runs/vibe_bench/IMG_6915_bench_on.jpg
+  --output runs/vibe_bench/bench_on.jpg
 ```

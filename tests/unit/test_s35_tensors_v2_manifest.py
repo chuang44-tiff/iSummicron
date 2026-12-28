@@ -113,7 +113,7 @@ def test_manifest_shape():
         for key in required:
             assert key in ent, f"lens {lens}: manifest key '{key}' missing"
         fds = ent["front_diopters"]
-        assert len(fds) == 12, f"lens {lens}: front_diopters must hold FH2's 12 nodes"
+        assert len(fds) == 12, f"lens {lens}: front_diopters must hold the 12 front nodes"
         assert fds == sorted(fds) and all(d > 0.0 for d in fds), (
             f"lens {lens}: front_diopters must be ascending and positive: {fds}")
         assert ent["seed"] == 24 and ent["rays_grid"] == 1600

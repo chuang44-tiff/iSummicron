@@ -2,8 +2,8 @@
 
 Attacks the 0.5.0 contract:
 
-* the flagless default render equals the explicit-flag render and the pins
-  (SLOW), ``--lens 50`` equals a render of the 50 mm tensor passed by path,
+* the flagless default render equals the explicit-flag render (SLOW, 512 px),
+  ``--lens 50`` equals a render of the 50 mm tensor passed by path,
   and a copy of a shipped tensor (byte copy, or stripped to the keys the
   loader reads) renders identically (metadata never reaches the pixels);
 * negative controls: ``--lens 50`` and an explicit ``--depth-gain 2`` must
@@ -469,7 +469,7 @@ def test_shipped_surface_imports_no_deleted_module():
 
 
 # ---------------------------------------------------------------------------
-# 7. SLOW: real renders against the pins
+# 7. SLOW: real renders
 # ---------------------------------------------------------------------------
 
 
@@ -506,44 +506,47 @@ def _stripped_copy(src: Path, dst: Path) -> Path:
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("lens,pin", [("35", "G1_MD5"), ("50", "LENS50_MD5")])
-def test_default_custom_copy_and_stripped_copy_equal_pin(tmp_path, lens, pin):
-    from summicron.render import _bench
+@pytest.mark.parametrize("lens", ["35", "50"])
+def test_default_custom_copy_and_stripped_copy_agree(tmp_path, lens):
+    """Four routes to one picture, at 512 px (equal bytes do not depend on the
+    size; the full-size pins of both lenses are in
+    ``test_back_compat_canonical.py``)."""
     from summicron.render._artifacts import default_tensor_path
 
-    expected = getattr(_bench, pin)
     src = default_tensor_path(lens)
     copy = tmp_path / "copy.npz"
     copy.write_bytes(src.read_bytes())
     stripped = _stripped_copy(src, tmp_path / "stripped.npz")
 
-    flagless = _bench_opts() if lens == "35" else _bench_opts(lens="50")
-    md5_d, r_d = _render_md5(flagless, tmp_path / "d.jpg")
-    assert md5_d == expected
+    over = {"downres": 512} if lens == "35" else {"downres": 512, "lens": "50"}
+    md5_d, r_d = _render_md5(_bench_opts(**over), tmp_path / "d.jpg")
     assert r_d.diagnostics.resolved.get("lens") == lens
 
     explicit = _bench_opts(
-        tensor_path=src, depth_mapping="diopter", depth_gain=1.0,
+        downres=512, tensor_path=src, depth_mapping="diopter", depth_gain=1.0,
         bright_stamp="l1",
     )
     md5_e, r_e = _render_md5(explicit, tmp_path / "e.jpg")
-    assert md5_e == expected
+    assert md5_e == md5_d
     assert r_e.diagnostics.resolved.get("lens") == "custom"
 
     for name, p in (("copy", copy), ("stripped", stripped)):
-        md5_c, r_c = _render_md5(_bench_opts(tensor_path=p), tmp_path / f"{name}.jpg")
-        assert md5_c == expected, name
+        md5_c, r_c = _render_md5(_bench_opts(downres=512, tensor_path=p),
+                                 tmp_path / f"{name}.jpg")
+        assert md5_c == md5_d, name
         assert r_c.diagnostics.resolved.get("lens") == "custom"
 
 
 @pytest.mark.slow
 def test_negative_controls_differ_from_default(tmp_path):
-    """Equality above is meaningful only if the knobs move the output."""
+    """Equality above is meaningful only if the knobs move the output. A
+    "does this switch do anything" check, so on the tiled engine, against a
+    tiled default."""
     from summicron.render import _bench
 
     assert len({_bench.G1_MD5, _bench.LENS50_MD5, _bench.ON_MD5}) == 3
-    md5_g2, _ = _render_md5(_bench_opts(depth_gain=2.0), tmp_path / "g2.jpg")
-    assert md5_g2 != _bench.G1_MD5
-    md5_50, _ = _render_md5(_bench_opts(lens="50"), tmp_path / "l50.jpg")
-    assert md5_50 != _bench.G1_MD5
-
+    md5_d, _ = _render_md5(_bench_opts(engine="tiled"), tmp_path / "d.jpg")
+    md5_g2, _ = _render_md5(_bench_opts(engine="tiled", depth_gain=2.0), tmp_path / "g2.jpg")
+    assert md5_g2 != md5_d
+    md5_50, _ = _render_md5(_bench_opts(engine="tiled", lens="50"), tmp_path / "l50.jpg")
+    assert md5_50 != md5_d

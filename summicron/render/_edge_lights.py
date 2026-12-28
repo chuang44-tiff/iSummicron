@@ -3,6 +3,8 @@
 Three parts:
 
 1. two more detectors, joined with the light spots of ``_layers._lights``;
+   where the unfiltered depth is given, it also votes for compact spots at a
+   cut (the image-guided depth filter pulls a small light toward the subject);
 2. the company rule: a new or newly moved spot is taken only where the
    background around it is full of lights like it;
 3. the outline step, after each ``_layers.peel``: under and beside a taken
@@ -73,15 +75,54 @@ class Edge(NamedTuple):
     spots: int          # number of taken spots
     anchor: float | None  # the bright pass's top-hat anchor; None = no region weighting
     floor: float        # ... and its floor
+    voted: np.ndarray | None = None  # at ``CUT_LONG_EDGE``: the taken pixels the unfiltered depth voted for
 
 
 # -- detector 1 ---------------------------------------------------------------
 
-def _spots_band(D, lum, bright, cuts):
-    """``(mask, depth)``: today's light spots with a guarded rim, plus compact lights
-    below the bright pass within ``BAND_PX`` of a depth cut."""
+def _ring_past(rd, ry, q, peak):
+    """Depth of the background around a spot, if its ring (depths ``rd``, luma ``ry``)
+    is mostly past the cut ``q`` and dark there, else None."""
+    far = rd > q
+    if (float(far.mean()) >= RING_FAR
+            and float(np.median(rd)) > q + RING_D_PAD
+            and float(np.percentile(ry[far], 75)) < RING_DARK * peak):
+        return float(np.median(rd[far]))
+    return None
+
+
+def _spots_raw(spot_edge, D, raw, lum, cuts):
+    """Depth of each compact spot that the unfiltered depth ``raw`` puts clearly
+    past a cut which the filtered depth ``D`` reaches in front of; else -1e9."""
+    pad = 3
+    behind = np.full(D.shape, -1e9, F4)
+    lab, _ = ndi.label(spot_edge, _S8)
+    for i, box in enumerate(ndi.find_objects(lab)):
+        if max(b.stop - b.start for b in box) > EDGE_PX + 4:     # the opening size plus the soft rim
+            continue
+        win = tuple(slice(max(0, b.start - pad), b.stop + pad) for b in box)
+        one = lab[win] == i + 1
+        d_min = float(D[win][one].min())
+        ring = ndi.maximum_filter(one, 2 * pad + 1) & ~one
+        if d_min >= cuts[-1] or not ring.any():
+            continue
+        q = float(cuts[np.searchsorted(cuts, d_min, side="right")])     # first cut past its nearest pixel
+        own = float(np.median(raw[win][one]))
+        if own <= q + L.SOFT_GAP_D:
+            continue
+        far = _ring_past(D[win][ring], lum[win][ring], q, float(lum[win][one].max()))
+        if far is not None:
+            behind[win][one] = max(own, far)
+    return behind
+
+
+def _spots_band(D, lum, bright, cuts, raw=None):
+    """``(mask, depth, behind)``: today's light spots with a guarded rim, plus compact
+    lights below the bright pass within ``BAND_PX`` of a depth cut. ``behind`` is
+    ``_spots_raw`` of those lights, or None without ``raw``."""
     none = np.zeros(D.shape, bool)
     depth = np.full(D.shape, -1e9, F4)
+    behind = None
     k, g, pad = L.LIGHT_PX, 2, 3
     ke = EDGE_PX
     cuts_arr = np.asarray(cuts, F4)
@@ -138,9 +179,12 @@ def _spots_band(D, lum, bright, cuts):
 
                 spot_edge = L._sparse(none.copy(), core_e, ke + g, grow_e_fn)
 
+    if raw is not None and spot_edge.any():
+        behind = _spots_raw(spot_edge, D, raw, lum, cuts_arr)
+
     spot_all = spot_bw | spot_edge
     if not spot_all.any():
-        return none, depth
+        return none, depth, behind
 
     lab, _ = ndi.label(spot_all, _S8)
     spot_out = spot_all.copy()
@@ -192,14 +236,9 @@ def _spots_band(D, lum, bright, cuts):
             depth[win][one] = float(np.percentile(d, 75))
         elif idx_max > idx_min and ring.any():
             q = float(cuts_arr[idx_min])
-            rd = D[win][ring]
-            ry = y[ring]
-            far_r = rd > q
-            if (d_max > q + L.SOFT_GAP_D
-                    and float(far_r.mean()) >= RING_FAR
-                    and float(np.median(rd)) > q + RING_D_PAD
-                    and float(np.percentile(ry[far_r], 75)) < RING_DARK * peak_y):
-                depth[win][one] = float(np.median(rd[far_r]))
+            far = _ring_past(D[win][ring], y[ring], q, peak_y) if d_max > q + L.SOFT_GAP_D else None
+            if far is not None:
+                depth[win][one] = far
             else:
                 spot_out[win][one] = False
         elif idx_max > idx_min:
@@ -219,7 +258,7 @@ def _spots_band(D, lum, bright, cuts):
         elif d_med - d_min > L.SOFT_GAP_D:
             depth[win][one] = d_med
 
-    return spot_out, depth
+    return spot_out, depth, behind
 
 
 # -- detector 2 ---------------------------------------------------------------
@@ -334,12 +373,22 @@ def _company(D, lum, s0, cuts):
     return np.c_[yx[:, 1], yx[:, 0], ndi.maximum(lum, lab, ix)][clear]
 
 
-def _decide(D, im, bright, cuts, today=None):
-    """``(D0, spots D, taken mask, number taken)`` at ``CUT_LONG_EDGE``. ``today`` is
-    ``_layers._lights`` of these planes, if the caller has it."""
+def _has_company(free, box, one, peak):
+    """Enough free lights like the spot ``one`` (within ``box``) around it."""
+    y, x = np.nonzero(one)
+    y = y.mean() + box[0].start
+    x = x.mean() + box[1].start
+    near = np.hypot(free[:, 0] - x, free[:, 1] - y) < COMPANY_RADIUS_PX
+    return int((near & (free[:, 2] > COMPANY_SHARE * peak)).sum()) >= COMPANY_MIN
+
+
+def _decide(D, im, bright, cuts, today=None, raw=None):
+    """``(D0, spots D, taken mask, number taken, voted mask)`` at ``CUT_LONG_EDGE``. ``today`` is
+    ``_layers._lights`` of these planes, if the caller has it; ``raw`` is the
+    unfiltered depth of the same shape and units as ``D``, or None."""
     lum = im @ L._LUMA
     s0, D0 = L._lights(D, im, bright, 1, cuts) if today is None else today
-    spot1, depth1 = _spots_band(D, lum, bright > 0, cuts)
+    spot1, depth1, behind = _spots_band(D, lum, bright > 0, cuts, raw)
     spot2, depth2 = _spots_vote(D, lum, im, bright > 0, cuts)
     D1, D2 = _moved(D, spot1, depth1, cuts), _moved(D, spot2, depth2, cuts)
     s = s0 | spot1 | spot2
@@ -354,11 +403,7 @@ def _decide(D, im, bright, cuts, today=None):
         peak = float(lum[b][m].max())
         if peak < MIN_PEAK:
             continue
-        y, x = np.nonzero(m)
-        y = y.mean() + b[0].start
-        x = x.mean() + b[1].start
-        near = np.hypot(free[:, 0] - x, free[:, 1] - y) < COMPANY_RADIUS_PX
-        if int((near & (free[:, 2] > COMPANY_SHARE * peak)).sum()) < COMPANY_MIN:
+        if not _has_company(free, b, m, peak):
             continue
         # today's rule already treats it as a light of the background
         if ((s0[b] & m).sum() >= KEEP_SHARE * m.sum()
@@ -367,28 +412,43 @@ def _decide(D, im, bright, cuts, today=None):
         Do[b][m] = Dn[b][m]
         mark[b][m] = True
         taken += 1
-    return D0, Do.astype(D.dtype), mark, taken
+    # spots the unfiltered depth puts in the background: as bright or as dim as they
+    # are, but only where no light has been found already, and with company
+    voted = None
+    if behind is not None:
+        old = s0 | mark
+        voted = np.zeros(D.shape, bool)
+        lab, _ = ndi.label(behind > -1e9, _S8)
+        for i, b in enumerate(ndi.find_objects(lab)):
+            m = lab[b] == i + 1
+            if old[b][m].any() or not _has_company(free, b, m, float(lum[b][m].max())):
+                continue
+            Do[b][m] = np.maximum(Do[b][m], behind[b][m])
+            mark[b][m] = voted[b][m] = True
+            taken += 1
+    return D0, Do.astype(D.dtype), mark, taken, voted
 
 
-def lights(D, im, bw, frac, cuts, light, D_lit, anchor, floor):
+def lights(D, im, bw, frac, cuts, light, D_lit, anchor, floor, raw=None):
     """Today's ``(light, D_lit) = _layers._lights(D, im, bw, frac, cuts)``, widened by
     the taken spots. Returns ``(light, D, Edge)``; with nothing taken, the arguments
-    back and ``Edge`` None."""
+    back and ``Edge`` None. ``raw`` is the unfiltered depth at ``CUT_LONG_EDGE``, in
+    the units of ``D``, or None."""
     if frac == 1:
-        _, D2, mark, taken = _decide(D, im, bw, cuts, today=(light, D_lit))
+        _, D2, mark, taken, voted = _decide(D, im, bw, cuts, today=(light, D_lit), raw=raw)
         if not taken:
             return light, D_lit, None
-        return light | mark, D2, Edge(mark, mark, taken, anchor, floor)
+        return light | mark, D2, Edge(mark, mark, taken, anchor, floor, voted)
     # one plane at a time: in threads the full-size temporaries add up to 1 GB of peak memory
     d2 = L._detection_depth(D)
     i2 = np.stack([L._detection_depth(im[..., c]) for c in range(3)], -1)
     bright = L._detection_depth((bw > 0).astype(F4)) > .499999
-    _, D2, mark, taken = _decide(d2, i2, bright, cuts)
+    _, D2, mark, taken, voted = _decide(d2, i2, bright, cuts, raw=raw)
     if not taken:
         return light, D_lit, None
     depth = np.where(mark & (D2 > d2), D2, -1e9).astype(F4)
     full, Dm = L._upsample_lights(D, mark, depth, cuts)
-    return light | full, np.maximum(D_lit, Dm), Edge(mark, full, taken, anchor, floor)
+    return light | full, np.maximum(D_lit, Dm), Edge(mark, full, taken, anchor, floor, voted)
 
 
 # -- the hole a light leaves in the near opacity ------------------------------
@@ -526,11 +586,12 @@ def _to_full(a, win, origin, frac):
     return ndi.map_coordinates(a.astype(F4), np.meshgrid(y, x, indexing="ij"), order=1, mode="nearest")
 
 
-def _judge(D, im, q, frac, light, edge, cache, reach=None):
+def _judge(D, im, q, frac, light, edge, cache, reach=None, peak=OUT_PEAK):
     """The taken lights that stand on the edge of cut ``q``, judged and outlined at 2048.
 
     ``reach`` None: the lights that touch the subject (``TOUCH_PX``). A number: the
     wider window of the neighbour rule, lights up to ``reach - 2`` px off it.
+    ``peak``: dimmer lights are left out.
     """
     mk = edge.mark
     shape = mk.shape
@@ -575,7 +636,7 @@ def _judge(D, im, q, frac, light, edge, cache, reach=None):
         label[(label > 0) & ~solid] = -1
         if use.sum() < 20 or (label[use] > 0).sum() < 6 or (label[use] < 0).sum() < 6:
             continue
-        if lum[m].max() < OUT_PEAK or away[solid].min() > (reach - 2 if reach else TOUCH_PX):
+        if lum[m].max() < peak or away[solid].min() > (reach - 2 if reach else TOUCH_PX):
             continue
         f, acc = _outline(label, use)
         if acc < FIT_ACC or round(float((f[m] > .5).mean()), 2) > FIT_MAX_SUB:
@@ -598,6 +659,9 @@ def outline_step(D, im, bw, q, frac, thr, light, edge, P, a, df, bg, wb):
     from summicron.render import _edge_curve as C    # it imports this module
 
     shape = edge.mark.shape
+    voted = edge.voted
+    if voted is not None:       # these get their own outline, after everything else
+        edge = edge._replace(mark=edge.mark & ~voted)
     cache: dict = {}            # planes of this peel enlarged to 2048
     js = _judge(D, im, q, frac, light, edge, cache)
     jobs, curved = [], set()
@@ -626,6 +690,15 @@ def outline_step(D, im, bw, q, frac, thr, light, edge, P, a, df, bg, wb):
         else:                       # no subject colour: the lights on the edge keep their own outline
             done += sum(_own_outline(j, D, im, bw, q, frac, thr, light, edge, P, a, df, bg, wb)
                         for j in gr if j["touch"])
+    # the voted lights, however dim: their hole in the near opacity would show the
+    # outline of the filtered depth, which they themselves had bent. One next to an
+    # outlined light is left alone, so that nothing painted for that one moves.
+    if voted is not None and voted.any():
+        older = js + [j for gr, _ in jobs for j in gr]
+        cache.pop("a", None)
+        for j in _judge(D, im, q, frac, light, edge._replace(mark=voted), cache, peak=0):
+            if all(C.gap(j["box"], t["box"]) > C.JOIN for t in older):
+                done += _own_outline(j, D, im, bw, q, frac, thr, light, edge, P, a, df, bg, wb)
     return done
 
 

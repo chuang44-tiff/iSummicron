@@ -208,7 +208,7 @@ def test_render_hdr_source_python_none_raises_or_behaves_as_ldr():
         render_with_defocus(img, tensor, hdr_source=None)  # type: ignore[arg-type]
 
 
-def test_render_hdr_source_unknown_string_falls_through_to_hdr():
+def test_render_hdr_source_unknown_string_raises():
     """render() restricts hdr_source to {'none', 'macos'} and
     raises ValueError on anything else (the conscious tightening the
     previous version of this test anticipated)."""
@@ -232,8 +232,8 @@ def test_render_hdr_source_case_sensitivity_at_render_level():
 # ---------------------------------------------------------------------------
 
 
-def test_cli_hdr_source_default_is_none(tmp_path: Path):
-    """Missing --hdr-source must default to 'none' (LDR path)."""
+def test_cli_without_hdr_source_renders_jpeg_without_gain_map(tmp_path: Path):
+    """Without --hdr-source, a JPEG with no gain map renders."""
     tensor_path = _mini_tensor_npz(tmp_path / "tensor.npz")
     out_path = tmp_path / "out.jpg"
 

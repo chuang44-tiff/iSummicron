@@ -147,7 +147,7 @@ def test_all_zero_raw_constant_depth_anchor(stub_heif):
 
 def test_real_anchor_is_meters_not_normalized():
     if not HEIC_REAL.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     depth_m = extract_lidar_depth(HEIC_REAL, target_hw=(768, 576))
     anchor = find_anchor_depth(depth_m, percentile=2.0)
     # If it were normalized [0,1], p2 of typical depth would be ~0.0..0.05.
@@ -155,7 +155,7 @@ def test_real_anchor_is_meters_not_normalized():
     assert anchor > 0.1, (
         f"anchor {anchor:.4f} <= 0.1 looks normalized, not meters"
     )
-    assert anchor < 5.0, f"anchor {anchor:.4f} > 5m unexpected for IMG_6651"
+    assert anchor < 5.0, f"anchor {anchor:.4f} > 5m unexpected for this photo"
     # Expected: ~0.43m
     assert 0.30 <= anchor <= 0.55, f"anchor {anchor:.4f} far from spec'd 0.43m"
 

@@ -183,7 +183,7 @@ def test_depth_ramp_through_focus_matches_truth():
     eS = ft.e_metric(lin, truth)[S]
     err = float(eS.max())
     err999 = float(np.percentile(eS, 99.9))
-    print(f"G-B4 depth-ramp measured max e: {err:.3e} "
+    print(f"depth-ramp measured max e: {err:.3e} "
           f"(<= {GB4_THIN_MAX_E:.3e}), p99.9 e: {err999:.3e} "
           f"(<= {GB4_THIN_P999_E:.3e})")
     assert err <= GB4_THIN_MAX_E, err

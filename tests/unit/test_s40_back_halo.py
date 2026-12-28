@@ -416,26 +416,26 @@ def _assert_gate(res, what):
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_hr_rim(lens):
-    _assert_gate(ht.gate_hr(lens), f"G-HR {lens}")
+    _assert_gate(ht.gate_hr(lens), f"gate_hr {lens}")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_hk_ramp(lens):
-    _assert_gate(ht.gate_hk(lens), f"G-HK {lens}")
+    _assert_gate(ht.gate_hk(lens), f"gate_hk {lens}")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_hs_strip(lens):
-    _assert_gate(ht.gate_hs(lens), f"G-HS {lens}")
+    _assert_gate(ht.gate_hs(lens), f"gate_hs {lens}")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("val", [8.0, 100.0])
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_he_lights(lens, val):
-    _assert_gate(ht.gate_he(lens, val), f"G-HE {lens} x{val:g}")
+    _assert_gate(ht.gate_he(lens, val), f"gate_he {lens} x{val:g}")
 
 
 @pytest.mark.slow
@@ -447,31 +447,31 @@ def test_g_h0d_zero_diopter_edge(lens):
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_hj_j_cliff(lens):
-    _assert_gate(ht.gate_hj(lens), f"G-HJ {lens}")
+    _assert_gate(ht.gate_hj(lens), f"gate_hj {lens}")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_hh_hair(lens):
-    _assert_gate(ht.gate_hh(lens), f"G-HH {lens}")
+    _assert_gate(ht.gate_hh(lens), f"gate_hh {lens}")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_ht_textured(lens):
-    _assert_gate(ht.gate_ht(lens), f"G-HT {lens}")
+    _assert_gate(ht.gate_ht(lens), f"gate_ht {lens}")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_hd_noisy_lidar(lens):
-    _assert_gate(ht.gate_hd(lens), f"G-HD {lens}")
+    _assert_gate(ht.gate_hd(lens), f"gate_hd {lens}")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("lens", LENSES)
 def test_g_hm_smooth_ramps(lens):
-    _assert_gate(ht.gate_hm(lens), f"G-HM {lens}")
+    _assert_gate(ht.gate_hm(lens), f"gate_hm {lens}")
 
 
 @pytest.mark.slow

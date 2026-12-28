@@ -400,10 +400,7 @@ def test_impulse_grid_forced_tiles_wedge_boundary_set():
 def test_impulse_grid_production_n(hw, wb, name, amp, gain):
     """Production N (324): the full grid, portrait and landscape, L1 and peak
     stamps, 50x and 100x HDR impulses, the wedge-boundary set (L1 stamp only)."""
-    # hdr100 only: p99.9 was 1e-5, worst today 1.46e-5; to be brought
-    # back down in the round after 0.6.0
-    p999_e = 2e-5 if name.startswith("hdr100") else None
-    _grid_case(*hw, 67, amp, gain, wedge_boundary=wb, p999_e=p999_e)
+    _grid_case(*hw, 67, amp, gain, wedge_boundary=wb)
 
 
 @pytest.mark.slow

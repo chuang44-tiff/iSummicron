@@ -835,6 +835,7 @@ def test_gpu_engine_never_builds_a_kernel_and_has_one_bank_source():
     calls = [(_call_name(n), n.lineno) for n in ast.walk(_EG_TREE) if isinstance(n, ast.Call)]
     assert sum(c == "slab_bank" for c, _ in calls) == 1
     assert not [c for c, _ in calls if c == "_kernel_spectra"]   # CPU float64 path
+    assert "mx.fft" not in src                  # every transform goes through _gpu_fft
     spec_calls = [ln for c, ln in calls if c == "_gpu_kernel_spectra"]
     gb, tc = _func("_gather_body"), _func("gpu_tile_convolve_full")
     assert len(spec_calls) == 2

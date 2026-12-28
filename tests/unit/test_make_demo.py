@@ -166,13 +166,3 @@ def test_unknown_only_row_errors(md):
     with pytest.raises(SystemExit):
         md.main(["--only", "IMG_4343"])
     assert md._state["calls"] == []
-
-
-@pytest.mark.slow
-def test_real_g1_md5(tmp_path, monkeypatch):
-    if sys.platform != "darwin":
-        pytest.skip("canonical bench requires macOS HDR")
-    mod = _load_module()
-    monkeypatch.setattr(mod, "OUT", tmp_path / "demo")
-    assert mod.main(["--only", "g1"]) == 0
-    assert mod._md5(tmp_path / "demo" / "g1.jpg") == G1_MD5

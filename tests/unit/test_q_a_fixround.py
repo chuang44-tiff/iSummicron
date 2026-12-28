@@ -24,7 +24,7 @@ def test_quality_exception_does_not_fail_render(tmp_path, monkeypatch):
     from summicron.render import _quality
 
     def boom(*a, **k):
-        raise RuntimeError("synthetic Q1 failure")
+        raise RuntimeError("synthetic metric failure")
 
     monkeypatch.setattr(_quality, "focus_fidelity", boom)
     opts = RenderOptions(
@@ -32,7 +32,7 @@ def test_quality_exception_does_not_fail_render(tmp_path, monkeypatch):
         out_path=tmp_path / "o.jpg", depth_source="lidar",
         focus_xy=(0.40, 0.45), depth_scale=10.0, downres=256, hdr_source="none",
     )
-    with pytest.warns(RuntimeWarning, match="Q1 focus-fidelity"):
+    with pytest.warns(RuntimeWarning, match="focus-fidelity"):
         res = render_image(opts)
     assert res.output_u8.shape[2] == 3
     assert res.diagnostics.focus_fidelity is None

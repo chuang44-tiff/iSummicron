@@ -248,7 +248,7 @@ def test_v2c_disabled_mutant_fails_liveness(monkeypatch):
     truth_lay = C_F + (1.0 - A_F)[:, :, None] * bff.astype(np.float64)
     s_on = _signed_rel(lin_on, truth_lay, band)
     s_off = _signed_rel(lin_off, truth_lay, band)
-    print(f"B4 liveness fast scene: |signed| V2 {abs(s_off):.4f} -> "
+    print(f"liveness fast scene: |signed| V2 {abs(s_off):.4f} -> "
           f"V2c {abs(s_on):.4f} (drop {abs(s_off) - abs(s_on):.4f})")
     # the mutant (flag False) is the path without the inpaint: outside m the
     # composite is byte-identical (b is exactly 0/1 there), inside m it must differ.
@@ -322,7 +322,7 @@ def test_gb4_truth_equality_v2c(kind):
     e = ft.e_metric(lin, truth)[S]
     mx = float(e.max())
     p999 = float(np.percentile(e, 99.9))
-    print(f"G-B4 {kind}: max e {mx:.6e} (ceiling {GB4_MAX_E:.6e}), "
+    print(f"{kind}: max e {mx:.6e} (ceiling {GB4_MAX_E:.6e}), "
           f"p99.9 e {p999:.6e} (ceiling {GB4_P999_E:.6e})")
     assert mx <= GB4_MAX_E, (kind, "max e", mx)
     assert p999 <= GB4_P999_E, (kind, "p99.9 e", p999)
@@ -478,7 +478,7 @@ def test_liveness_fg_p10_v2c_vs_v2(tmp_path, monkeypatch, lens):
     s_v2c = _signed_rel(res_off.output_linear, truth_lay, band)
     s_v2 = _signed_rel(res_v2.output_linear, truth_lay, band)
     drop = abs(s_v2) - abs(s_v2c)
-    print(f"B4 liveness lens {lens}: |signed| V2 {abs(s_v2):.4f} -> "
+    print(f"liveness lens {lens}: |signed| V2 {abs(s_v2):.4f} -> "
           f"V2c {abs(s_v2c):.4f}, drop {drop:.4f} "
           f"(floor {LIVENESS_DROP})")
     assert drop >= LIVENESS_DROP, (lens, s_v2, s_v2c, drop)
@@ -648,7 +648,7 @@ def _chart_scene(t):
     assert anchor == float(np.float32(FC.ANCHOR_M)), anchor
     C = _s35c()
     mask = C.front_pixel_mask_from(ch.depth, anchor)
-    assert mask.any(), "the B1 chart must carry front pixels"
+    assert mask.any(), "the chart must carry front pixels"
     print(f"chart scene: anchor {anchor!r}, front pixels "
           f"{int(mask.sum())} (raw metric depth, no tap shift)")
     return ch, ch.depth, mask
@@ -770,7 +770,7 @@ def test_chart_sharp_core_v2_vs_v2c_gate(lens):
     assert iso, "the chart must carry isolated front lights"
     flat = [i for i, ln in enumerate(lights) if ln.kind == FC.FLAT_KIND]
     assert len(flat) == 1, (
-        "the chart must carry exactly one flat_light (user ruling "
+        "the chart must carry exactly one flat_light ("
         f"2026-11-21), found {len(flat)}")
     for i, ln in enumerate(lights):
         print(f"chart sharp-core lens {lens} {ln.kind} ({ln.row},{ln.col}) "
@@ -793,7 +793,7 @@ def test_chart_sharp_core_v2_vs_v2c_gate(lens):
               f"{ln.col}) dp {ln.dp:+.2f} D: V2 {core_v2[i]:.4f} -> V2c "
               f"{core_v2c[i]:.4f} (drop {drop:.4f} >= {LIVENESS_DROP}; "
               f"V2c {core_v2c[i]:.4f} RECORDED, no ceiling on the checker "
-              "patch — user ruling 2026-11-21)")
+              "patch)")
         assert drop >= LIVENESS_DROP, (lens, ln.row, ln.col, ln.dp, drop)
     for i in flat:
         # The isolated light over the FLAT untextured area is gated on
@@ -811,19 +811,17 @@ def test_chart_sharp_core_v2_vs_v2c_gate(lens):
         amp_at_light = amps_v2c[i] / FLAT_LIGHT_VALUE
         print(f"chart flat_light GATE lens {lens} ({ln.row},{ln.col}) "
               f"dp {ln.dp:+.2f} D: amp_at_light V2 {amp_v2:.5f} -> V2c "
-              f"{amp_at_light:.5f} (ceiling {ceil:.4f}, user ruling "
-              f"2026-11-21 audit r7); RETIRED core/ring recorded V2 "
+              f"{amp_at_light:.5f} (ceiling {ceil:.4f})"
+              f"; RETIRED core/ring recorded V2 "
               f"{core_v2[i]:.4f} -> V2c {core_v2c[i]:.4f}, drop "
               f"{core_v2[i] - core_v2c[i]:.4f} >= {LIVENESS_DROP} "
               "(liveness; the 0.040137 ceiling is retired for this "
               "light)")
         assert amp_at_light <= ceil, (
             "STOP: flat_light misses the amp_at_light ceiling — report "
-            "with numbers, never loosen (user ruling 2026-11-21, Tier B "
-            "audit r7)",
+            "with numbers, never loosen",
             lens, ln.row, ln.col, ln.dp, amp_at_light, ceil)
         assert core_v2[i] - core_v2c[i] >= LIVENESS_DROP, (
             "STOP: flat_light V2 -> V2c core/ring drop below the liveness "
-            "margin — report with numbers, never loosen (user ruling "
-            "2026-11-21, Tier B audit r7)",
+            "margin — report with numbers, never loosen",
             lens, ln.row, ln.col, ln.dp, core_v2[i], core_v2c[i])

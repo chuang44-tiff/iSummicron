@@ -35,13 +35,12 @@ values above are the pre-flip numbers; coverage / n_px unchanged):
 """
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from summicron.render._bench import G1_FOCUS_XY, G1_IMAGE, G1_MD5
+from summicron.render._bench import G1_FOCUS_XY, G1_IMAGE
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = ROOT / G1_IMAGE
@@ -49,20 +48,15 @@ IMAGE = ROOT / G1_IMAGE
 pytestmark = pytest.mark.slow
 
 
-def test_q1_metrics_pinned_on_g1(tmp_path):
+@pytest.mark.pin
+def test_q1_metrics_pinned_on_g1(tmp_path, g1_render):
     pytest.importorskip("skimage")
     if sys_platform_not_darwin() or not IMAGE.exists():
         pytest.skip("needs macOS + canonical HEIC")
     from summicron.render.api import RenderOptions, render_image
 
-    out = tmp_path / "g1.jpg"
-    opts = RenderOptions.canonical_bench(
-        IMAGE, G1_FOCUS_XY, out_path=out, return_linear=True
-    )
-    sink: dict = {}
-    res = render_image(opts, _eval_sink=sink, on_progress=lambda m: None)
+    res = g1_render.result      # its JPEG already matched the G1 md5 pin
 
-    assert hashlib.md5(out.read_bytes()).hexdigest() == G1_MD5
     # Identity-snap guard: with the front pass on (0.5.3 default) the front
     # composite recomputes the support band around front pixels, so alpha==1
     # pixels there drift by float32 rounding (2.4e-7 measured, u8 md5 pinned

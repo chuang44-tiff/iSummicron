@@ -2,6 +2,43 @@
 
 All notable changes to **iSummicron** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [0.6.2] — 2026-12-28
+
+Bokeh Lab, the Mac app, now renders on the Mac's graphics chip (GPU) and uses less memory on smaller Macs. A few dim lights right at the subject's edge no longer stay sharp. The lens tables are unchanged.
+
+### Added
+
+- **The Mac app renders on the GPU.** Everything it needs is in the download, which grows from 55 MB to about 107 MB. If the GPU can't be used, or runs out of memory, the app does the same render on the CPU by itself and says so. The picture is the same to within 1 level of 255.
+- **An "Edge lights" switch in Bokeh Lab.** Turn it off if a chain, a ring or wet hair gets blurred by mistake. It is on by default and goes back to on for each new photo.
+- **`isummicron gui` uses the GPU too** when the `gpu` extra is installed next to `gui`; without it, the CPU is used as before. Setting `ISUMMICRON_GUI_ENGINE=tiled` keeps Bokeh Lab on the CPU.
+
+### Changed
+
+- **The Mac app holds less memory on Macs with 24 GB or less.** It hands memory back as soon as a step is done. On the kitchen photo of the earlier releases, a full-size render peaked at about 8 GiB this way, and at about 13 GiB without it (0.6.1 needed just under 9 GiB on the CPU). That makes the render slower, about 17 s instead of 14 s, so Macs with more memory don't do it. The pictures are identical.
+- **The default memory budget is 12 GiB** (12.5 GiB in 0.6.0 and 0.6.1). With the 35 mm and 50 mm lenses, iPhone photos at 4032 × 3024 and 5712 × 4284 work as before on every engine. Some unusual sizes are now refused, with a message that names a `--downres` that fits: 4:3 pictures just above 5712 px, and square pictures from about 4976 px. At a few other large sizes the automatic halo fix for photos without a clear depth step can switch off.
+- **`--engine gpu` is more precise on extremely bright lights.** Its Fourier transforms no longer lose accuracy there. On ordinary photos the difference is not visible.
+
+### Fixed
+
+- **Dim lights at the subject's edge.** A few dim lights right at the subject's edge no longer stay sharp; they blur like the rest of the background. This needs a phone depth map. It was checked on two photos only: one shows the change, and the other has no such lights. `RenderOptions(edge_lights="off")` turns it off together with the rest of the edge-light step.
+
+### Known limits
+
+- The Mac app has not been tested on real Macs with 8, 16 or 24 GB; its memory use there was measured on a large Mac set to behave like a small one.
+- On Macs with more than 24 GB, a full-size render in the app can use about 13 GiB, a little more than the 12 GiB budget.
+- Not every small light at the subject's edge becomes a lens disc; some stay sharp, for example when the depth map places the light on the subject.
+- In photos with many lights, shiny things at the subject's edge, such as jewelry or wet hair, can be mistaken for background lights and blurred, and fine strands there can vanish. We saw this on computer-made test scenes, not on a real photo. If it happens, turn edge lights off in Bokeh Lab, or set `edge_lights="off"` in Python.
+- A light in the gap between two fingers can still stay sharp: the phone's depth map does not show the gap.
+- The other 0.6.1 known limits stand, except the one about `reference` at full size: it now stays below the budget.
+
+### Migrating to 0.6.2
+
+| If you used | Now |
+|---|---|
+| The defaults | Nothing to change. Photos with small dim lights right at the subject's edge can look a little different there. |
+| Bokeh Lab | Download the new version and drag it onto "Applications" again. It replaces the old one, and your Mac may ask for "Open Anyway" once more. |
+| Large square pictures (from about 4976 px), or 4:3 pictures just above 5712 px | If the render is refused, use the `--downres` size the message names, or raise the budget with `ISUMMICRON_MAX_BYTES`. |
+
 ## [0.6.1] — 2026-12-25
 
 Lights at the subject's edge become real lens discs, the 85 mm Petzval covers the full-frame field, and the 35 mm Petzval is removed. Bokeh Lab is now also a Mac app to download. The tables of the 35 mm and the 50 mm are unchanged, but photos with a phone depth map render a little differently at depth edges.
@@ -430,6 +467,7 @@ JPG output is bit-exact at md5 level across 0.1.0 ↔ 0.2.0 on the canonical ben
 - Bring-your-own-tensor format documented in README.
 - Memory guard rejects pathological renders with actionable `--downres N` suggestion.
 
+[0.6.2]: https://github.com/chuang44-tiff/iSummicron/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/chuang44-tiff/iSummicron/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.5...v0.6.0
 [0.5.5]: https://github.com/chuang44-tiff/iSummicron/compare/v0.5.4.1...v0.5.5

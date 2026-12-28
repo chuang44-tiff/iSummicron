@@ -344,7 +344,7 @@ HDR_FIXTURE_6915 = REPO_ROOT / "iphoneImage" / "IMG_6915.HEIC"
 
 @MACOS_ONLY
 @pytest.mark.skipif(not HDR_FIXTURE.exists(), reason=f"missing {HDR_FIXTURE}")
-def test_real_data_determinism_IMG_6651():
+def test_real_data_determinism_on_hdr_photo():
     from summicron.io.hdr_load_macos import load_hdr_heic
 
     a = load_hdr_heic(HDR_FIXTURE)

@@ -72,7 +72,7 @@ def _tiled_lap_var_map(rgb: np.ndarray, tile: int = 64) -> np.ndarray:
 # Catches: rotation-direction bugs (np.rot90 wrong k value, EXIF mis-reading)
 # that a 32×32 downsampled correlation missed.
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("img_path", [IMG_6915, IMG_6651], ids=["IMG_6915", "IMG_6651"])
+@pytest.mark.parametrize("img_path", [IMG_6915, IMG_6651], ids=["bench-photo", "hdr-photo"])
 def test_ldr_hdr_content_aligned_at_full_resolution(img_path):
     """Full-res gamma-matched LDR vs HDR content must align.
 
@@ -142,7 +142,8 @@ def test_ldr_hdr_content_aligned_at_full_resolution(img_path):
 # in the shoulder/shirt after the portrait-grid fix, not the face.
 # ---------------------------------------------------------------------------
 @pytest.mark.slow
-def test_focus_xy_anchor_is_locally_sharp(tmp_path):
+@pytest.mark.pin
+def test_focus_xy_anchor_is_locally_sharp(g1_render):
     """Given --focus-xy X Y, the output tile AT (X, Y) must be in the top 20%
     of tiles by Laplacian variance — i.e. the anchor region is demonstrably
     among the sharpest regions in the frame.
@@ -157,21 +158,7 @@ def test_focus_xy_anchor_is_locally_sharp(tmp_path):
     tile's Lap variance will rank LOW among all tiles.
     """
     focus_x, focus_y = IMG_6915_FACE_ANCHOR
-    out = tmp_path / "IMG_6915_anchor_test.jpg"
-    cmd = [
-        sys.executable, "-m",
-        "summicron.render.convolve",
-        "--image", str(IMG_6915),
-        "--tensor", str(TENSOR),
-        "--depth-source", "lidar",
-        "--depth-scale", "10",
-        "--downres", "2048",
-        "--focus-xy", str(focus_x), str(focus_y),
-        "--hdr-source", "macos",
-        "--output", str(out),
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO))
-    assert out.exists(), f"render failed: {result.stdout}\n{result.stderr}"
+    out = g1_render.out   # the canonical bench render at this tap
 
     rgb = np.asarray(Image.open(out).convert("RGB"), dtype=np.float32) / 255.0
     H, W = rgb.shape[:2]
@@ -204,28 +191,15 @@ def test_focus_xy_anchor_is_locally_sharp(tmp_path):
 # to 0.0001, 15.8× worse, and no test noticed). Hard floor against drift.
 # ---------------------------------------------------------------------------
 @pytest.mark.slow
-def test_face_region_sharpness_floor_canonical(tmp_path):
+@pytest.mark.pin
+def test_face_region_sharpness_floor_canonical(g1_render):
     """Face-region Laplacian variance on the canonical bench photo must be
     above a floor. Pre-regression baseline: ~0.00135 at eyes (in rotated-
     for-viewing landscape). After the anchor fix: ~0.00151. Floor set at
     0.0008 (~60% of baseline) to allow bright-pass variation but catch
     gross face-softening regressions."""
     focus_x, focus_y = IMG_6915_FACE_ANCHOR
-    out = tmp_path / "IMG_6915_face_sharpness_test.jpg"
-    cmd = [
-        sys.executable, "-m",
-        "summicron.render.convolve",
-        "--image", str(IMG_6915),
-        "--tensor", str(TENSOR),
-        "--depth-source", "lidar",
-        "--depth-scale", "10",
-        "--downres", "2048",
-        "--focus-xy", str(focus_x), str(focus_y),
-        "--hdr-source", "macos",
-        "--output", str(out),
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO))
-    assert out.exists(), f"render failed: {result.stdout}\n{result.stderr}"
+    out = g1_render.out   # the canonical bench render at this tap
 
     rgb = np.asarray(Image.open(out).convert("RGB"), dtype=np.float32) / 255.0
     H, W = rgb.shape[:2]
@@ -240,8 +214,8 @@ def test_face_region_sharpness_floor_canonical(tmp_path):
     assert eye_lap_var >= FLOOR, (
         f"Face-region sharpness regression: eye Laplacian variance "
         f"{eye_lap_var:.6f} < floor {FLOOR:.6f}. "
-        f"(Pre-regression v2 baseline = 0.002036; post-R0-regression = 0.000129.) "
-        f"If R1 bright-pass intentionally affects midtones, update the floor."
+        f"(Pre-regression v2 baseline = 0.002036; after the old orientation bug = 0.000129.) "
+        f"If the bright pass intentionally affects midtones, update the floor."
     )
 
 
@@ -252,7 +226,8 @@ def test_face_region_sharpness_floor_canonical(tmp_path):
 # different scene content than the other (the root cause seen before).
 # ---------------------------------------------------------------------------
 @pytest.mark.slow
-def test_ldr_hdr_anchor_region_both_sharp(tmp_path):
+@pytest.mark.pin
+def test_ldr_hdr_anchor_region_both_sharp(tmp_path, g1_render):
     """Same --focus-xy on LDR and HDR paths must both produce a sharp
     region at the anchor. Catches load-path-shape bugs where focus-xy
     means different scene content across paths.
@@ -262,30 +237,31 @@ def test_ldr_hdr_anchor_region_both_sharp(tmp_path):
     of bug without over-asserting on which specific tile is the global max
     (which can differ between LDR Lanczos downres and HDR bilinear)."""
     focus_x, focus_y = IMG_6915_FACE_ANCHOR
-    outs = {}
-    for tag, hdr_src in [("ldr", "none"), ("hdr", "macos")]:
-        out = tmp_path / f"IMG_6915_{tag}.jpg"
-        cmd = [
-            sys.executable, "-m",
-            "summicron.render.convolve",
-            "--image", str(IMG_6915),
-            "--tensor", str(TENSOR),
-            "--depth-source", "lidar",
-            "--depth-scale", "10",
-            "--downres", "2048",
-            "--focus-xy", str(focus_x), str(focus_y),
-            "--hdr-source", hdr_src,
-            "--output", str(out),
-        ]
-        subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO))
-        assert out.exists(), f"{tag} render failed"
-        outs[tag] = np.asarray(Image.open(out).convert("RGB"), dtype=np.float32) / 255.0
+    ldr_out = tmp_path / "IMG_6915_ldr.jpg"
+    cmd = [
+        sys.executable, "-m",
+        "summicron.render.convolve",
+        "--image", str(IMG_6915),
+        "--tensor", str(TENSOR),
+        "--depth-source", "lidar",
+        "--depth-scale", "10",
+        "--downres", "2048",
+        "--focus-xy", str(focus_x), str(focus_y),
+        "--hdr-source", "none",
+        "--engine", "tiled",
+        "--output", str(ldr_out),
+    ]
+    subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO))
+    assert ldr_out.exists(), "ldr render failed"
+    # the HDR side is the canonical bench render
+    outs = {tag: np.asarray(Image.open(out).convert("RGB"), dtype=np.float32) / 255.0
+            for tag, out in (("ldr", ldr_out), ("hdr", g1_render.out))}
 
     # Must be same shape (this itself is a regression gate)
     assert outs["ldr"].shape == outs["hdr"].shape, (
         f"LDR and HDR output shapes differ: "
         f"ldr={outs['ldr'].shape} hdr={outs['hdr'].shape}. "
-        f"Load paths disagree on orientation — the R0 bug class."
+        f"Load paths disagree on orientation — the old EXIF orientation bug."
     )
 
     tile = 64

@@ -122,7 +122,9 @@ def test_memory_guard_hint_is_accepted_by_the_size_check(monkeypatch):
 
 
 def test_render_applies_the_hint_limit(monkeypatch):
-    monkeypatch.delenv("ISUMMICRON_MAX_BYTES", raising=False)
+    # memory must not be the smaller limit here: under the default budget a
+    # 5712 px square does not fit, and the hint would not show the size limit
+    monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(64 * 2**30))
     tensor = convolve.load_tensor(default_tensor_path("35"))
     img = np.zeros((6012, 6012, 3), np.float32)
     with pytest.raises(RuntimeError, match="Image too large") as ei:

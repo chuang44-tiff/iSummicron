@@ -35,7 +35,9 @@ Optional GPU engine dependency (MLX)
 The optional `gpu` extra (`--engine gpu`, Apple silicon only) installs MLX
 (PyPI package `mlx`, https://github.com/ml-explore/mlx) from PyPI. MLX is not
 bundled or vendored in this repository or in the wheel; it is imported only
-when `--engine gpu` is requested. MLX is Copyright (c) 2023 Apple Inc. and is
+when `--engine gpu` is requested, or by Bokeh Lab to check for a usable GPU.
+The Bokeh Lab Mac app, a separate download, does contain MLX (since 0.6.2); its
+license texts are inside the app. MLX is Copyright (c) 2023 Apple Inc. and is
 distributed under the MIT License:
 
   MIT License

@@ -639,7 +639,7 @@ def validate_v2(npz) -> None:
     if not np.all(np.isfinite(fd)):
         raise ValueError("front_signed_diopters contains non-finite values")
     if not np.all(fd > 0):
-        raise ValueError("front_signed_diopters must be strictly positive (front is positive, E1)")
+        raise ValueError("front_signed_diopters must be strictly positive (front is positive)")
     if not np.all(np.diff(fd) > 0):
         raise ValueError("front_signed_diopters must be strictly ascending (ordered by increasing ΔD)")
 
@@ -678,7 +678,7 @@ def validate_v2(npz) -> None:
         bad = int(np.argmax(~np.isclose(front_ratios, q2c_labels, rtol=0.0,
                                         atol=_V2_Q2C_LABEL_TOL)))
         raise ValueError(
-            f"front_defocus_ratios[{bad}] = {float(front_ratios[bad])} != the Q2c-b "
+            f"front_defocus_ratios[{bad}] = {float(front_ratios[bad])} != the expected front label "
             f"back-curve label {float(q2c_labels[bad])} (front_labels_from_back_curve, "
             f"absolute tolerance {_V2_Q2C_LABEL_TOL})"
         )
@@ -693,7 +693,7 @@ def validate_v2(npz) -> None:
     if not fb_str.strip():
         raise ValueError(
             "front_build must be a non-empty provenance string (optiland version, "
-            "seed, rays_grid and the builder git sha; §2 table)")
+            "seed, rays_grid and the builder git sha)")
     if not fb_str.isascii():
         raise ValueError(
             "front_build must be ASCII (a fullwidth '/' or backslash can hide a path)")
@@ -954,12 +954,12 @@ def assemble_front_block(tensor_dict, kernels_front, front_signed_diopters, *,
         ("front_pixel_pitch_um", front_pixel_pitch_um),
     ):
         if value is None:
-            raise ValueError(f"{key} is required in schema 2.0 (locked-spec-s35.md §2 table)")
+            raise ValueError(f"{key} is required in schema 2.0")
         arr = np.asarray(value, dtype=np.float64)
         if arr.shape != (R, F):
             raise ValueError(f"{key} shape {arr.shape} != (R, F) = {(R, F)}")
         out[key] = arr
     if front_build is None:
-        raise ValueError("front_build is required in schema 2.0 (locked-spec-s35.md §2 table)")
+        raise ValueError("front_build is required in schema 2.0")
     out["front_build"] = np.asarray(front_build)
     return out

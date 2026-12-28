@@ -35,7 +35,7 @@ Output lands in `runs/render/` as both JPEG (q95) and PNG.
 
 ### Engines (0.5.2)
 
-`--engine reference` (default) is the full-frame path, byte-identical to earlier releases. `--engine tiled` is opt-in: `_engine_tiled.py` convolves overlapping tiles (overlap-save, schedule in `_tile_schedule.py`) with the same kernel bank (12 radial bins x 11 slabs x 8 rotated wedges), weights computed on the fly, and tiles without bright pixels skip the bright inverse. It matches the reference in linear light with `e = |d|/max(ref,1)`: max e <= 1e-5, p99.9 <= 1e-6, energy ratio within 1e-5, u8 max|d| <= 1, over the full frame and the field-edge annulus (`radial_frac > 0.8`). That ceiling is hard on real scenes and on standard charts at L1 bright-stamp gain <= 4. For the stress family (peak stamp on HDR, large saturated LDR patches, 50x to 1000x lights, L1 gain >= 8, dense HDR fields, lens 50 peak on dense small frames) the only hard rule is: p99.9 of the tiled error against a float64 truth is no worse than 1.5x the reference's own float32 error against the same truth, full frame and annulus (user ruling 2026-11-13). The per-pixel max (absolute and ratio) is reported, not gated: it can exceed 1e-5 there, for the reference engine too, and in some rows the tiled engine is somewhat worse (example: lens 50 peak stamp 8x HDR, 1.04e-5 vs 8.0e-6). A single light at 100,000x white is outside the ruled stress range (up to 1000x) and is not gated: its measured p99.9 ratio against a float64 truth is 1.8 (tiled 4.7e-3 vs reference 2.6e-3 full frame), while in the field-edge annulus the tiled engine is more accurate (1.1e-7 vs 8.2e-4). The 4th digit of `bright_energy_ratio=` in the stdout line may differ by 1 at a rounding boundary (identical on the real goldens). `--engine gpu` (`_engine_gpu.py`, MLX on the Apple GPU) runs the same tile schedule and kernel bank with float32 kernel spectra computed on the GPU (user ruling 2026-11-14). Tier C ceilings, hard on real scenes and standard charts: max e <= 1e-4, p99.9 e <= 1e-5, energy within 1e-5, u8 max|d| <= 1, PSNR >= 70 dB, full frame and annulus. Stress family: only p99.9 vs float64 truth within 7x of the reference's own float32 error (MLX float32 FFTs are less precise than scipy's); per-pixel max is reported, not gated; a 100,000x light is out of scope. Deterministic per fixed batch configuration on one machine; never md5-pinned. Strict error (exit 2) when mlx or Metal is missing. Not available: `tiled` for kernel side > 255, non-square kernels or a non-standard pad (error, use `reference`). `--occlusion-compositing on` runs the reference engine and prints a `note:` line (for `tiled` and `gpu`).
+`--engine reference` (default) is the full-frame path, byte-identical to earlier releases. `--engine tiled` is opt-in: `_engine_tiled.py` convolves overlapping tiles (overlap-save, schedule in `_tile_schedule.py`) with the same kernel bank (12 radial bins x 11 slabs x 8 rotated wedges), weights computed on the fly, and tiles without bright pixels skip the bright inverse. It matches the reference in linear light with `e = |d|/max(ref,1)`: max e <= 1e-5, p99.9 <= 1e-6, energy ratio within 1e-5, u8 max|d| <= 1, over the full frame and the field-edge annulus (`radial_frac > 0.8`). That ceiling is hard on real scenes and on standard charts at L1 bright-stamp gain <= 4. For the stress family (peak stamp on HDR, large saturated LDR patches, 50x to 1000x lights, L1 gain >= 8, dense HDR fields, lens 50 peak on dense small frames) the only hard rule is: p99.9 of the tiled error against a float64 truth is no worse than 1.5x the reference's own float32 error against the same truth, full frame and annulus. The per-pixel max (absolute and ratio) is reported, not gated: it can exceed 1e-5 there, for the reference engine too, and in some rows the tiled engine is somewhat worse (example: lens 50 peak stamp 8x HDR, 1.04e-5 vs 8.0e-6). A single light at 100,000x white is outside the stated stress range (up to 1000x) and is not gated: its measured p99.9 ratio against a float64 truth is 1.8 (tiled 4.7e-3 vs reference 2.6e-3 full frame), while in the field-edge annulus the tiled engine is more accurate (1.1e-7 vs 8.2e-4). The 4th digit of `bright_energy_ratio=` in the stdout line may differ by 1 at a rounding boundary (identical on the real goldens). `--engine gpu` (`_engine_gpu.py`, MLX on the Apple GPU) runs the same tile schedule and kernel bank with float32 kernel spectra computed on the GPU. Tier C ceilings, hard on real scenes and standard charts: max e <= 1e-4, p99.9 e <= 1e-5, energy within 1e-5, u8 max|d| <= 1, PSNR >= 70 dB, full frame and annulus. Stress family: only p99.9 vs float64 truth within 7x of the reference's own float32 error (MLX float32 FFTs are less precise than scipy's); per-pixel max is reported, not gated; a 100,000x light is out of scope. Deterministic per fixed batch configuration on one machine; never md5-pinned. Strict error (exit 2) when mlx or Metal is missing. Not available: `tiled` for kernel side > 255, non-square kernels or a non-standard pad (error, use `reference`). `--occlusion-compositing on` runs the reference engine and prints a `note:` line (for `tiled` and `gpu`).
 
 ## CLI commands
 
@@ -77,7 +77,7 @@ writing to disk:
 
 ```python
 from summicron.render.api import RenderOptions, render_image
-opts = RenderOptions.canonical_bench("IMG_6915.HEIC", (0.40, 0.45),
+opts = RenderOptions.canonical_bench("photo.heic", (0.40, 0.45),
                                      return_linear=True, save=False)
 result = render_image(opts)   # result.output_linear / result.output_u8
 ```
@@ -100,7 +100,7 @@ on output) and convolves with FFTs (`scipy.fft`) per depth slab.
 - **Edges and corners** pick up progressive blur shaped by the ray-traced PSF kernels
   (optiland). The blur is not a
   uniform Gaussian; it carries the asymmetric coma character of the traced lens,
-  with tails pointing radially outward (P1.0 kernel rotation).
+  with tails pointing radially outward (kernel rotation).
 - Transitions are smooth thanks to triangular-weight blending across the defocus
   slots (11 back, plus 12 front since 0.5.3) combined with linear blending across 12 radial bins, both with
   partition-of-unity normalization.
@@ -137,7 +137,7 @@ block is `kernels_front` = `(12, 12, Hf, Wf)`, one node per front diopter
 map (`ray_kernel.signed_view`, 23 signed diopters, `focus_index` 10). Single
 trace focus distance (0.70 m).
 
-**Tap-to-focus and the wrap (Q5).** Under `--depth-mapping linear`
+**Tap-to-focus and the wrap.** Under `--depth-mapping linear`
 the tap moves the anchor with `depth/estimate.py::signed_tap_focus_shift`,
 which keeps the sign of the offset. Under `diopter` the anchor comes from
 `apply_tap_focus_shift` and the side is then decided by
@@ -153,16 +153,14 @@ fraction.
 removed measured-PSF pipeline (recoverable from tag `shelved-corpus-pipeline-v1`).
 The live tensors are the three optiland ones in `_artifacts/`.
 
-**Future — multi-focus-distance bank (P1.6):** 5 tensors at different
+**Future — multi-focus-distance bank:** 5 tensors at different
 focus distances (0.7 m, 1.5 m, 3 m, 5 m, infinity). Tap-to-focus picks the
 nearest tensor. The wrap-around is already gone on the default path (0.5.3);
 folding remains only for schema 1.0 tensors or `front_focus=False`. Each tensor is
-`(12, 11, 183, 183)` at ship pitch. See (dev-only planning doc, not shipped)
-for the iPhone on-device plan (~125 MB bank at fp16).
-(Note: P1.3 is the FFT convolve-then-blend fix, not this item. Multi-distance
-bank was reprioritized to P1.6 after P1.2 distance-indexed renderer shipped.)
+`(12, 11, 183, 183)` at ship pitch.
+For an iPhone on-device version the bank would be about 125 MB at fp16.
 
-## Pixel-pitch kernel scaling (Day 6)
+## Pixel-pitch kernel scaling
 
 The renderer auto-scales PSF kernels to match the input image resolution.
 The 4D tensor stores `corpus_ref_long_edge`. The live tensors use
@@ -187,16 +185,15 @@ is derived dynamically from the scaled kernel rather than hardcoded.
   wedges. The in-focus delta node needs no rotation.
 - **Radial bins.** The 12 traced radii are blended with linear
   partition-of-unity weights.
-- **Convolve-then-blend order (fixed P1.3, shipped 2026-04-16).** Prior
+- **Convolve-then-blend order (fixed, shipped 2026-04-16).** Prior
   architecture multiplied the mask into the image before FFT, cutting extended
   objects along slab/wedge boundaries and producing ghost copies ("double oval"
   artifact on bokeh discs). Fixed by applying all masks after convolution.
-  See (dev-only planning doc, not shipped).
-- **Off-axis in-focus Wiener artifacts (P0.1 F1).** The v3 `[r≥1, d=0]`
+- **Off-axis in-focus Wiener artifacts.** The v3 `[r≥1, d=0]`
   Wiener-normalized kernels have peaks at the 183² patch edge rather than
-  center. These are now selected for off-axis pixels on flat-defocus fixtures
-  after P0.2. A `RuntimeWarning` fires when a flat-zero defocus map is
-  detected. Fix tracked as P0.1 follow-up F1.
+  center. These are now selected for off-axis pixels on flat-defocus fixtures.
+  A `RuntimeWarning` fires when a flat-zero defocus map is
+  detected.
 - **Largest size.** 24 MP (5712 x 4284) is the largest supported size: the
   kernels are never enlarged, so a longer edge than about 6012 px is refused
   (use `--downres 5712`). A memory budget guard also applies.

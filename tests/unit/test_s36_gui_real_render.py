@@ -20,7 +20,7 @@ def rss_gib() -> float:
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="HDR tone path needs macOS")
-def test_kitchen_preview_through_real_bridge_is_byte_equal_to_render_image():
+def test_kitchen_preview_through_real_bridge_is_byte_equal_to_render_image(monkeypatch):
     if not (REPO / "summicron" / "gui" / "worker.py").exists():
         pytest.skip("worker.py absent")
     if not KITCHEN.exists():
@@ -29,6 +29,8 @@ def test_kitchen_preview_through_real_bridge_is_byte_equal_to_render_image():
     from summicron.render._artifacts import default_tensor_path
     from summicron.render.api import RenderOptions, render_image
 
+    # this pins the CPU engine (the gpu one is compared in test_s54_gui_gpu.py)
+    monkeypatch.setenv("ISUMMICRON_GUI_ENGINE", "tiled")
     b = RealBridge()
     try:
         before = rss_gib()

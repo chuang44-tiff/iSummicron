@@ -150,7 +150,7 @@ def _fullframe_bg(base, var, ref, alpha, dmap, footprint, b, fail):
         gv = Q._ger(yv, yr, inside) if n_in >= Q.MIN_PX else None
         msg = "n/a" if gb is None or gv is None else f"{gv - gb:+.4f}"
         print(f"  footprint px={int(fp.sum())} footprint&bg px={n_in}"
-              f"  footprint dGER (signed, for G11; report-only): {msg}")
+              f"  footprint dGER (signed, judged by eye; report-only): {msg}")
 
 
 def _compare_scene(name, bfile, vfile, lever, expect, fails, footprint="none"):

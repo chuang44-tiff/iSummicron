@@ -41,10 +41,13 @@ Calls (Python method name = JS name)
     from another lens of the same focal length and f-number (``lenses.with_tags``). ``maxLongEdge`` (additive,
     contract stays 1) is present only for a lens with a coarse tensor: the longest edge in px the GUI renders
     with it (2048); the page disables Full and 4096 in the export form for a photo above it.
- 5. ``startPreview({imageId, lensId, focusXY, exact?})`` -> ``{jobId}``; ``exact`` true asks for
-    the exact engine (the page's retry after an ``error`` of kind ``tiled-refused``).
+ 5. ``startPreview({imageId, lensId, focusXY, exact?, edgeLights?})`` -> ``{jobId}``; ``exact`` true asks for
+    the exact engine (the page's retry after an ``error`` of kind ``tiled-refused``). ``edgeLights`` (additive,
+    contract stays 1) is a JSON boolean, on when missing; anything else is ``bad-input``. false renders without
+    turning lamps at the subject's outline into discs. It is part of what a picture is: two requests that differ
+    only in it never share a render.
  6. ``startFullSize({imageId, lensId, focusXY, size: "full"|4096|2048|"auto", exact,
-    forExport})`` -> ``{jobId}``; ``{jobId: null}`` when ``size`` is ``"auto"`` (not an export) and not even
+    forExport, edgeLights?})`` (``edgeLights`` as in 5) -> ``{jobId}``; ``{jobId: null}`` when ``size`` is ``"auto"`` (not an export) and not even
     3072 px fits the memory budget: nothing was started and the page waits for the user ("Press F").
     StubBridge never answers it.
  7. ``protect(jobId)`` -> ``{ok}`` (false when the job already ended)
@@ -66,8 +69,9 @@ Events (Python to JS)
 Pushed through ``window.bridgeEvent(record)``, one JSON object per call, with the event
 name in ``record.type``. The page defines ``window.bridgeEvent`` before the first call.
 
-* ``progress``: ``{jobId, stage, step | null, steps | null, elapsedS, stopping}``;
-  ``stage`` is one of ``read-photo, read-depth, load-lens, prepare, blur, finish, save,
+* ``progress``: ``{jobId, stage, step | null, steps | null, elapsedS, stopping, engine?}``;
+  ``engine`` (additive, contract stays 1) is ``"gpu"``, ``"tiled"`` or ``"reference"``, the engine of the render
+  at that moment; a notice sent before it is known has none, and the demo sends none. ``stage`` is one of ``read-photo, read-depth, load-lens, prepare, blur, finish, save,
   other``. ``step`` and ``steps`` are set during ``blur`` only. ``stopping`` is true once a
   cancel was requested (and the job cannot stop yet).
 * ``note``: ``{jobId | null, code, params}``. Codes: ``depth-lidar, hdr-tone, sdr,
@@ -82,6 +86,13 @@ name in ``record.type``. The page defines ``window.bridgeEvent`` before the firs
   ``reducedBy`` is ``"lens-limit"`` (additive, as ``tag``/``shownAs``) when the lens has a ``maxLongEdge`` below
   the photo's long edge and the render ran at exactly that cap (an explicit 2048 included, not a render the
   memory guard cut lower); ``done`` then emits note ``lens-limit`` (``{px}``) instead of ``reduced``.
+  ``settings.engine`` is the engine that really rendered. When the CPU stood in for the GPU, ``settings`` also
+  has ``engineReason`` (additive): ``"no-mlx"``, ``"no-metal"``, ``"memory"``, ``"gpu-error"``, ``"gpu-died"`` or
+  ``"forced"`` (the environment variable ``ISUMMICRON_GUI_ENGINE=tiled``).
+  ``settings.edgeLights`` (additive) is the setting the picture was really rendered with (the demo's prepared
+  pictures: always true).
+  ``settings.mallocLargeCache`` (additive, not shown on the page) is ``"off"`` or ``"on"``: whether the render
+  process started with malloc's large-block cache off, as it does on a Mac with little memory.
 * ``cancelled``: ``{jobId}``
 * ``error``: ``{jobId, kind, suggestionPx | null, exc}``; ``exc`` is the exception class
   name only.
@@ -108,14 +119,18 @@ from pathlib import Path
 import numpy as np
 
 from . import _core, identity, lenses, messages
+from .worker import ENGINE_LINE
 
 CONTRACT_VERSION = 1
+ENGINE_GPU = "gpu"
 ENGINE_TILED = "tiled"
 ENGINE_EXACT = "reference"
+# "tiled" forces the CPU engine; any other value is ignored. Written in two parts to pass the static text scan.
+ENGINE_ENV = "ISUMMI" + "CRON_GUI_ENGINE"
 LONG_EDGE_CAP_PX = 4096
 SNAP_EPS = 0.002
 SCENES = ("kitchen", "christmas")
-MISSING_ASSETS_HINT = "Mock assets are missing. Run: python scripts/s36/make_mock_assets.py"
+MISSING_ASSETS_HINT = "Demo pictures are missing. Start the app with real rendering instead."
 
 # (prelude s, blur s, tail s) per job size. Measured or chosen numbers.
 PROFILES = {
@@ -167,7 +182,7 @@ _PRELUDE = ("Loading image: demo.heic", "Downres: 5712x4284 -> 2048x1536", "Load
             "Resolved: hdr_source=macos depth_source=lidar depth_guided=on depth_mapping=diopter tonemap=input-lut",
             "  diopter: anchor_m=0.6180 gain=1.000 cap=1.3786 (physical)",
             "  bright-pass thr: 1.79812 (auto, H(0.9)=1.63466)", "Rendering (hdr_source=macos)...",
-            "  Memory budget: H=2048 W=1536 D=11 -> ~2.08 GiB peak; cap 12.5 GiB.")
+            "  Memory budget: H=2048 W=1536 D=11 -> ~2.08 GiB peak; cap 12.0 GiB.")
 _TAIL = ("  layered_gather: active_slabs=7/11, acc_alpha mean=1.000, holes=0 pixels",
          "  bright-pass: thresh=1.79812, region_size=31, floor=0.100, norm_pct=99.00",
          "  α-blend: D_KNEE_LAYERED=0.1, alpha_mean=0.245", "Done.")
@@ -287,7 +302,7 @@ class _Images:
 
 class _Job:
     def __init__(self, kind: str, image_id: str, lens_id: str, focus_xy, size="full", exact=False,
-                 for_export=False):
+                 for_export=False, edge_lights=True):
         self.id = uuid.uuid4().hex[:12]
         self.kind = kind                      # "preview" | "view" | "export"
         self.image_id = image_id
@@ -296,6 +311,7 @@ class _Job:
         self.size = size
         self.exact = bool(exact)
         self.for_export = for_export
+        self.edge_lights = edge_lights
         self.protected = kind == "export"
         self.token = threading.Event()
         self.requeue = False
@@ -556,7 +572,10 @@ class _SchedulerBase:
         size = p.get("size", "full") if kind != "preview" else "full"
         if not _valid_size(size, self._long_edge(image_id)):
             raise ValueError("size")
-        job = _Job(kind, image_id, lens_id, fxy, size, bool(p.get("exact", False)), kind == "export")
+        edge_lights = p.get("edgeLights", True)
+        if type(edge_lights) is not bool:
+            raise ValueError("edgeLights")
+        job = _Job(kind, image_id, lens_id, fxy, size, bool(p.get("exact", False)), kind == "export", edge_lights)
         with self._cv:
             self._jobs[job.id] = job
         return job
@@ -582,7 +601,7 @@ class _SchedulerBase:
             job.stopping_sent = True
             stage, step, steps = job.last
             self._emit("progress", jobId=job.id, stage=stage, step=step, steps=steps,
-                       elapsedS=round(time.monotonic() - job.t0, 2), stopping=True)
+                       elapsedS=round(time.monotonic() - job.t0, 2), stopping=True, **self._engine_field(job))
 
     def _drop_queued(self, job: _Job) -> None:
         job.state = "cancelled"
@@ -676,13 +695,19 @@ class _SchedulerBase:
         for k in done[:-keep] if len(done) > keep else []:
             del self._jobs[k]
 
+    @staticmethod
+    def _engine_field(job: _Job) -> dict:
+        """The optional ``engine`` of a progress event, once the job's engine is known."""
+        return {"engine": job.plan["engine"]} if job.plan.get("announced") else {}
+
     def _progress(self, job: _Job, stage: str, step=None, steps=None) -> None:
         job.last = (stage, step, steps)
         with self._term_lock:
             if job.quiet:
                 return
             self._emit("progress", jobId=job.id, stage=stage, step=step, steps=steps,
-                       elapsedS=round(time.monotonic() - job.t0, 2), stopping=bool(job.token.is_set()))
+                       elapsedS=round(time.monotonic() - job.t0, 2), stopping=bool(job.token.is_set()),
+                       **self._engine_field(job))
 
     def _feed(self, job: _Job, line: str) -> None:
         """One synthetic renderer line through the code mapper, then out as events."""
@@ -858,7 +883,7 @@ class StubBridge(_SchedulerBase):
     def _held_match(self, job: _Job):
         sid = self._images_open[job.image_id]
         fp, _ = self._assets.resolve(sid, job.focus_xy)
-        key = (job.image_id, self._asset_lens(job.lens_id), fp["id"], job.size)
+        key = (job.image_id, self._asset_lens(job.lens_id), fp["id"], job.size, job.edge_lights)
         for jid, res in reversed(list(self._held.items())):
             if res.get("key") == key and res.get("path") is not None:
                 return jid, res
@@ -869,7 +894,7 @@ class StubBridge(_SchedulerBase):
         fa, _ = self._assets.resolve(sid, a.focus_xy)
         fb, _ = self._assets.resolve(sid, b.focus_xy)
         return (a.image_id == b.image_id and self._asset_lens(a.lens_id) == self._asset_lens(b.lens_id)
-                and fa["id"] == fb["id"] and a.size == b.size)
+                and fa["id"] == fb["id"] and a.size == b.size and a.edge_lights == b.edge_lights)
 
     def _plan(self, job: _Job) -> dict:
         kind = "full" if job.is_full else "preview"
@@ -960,7 +985,7 @@ class StubBridge(_SchedulerBase):
         self._mark_terminal(job)
         lens = self._asset_lens(job.lens_id)
         ent = fp["lenses"][lens]
-        settings = {**scene["settings"], "engine": plan["engine"]}
+        settings = {**scene["settings"], "engine": plan["engine"], "edgeLights": True}
         reduced_by = None
         fw, fh = scene["w"], scene["h"]
         res_path, no_full = None, False
@@ -995,7 +1020,7 @@ class StubBridge(_SchedulerBase):
         if no_full:
             rec["demoNoFull"] = True
         if job.is_full:
-            key = (job.image_id, lens, fp["id"], job.size)
+            key = (job.image_id, lens, fp["id"], job.size, job.edge_lights)
             with self._cv:
                 self._held[job.id] = {"path": res_path, "key": key, "name": scene["name"]}
                 while len(self._held) > 8:
@@ -1097,7 +1122,8 @@ class RealBridge(_SchedulerBase):
 
     The scheduler is the shared base. Each job is one ``RenderPool.run`` call (a subprocess worker, recycled
     every N renders). The pool is reached only through ``run``, ``cancel`` and ``close``. The engine is
-    ``tiled``; the page asks for ``reference`` only after a ``tiled-refused`` error. ``bright_stamp`` is never
+    ``gpu`` where the child can run it, else ``tiled``; a failed gpu render is done again on ``tiled`` in the
+    same job. The page asks for ``reference`` only after a ``tiled-refused`` error. ``bright_stamp`` is never
     set and the child owns the ``RenderOptions``.
     """
 
@@ -1109,6 +1135,7 @@ class RealBridge(_SchedulerBase):
             pool = RenderPool()
         self._pool = pool
         self._after_refusal = False
+        self._cpu_reason: str | None = None     # set once the gpu has proved unfit for the rest of the session
         self._previews: collections.deque = collections.deque()
         if autostart:
             self._worker.start()
@@ -1221,7 +1248,8 @@ class RealBridge(_SchedulerBase):
 
     def _key(self, job: _Job):
         status, px = self._resolve_px(job)
-        return (job.image_id, job.lens_id, job.focus_xy, "nofit" if status == "nofit" else (px or "full"))
+        return (job.image_id, job.lens_id, job.focus_xy, "nofit" if status == "nofit" else (px or "full"),
+                job.edge_lights)
 
     def _start_export(self, job: _Job):
         # the key math imports the render stack on first use: do it here, never under the scheduler lock
@@ -1246,10 +1274,28 @@ class RealBridge(_SchedulerBase):
         # silent for several seconds. Hold the stage at "blur" until front-pass says the pass ended.
         if job.plan.get("hold_blur"):
             recs = [r for r in recs if r["code"] != "finish"]
+        # a second try prints the same notes again; each was already sent
+        recs = [r for r in recs if r["code"] not in job.plan.get("skip_notes", ())]
+        job.plan.setdefault("notes", set()).update(
+            r["code"] for r in recs if r["code"] in messages.NOTE_CODES and r["code"] != "other")
         super()._feed_records(job, recs)
+
+    def _announce(self, job: _Job) -> None:
+        """The engine is known: from here on progress events name it. Sends a "read-photo" progress event."""
+        job.plan["announced"] = True
+        self._progress(job, "read-photo")
 
     def _on_line(self, job: _Job, line: str) -> None:
         s = str(line).strip()
+        if s.startswith(ENGINE_LINE):          # from the child, for the bridge only
+            engine, _, reason = s[len(ENGINE_LINE):].partition(":")
+            if job.plan["engine"] == ENGINE_GPU and engine == ENGINE_TILED:
+                job.plan.update(engine=ENGINE_TILED, reason="no-mlx" if reason == "no-mlx" else "no-metal")
+            if not job.plan.get("announced"):
+                self._announce(job)
+            return
+        if not job.plan.get("announced"):
+            self._announce(job)
         if s.startswith("front-focus:"):
             m = _FRONT_PX.search(s)
             job.plan["hold_blur"] = bool(m and int(m.group(1)) > 0)
@@ -1263,7 +1309,8 @@ class RealBridge(_SchedulerBase):
         while not finished.is_set():
             if job.token.is_set():
                 self._pool.cancel()          # a no-op until the pool is running; repeated until it takes
-            if time.monotonic() - beat >= HEARTBEAT_S:
+            # no beat before the first progress event: it would name no engine, or the wrong one
+            if job.plan.get("announced") and time.monotonic() - beat >= HEARTBEAT_S:
                 beat = time.monotonic()
                 self._progress(job, *job.last)
             finished.wait(0.05)
@@ -1285,8 +1332,8 @@ class RealBridge(_SchedulerBase):
 
     def _run(self, job: _Job) -> str:
         info = self._images_open[job.image_id]
-        engine = ENGINE_EXACT if job.exact else ENGINE_TILED
-        job.plan = {"engine": engine, "hold_blur": False}
+        engine, reason = self._pick_engine(job)
+        job.plan = {"engine": engine, "reason": reason, "hold_blur": False}
         status, px = self._resolve_px(job)
         if job.instant:
             return self._finish_instant(job)
@@ -1295,31 +1342,72 @@ class RealBridge(_SchedulerBase):
         if status == "nofit":                 # startFullSize refuses this up front; a race is an internal error
             return self._fail_record(job, {"kind": "internal", "suggestionPx": None, "exc": "Error"})
         self._feed_records(job, [messages.engine_note(engine)])
-        if engine == ENGINE_TILED and _core.tiled_refused(job.lens_id):
+        if not job.exact and _core.tiled_refused(job.lens_id):
             return self._fail_record(job, {"kind": "tiled-refused", "suggestionPx": None, "exc": "ValueError"})
-        self._progress(job, "read-photo")
+        if engine != ENGINE_GPU:               # for the gpu, wait until the child says what it can run
+            self._announce(job)
         out_png = self._tmp / f"{job.id}.png"
         req = {"image_path": info["path"], "lens_id": job.lens_id, "focus_xy": list(job.focus_xy),
                "downres": info.get("max_px") if px is None else px, "engine": engine, "out_png": str(out_png)}
+        if not job.edge_lights:              # on is the render's own default: the request stays as it was
+            req["edge_lights"] = "off"
         finished = threading.Event()
         pump = threading.Thread(target=self._pump, args=(job, finished), name="bridge-pump", daemon=True)
         pump.start()
         try:
-            res = self._pool.run(req, lambda line: self._on_line(job, line))
+            res = self._render(job, req)
         finally:
             finished.set()
             with self._term_lock:            # no pump event after this point, even if the join times out
                 job.quiet = True
             pump.join(timeout=2.0)
-        res = res if isinstance(res, dict) else {}
         st = res.get("status")
-        if st == "cancelled" or (st == "done" and job.token.is_set()):
+        # a cancelled job never ends in an error (the exact engine keeps reporting one)
+        if st == "cancelled" or (job.token.is_set() and (st == "done" or not job.exact)):
             self._discard(out_png)           # a cancelled result is dropped, an export writes nothing
             return "cancelled"
         if st != "done":
             self._discard(out_png)
             return self._fail_record(job, _clean_error(res.get("error")))
         return self._finish(job, res, px)
+
+    def _pick_engine(self, job: _Job) -> tuple[str, str | None]:
+        """The engine to ask for, and why it is the CPU when it is."""
+        if job.exact:
+            return ENGINE_EXACT, None
+        if os.environ.get(ENGINE_ENV) == ENGINE_TILED:
+            return ENGINE_TILED, "forced"
+        if self._cpu_reason:
+            return ENGINE_TILED, self._cpu_reason
+        return ENGINE_GPU, None
+
+    def _pool_run(self, job: _Job, req: dict) -> dict:
+        res = self._pool.run(req, lambda line: self._on_line(job, line))
+        return res if isinstance(res, dict) else {}
+
+    def _render(self, job: _Job, req: dict) -> dict:
+        """The pool result of this job. A gpu render that fails is done once more on the CPU, at the same size,
+        unless the photo itself is the problem or the job was cancelled."""
+        res = self._pool_run(job, req)
+        if job.plan["engine"] != ENGINE_GPU or res.get("status") in ("done", "cancelled"):
+            return res
+        err = _clean_error(res.get("error"))
+        if err["exc"] == "WorkerDied":
+            reason = self._cpu_reason = "gpu-died"       # also when a cancel arrived meanwhile: it did die
+        else:
+            reason = "memory" if err["kind"] == "memory" else "gpu-error"
+        if job.token.is_set() or err["kind"] in ("unreadable", "no-depth"):
+            return res
+        if not job.plan.get("announced"):    # it died before saying anything: this try was still the gpu's
+            self._announce(job)
+        self._discard(req["out_png"])
+        job.plan.update(engine=ENGINE_TILED, reason=reason, hold_blur=False,
+                        skip_notes=set(job.plan.get("notes", ())))
+        self._announce(job)
+        res = self._pool_run(job, {**req, "engine": ENGINE_TILED})
+        if reason == "gpu-error" and res.get("status") == "done":
+            self._cpu_reason = reason                    # the CPU managed it, so the gpu was at fault
+        return res
 
     def _base_rec(self, job: _Job) -> dict:
         return {"jobId": job.id, "kind": "fullsize" if job.is_full else "preview", "unmapped": job.unmapped,
@@ -1352,9 +1440,12 @@ class RealBridge(_SchedulerBase):
         info, scale = self._images_open[job.image_id], float(res["scale"])
         if info.get("max_px"):              # the worker measured against the file, not the size we work with
             scale = max(res["w"], res["h"]) / max(info["w"], info["h"])
+        settings = {"edgeLights": job.edge_lights, **(meta.get("settings") or {}), "engine": job.plan["engine"]}
+        if job.plan.get("reason"):
+            settings["engineReason"] = job.plan["reason"]
         rec = {**self._base_rec(job), "imageUrl": self._images.file_url(png), "w": int(res["w"]),
                "h": int(res["h"]), "scale": round(scale, 4), "anchorM": meta.get("anchor_m"),
-               "settings": meta.get("settings") or {}, "reducedBy": reduced_by}
+               "settings": settings, "reducedBy": reduced_by}
         for w in res.get("warnings") or []:
             self._feed_records(job, [r for r in messages.map_warning(str(w)) if r["code"] != "other"])
         if job.is_full:

@@ -328,7 +328,7 @@ def load_image(path: str | Path) -> np.ndarray:
 #
 # The guard is a structural plane-sum estimate of the peak (never below the
 # measured memory footprint on the checked scene x size x mode x batch grid)
-# and a fixed 12.5 GiB cap. The pixel-only ``MAX_PIXELS`` envelope stays a
+# and a fixed 12 GiB cap. The pixel-only ``MAX_PIXELS`` envelope stays a
 # fast-path early gate (``_pixel_guard``, called first so that nothing is
 # allocated before a rejection); the byte budget (``_memory_guard``) runs just
 # after ``scaled_ksize`` is known, before ``np.pad`` and every large
@@ -338,7 +338,7 @@ def load_image(path: str | Path) -> np.ndarray:
 # stays byte-identical (the canonical bench pins it).
 
 MAX_PIXELS = 36_000_000  # 6000 x 6000, fast-path early gate
-MAX_BYTES = 25 * 1024**3 // 2  # 12.5 GiB fixed cap (a deterministic constant; CI-safe)
+MAX_BYTES = 12 * 1024**3  # 12 GiB fixed cap (a deterministic constant; CI-safe)
 _GIB = 1024**3
 
 # Process baseline outside the numpy plane model: interpreter + numpy/scipy/
@@ -365,7 +365,7 @@ _SMALL_ALLOC = 1 << 20
 # (the 3072 row had 0.981, under the allocator's ~0.5 GiB run-to-run
 # variation), giving estimate / measured 1.04, 1.003, 1.01 and 1.09 / 1.05 on
 # the same rows, every one >= 0.98, and a native estimate (11.77 GiB) under
-# the 12 GiB cap of the time. Never lowered below a measurement. They never
+# the 12 GiB cap. Never lowered below a measurement. They never
 # apply with front_slabs = 0 (no front pixels: nothing changes there). If a
 # later version measures any engine above MAX_BYTES at native, stop and decide
 # what to do; do not just tune this constant.
@@ -388,46 +388,42 @@ _FRONT_UNMODELLED_BASE = int(0.65 * _GIB)
 _HALO_TILED_BASE = int(0.25 * _GIB)
 _HALO_TILED_TAPER_PLANES = 60
 # Edge layers on the tiled engine, ``PLANES * P + PADDED * Pp(front box) + BASE``,
-# fitted to measured peak RSS of whole "on" renders (kitchen HEIC with its
-# native decode residue, lenses 35 / 50 / petzval35 / petzval85, busy
+# fitted to measured peak RSS of whole "on" renders (a photo without edge
+# lights, with its native decode residue, lenses 35 / 50 / petzval35 / petzval85, busy
 # synthetic lower):
 #   long edge     2048   2713   4032   5712
 #   measured GiB  3.14   4.03   6.24   9.94
 #   estimate GiB  3.66   4.52   6.96  11.42   (>= 1.11 x the largest measurement)
 # A 24 MP frame fits MAX_BYTES; a larger one is refused with a --downres hint.
-# The gpu engine uses the same terms (measured unified peak, max of footprint and RSS, kitchen:
+# The gpu engine uses the same terms (measured unified peak, max of footprint and RSS, same photo:
 # 3.12 GiB at 2048, 3.76 at 2713 (petzval85), 10.49 at 5712; estimate >= 1.08 x every one).
 # The reference engine adds ``REF_SPECTRA * S(front box)`` for its full-frame FFT
-# blocks. Measured peak RSS of "on" kitchen renders on it, with the freed blocks
-# released inside its gather (from _LAYER_RELEASE_PIXELS up):
+# blocks. Measured peak RSS of "on" renders on it, with the freed blocks
+# released inside its gather (from _LAYER_RELEASE_PIXELS up), a photo without
+# edge lights and without blended angles:
 #   long edge     2048   2713   4032   5712
 #   measured GiB  3.13   3.80   5.90  11.67
 #   estimate GiB  3.71   4.63   7.17  11.87
 # At 5712 px peak RSS varies from run to run: 9.25 to 11.67 GiB over seven runs
-# (three lenses), so the margin of that estimate there is only 1.7%.
+# (three lenses), so the margin of that estimate there is only 1.7%. With
+# blended angles (the default) it needs no term of its own, since its weight
+# planes are rebuilt instead of held and freed memory is released between
+# layer steps and every few angles: two runs at 5712 px (lens 35, a photo with
+# edge lights) measured 11.41 and 11.32 GiB, the estimate 1.04 x the larger.
+# Without edge layers, the front pass with blended angles measured 10.09 GiB
+# (estimate 11.77), so it needs no term either.
 _EDGE_LAYERS_PLANES = 85
 _EDGE_LAYERS_PADDED = 8
 _EDGE_LAYERS_BASE = int(1.5 * _GIB)
 _EDGE_LAYERS_REF_SPECTRA = 4
 # wedge_blend="linear" (tiled and gpu): a slab's kernel bank holds up to
 # 8x the spectra and the gpu weight planes are float32. Measured peak of "on"
-# kitchen renders at 5712 px, four tensors of the three full-size lenses:
-# tiled <= 10.71 GiB, gpu <= 10.93 GiB (estimate 11.92, >= 1.09 x).
+# renders at 5712 px of a photo without edge lights, four tensors of the three
+# full-size lenses: tiled <= 10.71 GiB, gpu <= 10.93 GiB (estimate 11.92,
+# >= 1.09 x). Lower since freed memory is released between layer steps: on a
+# photo with edge lights (lenses 35 and 50) tiled <= 9.11 GiB, gpu <= 9.41 GiB,
+# so the edge lights need no term.
 _EDGE_LAYERS_BLEND = int(0.5 * _GIB)
-# The reference front pass (no edge layers) caches one weight crop per radial
-# bin and wedge; 64 blended wedges take 0.75 GiB at 5712 px against 0.36.
-_FRONT_BLEND_REF = int(0.4 * _GIB)
-# The reference engine's "on" render with blended angles (lens 35, kitchen,
-# 5712 px): max RSS 12.18 GiB (13,076,447,232 bytes) against 11.87 without
-# this term; estimate 12.37 (>= 1.01 x), under the 12.5 GiB cap.
-_EDGE_LAYERS_BLEND_REF = int(0.5 * _GIB)
-# Edge lights (spot masks, a second depth plane, the kept light mask), gpu
-# only. Measured on a test photo at 5712 px (lens 35): gpu peak RSS 12.10 GiB with
-# the lights, over the 11.92 estimate. Tiled peaked at 11.75 GiB at most (that
-# photo and the kitchen), inside that estimate, so it has no term; with one, the GUI
-# would drop a 24 MP photo from full size on a 24 GB Mac. The reference engine
-# was not measured at full size and has none.
-_EDGE_LIGHTS = int(0.5 * _GIB)
 # The gpu back pass without edge layers, one depth filling a 5712 px frame (a
 # full kernel bank): unified peak 10.6 GiB against 9.93 without this term
 # (tiled stays under it, 8.8 GiB).
@@ -896,14 +892,9 @@ def _suggest_downres(h: int, w: int, d: int, budget: int, **kw) -> int | None:
 def _blend_term(wedge_blend: bool, *, edge_layers: bool = False,
                 front_slabs: int = 0, engine: str = "reference") -> int:
     """The fixed blended-angle term ``_memory_guard`` adds to the estimate, by path."""
-    # The blended-angle terms, per path (the reference layers were first taken to
-    # need none; a 5712 px measurement showed they do)
+    # The blended-angle terms, per path (the reference engine has none)
     if wedge_blend and edge_layers and engine != "reference":
         return _EDGE_LAYERS_BLEND
-    if wedge_blend and edge_layers:
-        return _EDGE_LAYERS_BLEND_REF
-    if wedge_blend and front_slabs and engine == "reference":
-        return _FRONT_BLEND_REF
     if wedge_blend and not (edge_layers or front_slabs) and engine == "gpu":
         return _BACK_BLEND_GPU
     return 0
@@ -922,7 +913,6 @@ def _memory_guard(
     back_halo: bool = False,
     edge_layers: bool = False,
     wedge_blend: bool = False,
-    edge_lights: bool = False,
 ) -> None:
     """Reject renders projected to exceed the byte budget.
 
@@ -947,8 +937,6 @@ def _memory_guard(
     budget = _budget_bytes()
     extra = _blend_term(wedge_blend, edge_layers=edge_layers,
                         front_slabs=front_slabs, engine=engine)
-    if edge_layers and edge_lights and engine == "gpu":
-        extra += _EDGE_LIGHTS
     peak_bytes = _estimate_peak_bytes(h, w, d, **kw) + extra
     # Only emit the budget diagnostic when a caller registered
     # a progress sink (CLI path keeps canonical-bench stdout byte-identical).
@@ -968,8 +956,8 @@ def _memory_guard(
                     "raise ISUMMICRON_MAX_BYTES")
         else:
             hint = "pass --downres N (smaller than 256)"
-        # A reference render with a blend term of its own names the other engines
-        other = ("" if engine != "reference" or not extra or sug is None
+        # A reference render with blended angles also names the other engines
+        other = ("" if engine != "reference" or not wedge_blend or sug is None
                  else ", or use --engine tiled or --engine gpu")
         raise MemoryBudgetError(
             f"Render would exceed {budget / _GIB:.1f} GiB budget "
@@ -1375,7 +1363,7 @@ def load_tensor(path: str | Path) -> dict:
     if not delta_guard_applied:
         warnings.warn(
             f"load_tensor: {path} has delta_guard_applied=False; rendering "
-            "through a raw tensor without the S2 delta guard will smear "
+            "through a raw tensor without the delta guard will smear "
             "center-in-focus detail. Regenerate via "
             "scripts/build_psf (the build forces the delta guard).",
             stacklevel=2,
@@ -2207,6 +2195,9 @@ def _apply_kernel(
         delta_weight_sum += w
     else:
         na = _wedge_count(wedge_idx)
+        # large layer gathers also release inside the angle loop
+        release = _LAYER_GATHER.get() and H * W >= _LAYER_RELEASE_PIXELS
+        done = 0
         for a in range(na):
             w_ang = (w * _angle_weight(wedge_idx, a)).astype(np.float32)
             if w_ang.max() < 0.01:
@@ -2222,6 +2213,11 @@ def _apply_kernel(
             else:    # the blended wedges
                 theta_a = (a + 0.5) * (2 * np.pi / na) - np.pi
             rot_deg = -(theta_a * 180.0 / np.pi + 90.0)
+            done += 1
+            if release and done % _LAYER_RELEASE_ANGLES == 0:
+                from summicron.render._front import _release_freed_memory
+
+                _release_freed_memory()
             rotated = ndimage_rotate(kernel_base, rot_deg, reshape=False, order=1)
             rotated = np.maximum(rotated, 0.0)
             rotated /= rotated.sum() + 1e-12
@@ -2291,6 +2287,28 @@ def _apply_kernel(
             weight_sum += w_ang
 
 
+class _PerBinBasisPlanes:
+    """Stands in for the list :func:`_build_basis_crops` returns, holding no
+    planes: ``[ri]`` rebuilds that radial bin's full-frame plane each time,
+    from the two per-pixel arrays of :func:`_radial_basis_setup`. Read-only
+    after construction."""
+
+    def __init__(self, radial_frac_map, r_centers):
+        self._ri_lo, self._t, self._nr, self._h, self._w = _radial_basis_setup(
+            radial_frac_map, r_centers)
+
+    def __len__(self):
+        return self._nr
+
+    def __getitem__(self, ri):
+        ri = range(self._nr)[ri]        # IndexError past the end, as a list
+        if self._ri_lo is None:         # single bin
+            plane = np.ones((self._h, self._w), dtype=np.float32)
+        else:
+            plane = _radial_basis_plane(self._ri_lo, self._t, ri)
+        return [(0, self._h, 0, self._w, plane)]
+
+
 def _build_basis_crops(radial_frac_map, r_centers, wedge_idx):
     """Radial basis as per-(ri, wedge) crops (never the dense array).
 
@@ -2299,7 +2317,13 @@ def _build_basis_crops(radial_frac_map, r_centers, wedge_idx):
     the bbox of ``(basis[ri] > 0) & (wedge_idx == a)``. basis >= 0 and is
     zero outside the union of the crops of its ``ri`` (every pixel has a
     wedge), so pasting the crops into zeros reproduces ``basis_w[ri]``.
+
+    With blended angles (a float wedge map) the 64 crops of a bin overlap
+    and add up to far more than the planes themselves, so no planes are
+    held: the result has one full-frame crop per ``ri``, rebuilt on request.
     """
+    if wedge_idx.dtype.kind == "f":
+        return _PerBinBasisPlanes(radial_frac_map, r_centers)
     Nr = int(len(r_centers))
     # One plane at a time (``_radial_basis_plane`` is byte-equal to
     # ``_radial_basis_weights(...)[ri]``); the dense (Nr, H, W) stack and its
@@ -2372,6 +2396,7 @@ def _scatter_one_slab_fixed_d_basis(
             w = np.zeros((H, W), dtype=np.float32)
             for (cy0, cy1, cx0, cx1, crop) in basis_crops[ri]:
                 w[cy0:cy1, cx0:cx1] = crop
+            crop = None     # a rebuilt plane must not outlive its copy into w
         if w.max() < 0.01:
             continue
         _odd = {"box_parity": box_parity} if box_parity != "legacy" else {}
@@ -2410,6 +2435,10 @@ _LAYER_GATHER = contextvars.ContextVar("_layer_gather", default=False)
 # radial bin (11.9-13.5 -> 9.3-11.1 GiB peak RSS at 24 MP; output unchanged). It
 # costs about a quarter of the time at 2048 px, where memory is not tight.
 _LAYER_RELEASE_PIXELS = 4_000_000
+# ... and, at those sizes, after every this many rotated kernels within a bin
+# (blended angles have 64 of them). Peak RSS of one photo at 5712 px: 11.81 GiB
+# without this (one run), 11.41 and 11.32 with it; output unchanged.
+_LAYER_RELEASE_ANGLES = 8
 
 
 # Optional RSS marker hook (tests and memory scripts set it to a callable
@@ -3188,6 +3217,7 @@ def render(
     edge_layers: str = "off",
     edge_lights: str = "off",
     _linear_depth: bool = False,
+    _raw_depth_m: np.ndarray | None = None,
     wedge_blend: str = "legacy",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Bin-and-convolve render pipeline.
@@ -3211,7 +3241,9 @@ def render(
     ``edge_lights`` (0.6.1; "off" default, "auto"; API-only). "auto"
     acts wherever the edge layers act (``_edge_lights``): a small background
     light on the subject's edge, with many free lights around it, becomes a
-    disc behind the subject's outline.
+    disc behind the subject's outline. With it goes ``_raw_depth_m`` (private):
+    the unfiltered depth, mapped like ``depth_m``, at the detection size; None
+    leaves the decision to ``depth_m`` alone.
 
     ``back_halo`` (0.5.5; "off" default, "on", "auto"; API-only) adds the
     per-slab source mask inside the back gather and the masked behind gathers
@@ -3771,7 +3803,6 @@ def render(
                 front_kernel_size=_front_scaled_guard,
                 engine=_engine_eff, edge_layers=True,
                 **({"wedge_blend": True} if wedge_blend == "linear" else {}),
-                **({"edge_lights": True} if edge_lights == "auto" else {}),
             )
         _emit(on_progress, EDGE_LAYERS_LINE_ON.format(
             cuts=", ".join(f"{q:+.3f}" for q in _cuts)))
@@ -3787,6 +3818,10 @@ def render(
             gain=float(bright_stamp_gain), stats=stats,
             on_progress=on_progress, cancel=cancel, engine=_engine_eff,
             edge_lights=edge_lights == "auto",
+            raw_D=None if _raw_depth_m is None else (
+                1.0 / float(object_distances_m[0])
+                - 1.0 / np.maximum(np.asarray(_raw_depth_m, dtype=np.float64), 1e-6)
+            ).astype(np.float32),
         )
         return _finalize_output(output, hdr_source)
     _D_signed = None
@@ -4408,7 +4443,7 @@ def _render_edge_layers(
     img_lin, D, cuts, *, dmap, tensor, radial_frac_map, wedge_idx, r_centers,
     pix_scale, pad, bright_thresh, bright_pass_region_size, bright_pass_floor,
     bright_pass_norm_pct, gain, stats, on_progress, cancel, engine,
-    edge_lights=False,
+    edge_lights=False, raw_D=None,
 ) -> np.ndarray:
     """``render()``'s edge-layer path: bright weight, layers, checks, stats.
 
@@ -4446,7 +4481,7 @@ def _render_edge_layers(
         wedge_idx=wedge_idx, pix_scale=pix_scale,
         cancel=cancel, on_progress=on_progress, gather=layers_gather, ops=ops,
         edge_lights=edge_lights, bright_anchor=bright_stats.get("anchor"),
-        bright_floor=float(bright_pass_floor),
+        bright_floor=float(bright_pass_floor), raw_D=raw_D,
     )
     del bright_weight
     _emit(
@@ -4908,6 +4943,7 @@ def _run_render_pipeline(
             ):
                 raise
             depth_m = None
+    has_lidar = depth_m is not None
     # tonemap auto needs the headroom of the loaded (post-downres) buffer.
     # Finite-only max: a +Inf pixel must not select input-lut (fit_input_tone
     # rejects non-finite data); any non-finite pixel resolves auto -> ci.
@@ -4919,7 +4955,7 @@ def _run_render_pipeline(
         hdr_headroom = (not hdr_nonfinite) and float(image_srgb.max()) > 1.001
         del _fin
     modes = resolve_auto(
-        opts, has_lidar=depth_m is not None, hdr_headroom=hdr_headroom,
+        opts, has_lidar=has_lidar, hdr_headroom=hdr_headroom,
         hdr_source=hdr_src, nonfinite=hdr_nonfinite,
     )
     if getattr(opts, "edge_layers", "off") == "on" and modes.depth_mapping != "diopter":
@@ -4941,6 +4977,7 @@ def _run_render_pipeline(
     focus_xy = tuple(opts.focus_xy) if opts.focus_xy is not None else None
     save_depth_scale = depth_scale
     name_suffix = "_gd" if modes.depth_guided == "on" else ""
+    raw_depth_m = None      # the unfiltered depth at the detection size, for edge_lights
     if modes.depth_mapping == "linear":
         depth_m_scaled = depth_m * depth_scale
         if _side == "signed":
@@ -5012,6 +5049,18 @@ def _run_render_pipeline(
                     z_far=float(od[-1]), front_nodes_dp=_front_nodes_dp,
                 )
             )
+            if (has_lidar and modes.depth_guided == "on"
+                    and getattr(opts, "edge_lights", "off") == "auto"
+                    and getattr(opts, "edge_layers", "off") != "off"):
+                # read at the detection size: no second full-size plane
+                from summicron.render._layers import CUT_LONG_EDGE
+                det_hw = tuple(max(1, round(s * CUT_LONG_EDGE / max(H, W))) for s in (H, W))
+                raw = extract_lidar_depth(image_path, target_hw=det_hw)
+                if raw is not None and raw.shape == det_hw:
+                    raw_depth_m = signed_equivalent_depth(
+                        raw, anchor_m, gain=g, z_focus=focus_target_m,
+                        z_far=float(od[-1]), front_nodes_dp=_front_nodes_dp,
+                    )[0]
         else:
             depth_m_arr = diopter_equivalent_depth(
                 depth_m, anchor_m, gain=g, z_focus=focus_target_m,
@@ -5127,6 +5176,7 @@ def _run_render_pipeline(
         # The edge-light switch (API only); passed ONLY when not "off".
         **({"edge_lights": opts.edge_lights}
            if getattr(opts, "edge_lights", "off") != "off" else {}),
+        **({"_raw_depth_m": raw_depth_m} if raw_depth_m is not None else {}),
         **({"wedge_blend": opts.wedge_blend}
            if getattr(opts, "wedge_blend", "legacy") != "legacy" else {}),
         **({"_linear_depth": True}
@@ -5150,7 +5200,7 @@ def _run_render_pipeline(
             )
         except Exception as exc:  # diagnostics must never fail a render
             warnings.warn(
-                f"Q1 focus-fidelity computation failed ({exc!r}); "
+                f"focus-fidelity computation failed ({exc!r}); "
                 "focus_fidelity=None",
                 RuntimeWarning,
                 stacklevel=2,
@@ -5204,7 +5254,7 @@ def _run_render_pipeline(
         lifted_linear = output_linear * gain_map
         _emit(
             on_progress,
-            f"  K11 shadow-match: gains_rgb = ("
+            f"  shadow-match: gains_rgb = ("
             f"{float(gains_rgb[0]):.3f}, "
             f"{float(gains_rgb[1]):.3f}, "
             f"{float(gains_rgb[2]):.3f})"

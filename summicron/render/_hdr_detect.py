@@ -1,4 +1,4 @@
-"""Cheap detection for ``--hdr-source auto`` (section20 Rev 3).
+"""Cheap detection for ``--hdr-source auto``.
 
 No Objective-C framework is imported and no pixel is decoded here: the
 macOS loader is probed with ``importlib.util.find_spec`` and the photo's

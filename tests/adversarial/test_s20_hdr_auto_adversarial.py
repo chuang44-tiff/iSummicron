@@ -1,4 +1,4 @@
-"""Rev 3 (section20) adversarial probes of ``--hdr-source auto``.
+"""Adversarial probes of ``--hdr-source auto``.
 
 Fast, fake-render probes (no real renders). Bugs are strict xfails.
 """
@@ -47,7 +47,8 @@ def _hdr_fakes(**kw):
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS")
 @pytest.mark.parametrize("name", ["Demo_input.HEIC", "IMG_6915.HEIC",
-                                  "IMG_4343.heic", "IMG_6651.HEIC"])
+                                  "IMG_4343.heic", "IMG_6651.HEIC"],
+                         ids=["demo-input", "bench-photo", "third-photo", "hdr-photo"])
 def test_real_scenes_detect_gainmap_and_loader(name):
     p = IPH / name
     if not p.exists():

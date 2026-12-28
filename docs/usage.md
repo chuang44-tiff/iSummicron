@@ -9,15 +9,64 @@ Back to the [README](../README.md). Every flag is listed in the [CLI reference](
 - **HEIC support** needs the `heic` extra (pillow-heif). **HDR highlight headroom** needs macOS 15 or later and the `hdr-macos` extra.
 - **At most 24 megapixels** (5712 × 4284), the full size of an iPhone Portrait photo. Larger photos, such as 48 MP, are not supported at their own size: use `--downres 5712` or smaller. The experimental 85 mm lens stops at 2713 px on the long edge.
 
+## Opening the Mac app the first time
+
+Bokeh Lab needs a Mac with an Apple chip (M1 or newer) and macOS 14 or newer. It is not signed with an Apple developer certificate, so the first start takes a few extra clicks:
+
+1. Open the download and drag "Bokeh Lab" onto the "Applications" folder.
+2. Open Applications, double-click "Bokeh Lab", then click "Done" on the message.
+3. Open the Apple menu > System Settings > Privacy & Security. Scroll down and click "Open Anyway" next to "Bokeh Lab".
+4. Confirm with your password, then click "Open Anyway" again. From now on a double-click is enough.
+
+## Export size and memory
+
+The largest export in the Mac app depends on the Mac's memory: 2048 px with 8 GB, 4096 px with 16 GB, full size with 24 GB or more, and always 2048 px for the 85 mm. These are estimates; the app has not been tested on real 8, 16 or 24 GB Macs. The app renders on the graphics chip, and on the CPU if the chip can't be used.
+
+The app contains Apple's MLX (MIT) and the LGPL libraries libheif, libde265 and libquadmath; their sources are in [BokehLab-0.6.2-sources.zip](https://github.com/chuang44-tiff/iSummicron/releases/download/v0.6.2/BokehLab-0.6.2-sources.zip).
+
+## Install
+
+For the command line and Python you need Python 3.12 (on a Mac, for example `brew install python@3.12`). iSummicron is developed and tested on macOS with Apple Silicon; Linux and Windows are untested and render without HDR highlights.
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install "isummicron[heic,hdr-macos] @ https://github.com/chuang44-tiff/iSummicron/releases/download/v0.6.2/isummicron-0.6.2-py3-none-any.whl"
+```
+
+Or from the tag: `pip install "isummicron[heic,hdr-macos] @ git+https://github.com/chuang44-tiff/iSummicron@v0.6.2"`. To work from a source checkout, see [Installing from source](#installing-from-source).
+
+## Try it
+
+Download the sample photo from this release and verify it. It shows a person; its location and time metadata are removed.
+
+```bash
+mkdir -p iphoneImage && cd iphoneImage
+curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.6.2/Demo_tree_input.HEIC
+curl -LO https://github.com/chuang44-tiff/iSummicron/releases/download/v0.6.2/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS && cd ..
+```
+
+Then render it. This took about 8 seconds with version 0.6.0 on an Apple M4 Max Mac, and writes a `.jpg` and a `.png` into `runs/render`:
+
+```bash
+isummicron render --image iphoneImage/Demo_tree_input.HEIC --focus-xy 0.41 0.46 --depth-source lidar --downres 2048 --hdr-source macos --engine tiled --out-dir runs/render
+```
+
+On your own Portrait photos on macOS, `isummicron render --image photo.HEIC --focus-xy X Y` picks the depth and HDR settings by itself. Three things to know:
+
+- **Focus:** `--focus-xy X Y` is the point to keep sharp, from `0 0` (top left) to `1 1` (bottom right). Without it, the closest subject is in focus.
+- **Speed:** add `--downres 2048` for a quick preview. For full size add `--engine tiled`, or `--engine gpu` on Apple silicon; the default engine is exact but much slower. See [Render engines](#render-engines).
+- **Photo size:** up to 24 megapixels (5712 × 4284), the full size of an iPhone Portrait photo. Larger photos, such as 48 MP, need `--downres 5712` or smaller.
+
 ## Installing from source
 
-The [README](../README.md#install) installs the release wheel. To work from a source checkout instead:
+[Install](#install) uses the release wheel. To work from a source checkout instead:
 
 With conda:
 
 ```bash
 git clone https://github.com/chuang44-tiff/iSummicron.git && cd iSummicron
-git checkout v0.6.1
+git checkout v0.6.2
 conda env create -f environment.yml && conda activate isummicron
 pip install -e '.[heic,depth,hdr-macos,eval-quality,dev]'
 ```
@@ -45,7 +94,7 @@ Core dependencies are numpy, scipy and pillow. Optional extras:
 - `hdr-macos`: pyobjc Quartz (which re-exports Core Image), darwin only.
 - `eval-quality`: scikit-image.
 - `gpu`: mlx, for `--engine gpu`. Apple silicon only; on other machines the extra installs nothing.
-- `gui`: pywebview 6.2.1, for the Bokeh Lab desktop app (macOS).
+- `gui`: pywebview 6.2.1, for the Bokeh Lab desktop app (macOS). Add `gpu` as well and it renders on the GPU; otherwise it uses the CPU.
 - `dev`: pytest, pytest-xdist, ruff and pyyaml.
 
 A missing extra fails with an actionable `ImportError`.
@@ -58,7 +107,7 @@ Add `depth` to the extras of the release install for the monocular fallback. All
 
 ## The quick-start flags
 
-The README's sample command spells out three settings. On a Portrait HEIC on macOS, the defaults pick the same depth and HDR settings. The size is the exception: without `--downres` a render is full size.
+The sample command in [Try it](#try-it) spells out three settings. On a Portrait HEIC on macOS, the defaults pick the same depth and HDR settings. The size is the exception: without `--downres` a render is full size.
 
 - `--depth-source lidar` reads LiDAR depth from the HEIC's auxiliary image (strict: it errors without one). The default is `auto`: LiDAR when the HEIC carries a depth image, otherwise monocular depth with a note. The default look also refines the depth with a guided filter and maps it through a reciprocal (diopter) curve.
 - `--downres 2048` renders a 2048 px preview (long edge). There is no default; without it the render is at the photo's own size.
@@ -126,7 +175,7 @@ Depth errors show up as wrong blur. A LiDAR depth image measures the nearest sur
 
 - `reference` (default) is the exact full-frame path. With the front-of-focus pass off (`RenderOptions(front_focus=False)`) it folds front and back together as 0.5.2 did, but with the 0.5.4 weights and shape box, and without edge layers.
 - `tiled` convolves in overlapping tiles on the CPU and skips tiles where a depth layer has no pixels, and runs the highlight pass only on tiles with bright pixels. It is several times faster than `reference`.
-- `gpu` runs the tile convolutions on the Apple GPU with MLX. Install it by adding `gpu` to the extras of the release install command (`isummicron[heic,hdr-macos,gpu] @ <wheel URL>`, see the [README](../README.md#install)), or `pip install -e '.[gpu]'` from a source checkout. It needs Apple silicon; on other machines the extra installs nothing and `--engine gpu` stops with an error. mlx can be kept in its own virtual environment if you want the rest of your setup untouched.
+- `gpu` runs the tile convolutions on the Apple GPU with MLX. Install it by adding `gpu` to the extras of the release install command (`isummicron[heic,hdr-macos,gpu] @ <wheel URL>`, see [Install](#install)), or `pip install -e '.[gpu]'` from a source checkout. It needs Apple silicon; on other machines the extra installs nothing and `--engine gpu` stops with an error. mlx can be kept in its own virtual environment if you want the rest of your setup untouched.
 
 ```bash
 isummicron render --image photo.HEIC --focus-xy 0.41 0.46 --engine tiled
@@ -145,17 +194,17 @@ Precision. `reference` is the ground truth. `tiled` and `gpu` are checked agains
 | `tiled` | at most 1e-5 | at most 1e-6 | within 1e-5 | within 1 level | |
 | `gpu` | at most 1e-4 | at most 1e-5 | within 1e-5 | within 1 level | at least 70 dB |
 
-With depth layers, on the sample photo at 2048 px with the 35 mm lens (measured with 0.6.0), the largest `e` was 6.0e-7 for `tiled` and 1.1e-6 for `gpu`, and the 8-bit output differed by at most 1 level in under 0.01% of the values. The engines are checked by tolerance, not by checksum, so their files can differ from `reference` in the last bit of some pixels; the difference is not visible. On extreme inputs (a peak-normalised bright stamp on HDR, large saturated patches, lights 16 to 1000 times white, a `--bright-stamp-gain` of 8 or more) the rule is looser: the p99.9 error is measured against a float64 calculation and compared with the reference's own float32 error. For `tiled` it is at most 1.5 times that error. For `gpu` it was up to 7.97 times in our tests, with the 50 mm lens; the test limit is 8.5. Earlier versions of this page said 7 times, which was too low: 0.5.5 measures the same 7.97. The errors themselves are tiny and not visible in a picture. `gpu` output is deterministic on one machine for fixed settings, and its bytes can differ across GPU families.
+With depth layers, on the sample photo at 2048 px with the 35 mm lens (measured with 0.6.0), the largest `e` was 6.0e-7 for `tiled` and 1.1e-6 for `gpu`, and the 8-bit output differed by at most 1 level in under 0.01% of the values. The engines are checked by tolerance, not by checksum, so their files can differ from `reference` in the last bit of some pixels; the difference is not visible. On extreme inputs (a peak-normalised bright stamp on HDR, large saturated patches, lights 16 to 1000 times white, a `--bright-stamp-gain` of 8 or more) the rule is looser: the p99.9 error is measured against a float64 calculation and compared with the reference's own float32 error. For `tiled` it is at most 1.5 times that error. For `gpu` the test limit is 7 times that error (8.5 times in 0.6.0 and 0.6.1); the worst we measured with 0.6.2 is 1.4 times. The errors themselves are tiny and not visible in a picture. `gpu` output is deterministic on one machine for fixed settings, and its bytes can differ across GPU families.
 
 With `--occlusion-compositing on`, both fast engines run the reference engine instead and print `note: engine tiled -> reference (--occlusion-compositing on runs on the reference engine in 0.5.3)` (or `gpu`). An engine that cannot run stops the render with an error and exit 2; see [Troubleshooting](troubleshooting.md#engine-not-available). There is no silent fallback.
 
 ## Resolution, time and memory
 
-Three things set the time: the output size, the engine, and how many depth layers the photo is cut into. On the sample photo with the default 35 mm lens (version 0.6.0, Apple M4 Max): at 2048 px `gpu` took 6.0 s and `tiled` 7.5 s; at full size (24 megapixels) `gpu` took 22.9 s and `tiled` 34.9 s. That is one run each. `reference` is much slower: 99 s at 2048 px on another photo, the kitchen photo of the earlier releases. 0.6.1 has not been timed again.
+Three things set the time: the output size, the engine, and how many depth layers the photo is cut into. On the sample photo with the default 35 mm lens (version 0.6.0, Apple M4 Max): at 2048 px `gpu` took 6.0 s and `tiled` 7.5 s; at full size (24 megapixels) `gpu` took 22.9 s and `tiled` 34.9 s. That is one run each. `reference` is much slower: 99 s at 2048 px on another photo, the kitchen photo of the earlier releases. The command line has not been timed again since.
 
-Memory. With the 35 mm and 50 mm lenses, the default 12.5 GiB budget allows a full 24-megapixel photo on every engine, but `reference` is much slower at that size and is meant for smaller ones. The experimental `--lens petzval85` stops at 2713 px on the long edge with every engine.
+Memory. With the 35 mm and 50 mm lenses, the default 12 GiB budget allows a full 24-megapixel photo on every engine, but `reference` is much slower at that size and is meant for smaller ones. The experimental `--lens petzval85` stops at 2713 px on the long edge with every engine.
 
-Use `--downres 2048` while iterating on the focus point and flags. A built-in guard estimates peak memory before rendering and stops with an error that names a `--downres` that fits. It never switches to another edge method to save memory. The budget is 12.5 GiB (12 GiB before 0.6.0); change it with `ISUMMICRON_MAX_BYTES=<bytes>`.
+Use `--downres 2048` while iterating on the focus point and flags. A built-in guard estimates peak memory before rendering and stops with an error that names a `--downres` that fits. It never switches to another edge method to save memory. The budget is 12 GiB (12.5 GiB in 0.6.0 and 0.6.1); change it with `ISUMMICRON_MAX_BYTES=<bytes>`.
 
 ```bash
 export ISUMMICRON_MAX_BYTES=17179869184
@@ -177,7 +226,7 @@ By default a render writes two files to `./runs/render`: `<stem>[_r<N>]_rendered
 
 By default the photo is cut into layers by depth, each layer is blurred on its own, and the layers are stacked with the nearest on top. There is nothing to set. The render prints a `render: edge_layers on` line when it uses them. Where the depth map shows no clear step, the edges are drawn with the older 0.5.5 method. From Python, `RenderOptions(edge_layers="off")` always uses that older method; see the [Python API](python-api.md).
 
-In photos with many small background lights, a light that touches the subject's edge becomes a lens disc partly covered by the subject (since 0.6.1). This is automatic too; from Python, `RenderOptions(edge_lights="off")` turns it off.
+In photos with many small background lights, a light that touches the subject's edge becomes a lens disc partly covered by the subject (since 0.6.1). This is automatic too; the "Edge lights" switch in Bokeh Lab (since 0.6.2), or `RenderOptions(edge_lights="off")` in Python, turns it off.
 
 What the method does and where it fails is under [Subject edges and occlusion](how-it-works.md#subject-edges-and-occlusion).
 

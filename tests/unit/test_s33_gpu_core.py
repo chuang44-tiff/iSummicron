@@ -28,6 +28,7 @@ mx = pytest.importorskip("mlx.core")
 
 import summicron.render.convolve as cv  # noqa: E402
 from summicron.render import _engine_gpu as eg  # noqa: E402
+from summicron.render import _gpu_fft as gf  # noqa: E402
 from summicron.render import _engine_tiled as et  # noqa: E402
 from summicron.render import _tile_schedule as ts  # noqa: E402
 from summicron.render.api import CancelledError  # noqa: E402
@@ -47,6 +48,35 @@ _TOL_C = tol.TIERS["C"]
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
+
+def _rel_rms(got, truth):
+    return float(np.sqrt((np.abs(got - truth) ** 2).mean() / (np.abs(truth) ** 2).mean()))
+
+
+class _FFTSpy:
+    """Records the spatial sides of every 2-D FFT issued through the engine's
+    own FFT module (``own``) and through ``mx.fft`` (``mlx``)."""
+
+    def __enter__(self):
+        self.own, self.mlx = set(), set()
+        self._saved = [(m, n, getattr(m, n)) for m in (gf, mx.fft) for n in ("rfft2", "irfft2")]
+        for mod, name, real in self._saved:
+            seen = self.own if mod is gf else self.mlx
+            setattr(mod, name, self._wrap(real, name, seen))
+        return self
+
+    @staticmethod
+    def _wrap(real, name, seen):
+        def spy(a, *args, **kw):
+            s = kw.get("s", args[0] if args and name == "irfft2" else None)
+            seen.add(tuple(s) if name == "irfft2" and s is not None else tuple(a.shape[-2:]))
+            return real(a, *args, **kw)
+        return spy
+
+    def __exit__(self, *exc):
+        for mod, name, real in self._saved:
+            setattr(mod, name, real)
+
 
 def _run_gpu(kw, **extra):
     lines: list[str] = []
@@ -244,7 +274,7 @@ def _capture_gpu_bank(kw, **extra):
 @pytest.mark.parametrize("lens,K,n_tile,hw", [
     ("35", 67, 96, (130, 110)),
     ("50", 67, 96, (110, 130)),
-    ("35", 17, 40, (80, 70)),
+    ("35", 17, 40, (80, 70)),          # N = 40 (factor 5): the mx.fft fallback
 ])
 def test_kernel_bank_identity_and_uploaded_spectra(lens, K, n_tile, hw):
     kw = _scene(*hw, seed=11, lens=lens, K=K)
@@ -263,10 +293,13 @@ def test_kernel_bank_identity_and_uploaded_spectra(lens, K, n_tile, hw):
             buf[j, :k.shape[0], :k.shape[1]] = k
         assert not buf[:, kw["scaled_ksize"]:, :].any()      # rest is exactly 0
         with mx.stream(mx.gpu):
-            want = mx.fft.rfft2(mx.array(buf))
+            # without nz, and one stack at a time against the engine's one stack
+            want = mx.concatenate([gf.rfft2(mx.array(b[None])) for b in buf])
             mx.eval(want)
         assert dev.dtype == mx.complex64
         assert np.array(dev).tobytes() == np.array(want).tobytes()
+        if gf.supported(n):
+            assert _rel_rms(np.array(dev), np.fft.rfft2(buf.astype(np.float64))) <= 2.5e-7
 
 
 def test_kernel_spectra_are_float32_transforms_computed_on_gpu():
@@ -279,12 +312,29 @@ def test_kernel_spectra_are_float32_transforms_computed_on_gpu():
     for i, k in enumerate(ks):
         buf[i, :17, :17] = k
     with mx.stream(mx.gpu):
-        want = mx.fft.rfft2(mx.array(buf))
+        want = mx.fft.rfft2(mx.array(buf))           # N = 40 is the fallback size
         mx.eval(want)
     assert np.array(spec).tobytes() == np.array(want).tobytes()
     # agrees with a float64 transform to float32 round-off
     assert np.allclose(np.array(spec), np.fft.rfft2(buf.astype(np.float64)),
                        rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("n", [96, 324])
+def test_kernel_spectra_are_float32_transforms_computed_on_gpu_own_fft(n):
+    rng = np.random.default_rng(1)
+    ks = [rng.uniform(0, 1, (17, 17)).astype(np.float32) for _ in range(3)]
+    spec = eg._gpu_kernel_spectra(ks, n)
+    assert isinstance(spec, mx.array) and spec.dtype == mx.complex64
+    assert tuple(spec.shape) == (3, n, n // 2 + 1)
+    buf = np.zeros((3, n, n), np.float32)
+    for i, k in enumerate(ks):
+        buf[i, :17, :17] = k
+    with mx.stream(mx.gpu):
+        want = gf.rfft2(mx.array(buf))
+        mx.eval(want)
+    assert np.array(spec).tobytes() == np.array(want).tobytes()
+    assert _rel_rms(np.array(spec), np.fft.rfft2(buf.astype(np.float64))) <= 2.5e-7
 
 
 # --------------------------------------------------------------------------
@@ -557,25 +607,11 @@ def test_halo_band_impulse():
 
 
 def test_fft_sides_are_production_n_never_above_4096():
-    sides = set()
-    real_r, real_i = mx.fft.rfft2, mx.fft.irfft2
-
-    def rs(a, *args, **k):
-        sides.add(tuple(a.shape[-2:]))
-        return real_r(a, *args, **k)
-
-    def is_(a, *args, **k):
-        s = k.get("s")
-        sides.add(tuple(s) if s is not None else tuple(a.shape[-2:]))
-        return real_i(a, *args, **k)
-
-    mx.fft.rfft2, mx.fft.irfft2 = rs, is_
-    try:
+    with _FFTSpy() as spy:
         kw = _scene(120, 100, seed=3, K=67)
         _run_gpu(kw)                                     # production N = 324
-    finally:
-        mx.fft.rfft2, mx.fft.irfft2 = real_r, real_i
-    assert sides == {(324, 324)}, sides
+    assert spy.own == {(324, 324)}, spy.own
+    assert not spy.mlx, spy.mlx                          # no transform through mx.fft
 
 
 @pytest.mark.slow
@@ -590,19 +626,10 @@ def test_k183_production_n512_small_frame():
     depth = _depth(h, w, t["object_distances_m"])
     kw = _gather_kwargs(img, depth, K=183, tensor=t, bright_stamp_gain=2.0)
     ref5, _ = _run_ref(kw)
-    sides = set()
-    real_i = mx.fft.irfft2
-
-    def is_(a, *args, **k):
-        sides.add(tuple(k["s"]))
-        return real_i(a, *args, **k)
-
-    mx.fft.irfft2 = is_
-    try:
+    with _FFTSpy() as spy:
         got5, _ = _run_gpu(kw)                           # production N = 512, host accumulators
-    finally:
-        mx.fft.irfft2 = real_i
-    assert sides == {(512, 512)}
+    assert spy.own == {(512, 512)}, spy.own
+    assert not spy.mlx, spy.mlx
     _assert_tier_c(ref5, got5, "K=183 N=512")
 
 

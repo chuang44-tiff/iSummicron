@@ -31,7 +31,7 @@ CAP_D = 1.0 / FOCUS - 1.0 / 20.0  # 1.378571...
 @pytest.fixture(scope="module")
 def v3_od():
     if not MAN.is_file():
-        pytest.skip("doc/plan tensors-v3-manifest.json absent (release tree)")
+        pytest.skip("tensors-v3-manifest.json not in this tree")
     m = json.loads(MAN.read_text())
     od = np.asarray(m["lenses"]["35"]["object_distances_m"], dtype=np.float64)
     assert od.size == 11

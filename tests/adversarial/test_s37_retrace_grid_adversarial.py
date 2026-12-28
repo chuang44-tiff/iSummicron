@@ -130,7 +130,7 @@ def test_r1_grid_numbers():
     assert 1.0 / (1.0 / FOCUS - CAP_D) != 20.0      # why the cap must be assigned
 
 
-@pytest.mark.skipif(not MANIFEST.is_file(), reason="doc/plan manifest absent (release tree)")
+@pytest.mark.skipif(not MANIFEST.is_file(), reason="build manifest not in this tree")
 @pytest.mark.parametrize("lens", ["35", "50"])
 def test_committed_manifest_back_grid_is_r1_not_geometric(lens):
     """A geometric (0.5.3) list sneaking back into the committed manifest fails here."""
@@ -573,7 +573,7 @@ def _depth_at_dd(dd, anchor=ANCHOR):
 @pytest.fixture(scope="module", params=["35", "50"])
 def lens_od(request):
     if not MANIFEST.is_file():
-        pytest.skip("doc/plan tensors-v3-manifest.json absent (release tree)")
+        pytest.skip("tensors-v3-manifest.json not in this tree")
     e = json.loads(MANIFEST.read_text())["lenses"][request.param]
     od = np.asarray(e["object_distances_m"], dtype=np.float64)
     assert np.allclose(od, OD_R1, rtol=1e-12)

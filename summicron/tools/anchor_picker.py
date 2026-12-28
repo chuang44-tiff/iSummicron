@@ -32,7 +32,7 @@ CANONICAL_TEMPLATE = (
     "  --image {IMAGE} \\\n"
     "  " + " ".join(CANONICAL_FLAGS) + " \\\n"
     "  --focus-xy {X:.4f} {Y:.4f} \\\n"
-    "  --output runs/vibe_bench/IMG_6651_bench.jpg"
+    "  --output runs/vibe_bench/bench_pick.jpg"
 )
 
 _YELLOW, _RED, _RESET = "\033[33m", "\033[31m", "\033[0m"

@@ -791,35 +791,42 @@ def test_t17_notes_and_sums(w):
 
 # ---------------------------------------------------------------- tests 18-19
 OVERLAY_README = ROOT / "release" / "public-overlay" / "README.md"
+OVERLAY_USAGE = ROOT / "release" / "public-overlay" / "docs" / "usage.md"
 needs_overlay = pytest.mark.skipif(not OVERLAY_README.is_file(), reason="no overlay")
 
 
 @needs_overlay
 def test_t18_readme_placeholders():
-    rd = OVERLAY_README.read_text()
+    rd, usage = OVERLAY_README.read_text(), OVERLAY_USAGE.read_text()
     base = "https://github.com/chuang44-tiff/iSummicron"
-    assert f"{base}/releases/download/v{PH}/isummicron-{PH}-py3-none-any.whl" in rd
-    assert f"git+{base}@v{PH}" in rd
-    assert f"{base}/releases/download/v{PH}/{dp.demo().input}" in rd
-    assert f"{base}/releases/download/v{PH}/SHA256SUMS" in rd
+    assert f"{base}/releases/download/v{PH}/BokehLab-{PH}-arm64.dmg" in rd
+    assert "](docs/usage.md#install)" in rd
+    assert f"{base}/releases/download/v{PH}/isummicron-{PH}-py3-none-any.whl" in usage
+    assert f"git+{base}@v{PH}" in usage
+    assert f"{base}/releases/download/v{PH}/{dp.demo().input}" in usage
+    assert f"{base}/releases/download/v{PH}/SHA256SUMS" in usage
     assert f"{base}/releases" in rd
-    assert not re.search(r"releases/download/v\d", rd) and not re.search(r"isummicron-\d", rd)
-    assert not re.search(r"@v\d", rd)
+    for text in (rd, usage):
+        assert not re.search(r"releases/download/v\d", text) and not re.search(r"isummicron-\d", text)
+        assert not re.search(r"@v\d", text)
 
 
 @needs_overlay
 @pytest.mark.skipif(shutil.which("sed") is None, reason="no sed")
 def test_t19_readme_stamp_simulation(tmp_path):
-    cp = tmp_path / "README.md"
+    cp, cpu = tmp_path / "README.md", tmp_path / "usage.md"
     shutil.copyfile(OVERLAY_README, cp)
-    subprocess.run(["sed", "-i", "", f"s/{PH}/{V}/g", str(cp)], check=True)
-    rd = cp.read_text()
-    assert PH not in rd
-    assert f"/v{V}/isummicron-{V}-py3-none-any.whl" in rd
+    shutil.copyfile(OVERLAY_USAGE, cpu)
+    subprocess.run(["sed", "-i", "", f"s/{PH}/{V}/g", str(cp), str(cpu)], check=True)
+    rd, usage = cp.read_text(), cpu.read_text()
+    assert PH not in rd and PH not in usage
+    assert f"/v{V}/BokehLab-{V}-arm64.dmg" in rd
+    assert f"/v{V}/isummicron-{V}-py3-none-any.whl" in usage
     sys.path.insert(0, str(ROOT))
     from summicron.render._bench import CANONICAL_FLAGS
 
-    cmd = re.search(r"```bash\n(isummicron render[^\n]*)\n```", rd).group(1)
+    try_it = usage.split("\n## Try it\n")[1].split("\n## ")[0]
+    cmd = re.search(r"```bash\n(isummicron render[^\n]*)\n```", try_it).group(1)
     toks = cmd.split()
     assert toks[toks.index("--image") + 1] == f"iphoneImage/{dp.demo().input}"
     assert toks[toks.index("--focus-xy") + 1:][:2] == list(dp.demo().focus)

@@ -124,8 +124,7 @@ def _cached(tag, parts, fn):
     if f.exists():
         return np.load(f)
     out = fn()
-    d.mkdir(parents=True, exist_ok=True)
-    np.save(f, out)
+    s37._write_whole(f, lambda fh: np.save(fh, out))
     return out
 
 
@@ -507,7 +506,7 @@ def gate_hh(lens, engine="reference", combos=None):
 
 @lru_cache(maxsize=None)
 def chk_scene(lens):
-    """D1 noisy LiDAR + E textured background share the checkerboard."""
+    """Noisy LiDAR and textured background share the checkerboard."""
     yy, xx, arm = _sb(LH)
     chk = (((yy // 8) + (xx // 8)) % 2).astype("f4") * 0.6 + 0.1
     im = np.repeat(chk[..., None], 3, 2)
@@ -627,7 +626,7 @@ def gate_hf_struct(lens):
 
 
 def tiny_cliff(h=48, w=64):
-    """FAST scene on ``s37.tiny_v3_tensor``: a -0.12 D arm (right half) over a -1.15 D wall."""
+    """FAST scene on the ``tiny_v3_tensor``: a -0.12 D arm (right half) over a -1.15 D wall."""
     rng = np.random.default_rng(11)
     img = rng.uniform(0.1, 0.9, (h, w, 3)).astype(np.float32)
     sd = np.where(np.arange(w)[None, :] >= w // 2, -0.12, -1.15) * np.ones((h, 1))
@@ -724,7 +723,7 @@ def seam_values(lens, edge_kind="hard", halo="on", engine="reference", half_widt
 
 # ---------------------------------------------------------------------------
 # float64 truth of the MASKED back gather and the tiled stress ratio
-# Same unit bank / weights / skips as ``s37.truth_gather_s37``, plus per slab d >= 1: M_d from the
+# Same unit bank / weights / skips as ``truth_gather_s37``, plus per slab d >= 1: M_d from the
 # padded float64 dsrc, masked image convs, the coverage conv of M_d with the same unit kernels
 # (delta units read M too), unmasked convs, and the ``coverage_combine`` formula in float64
 # (bright NOT renormalised), applied everywhere (no fast path / fallback-skip decisions).

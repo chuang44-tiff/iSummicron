@@ -44,7 +44,7 @@ import _gates as g  # noqa: E402
 
 def _need_manifest():
     if not MANIFEST.is_file():
-        pytest.skip("doc/plan s37 manifest absent (staged release tree)")
+        pytest.skip("build manifest not in this tree")
 
 FOCUS, FAR = 0.7, 20.0
 CAP_D = 1.0 / 0.7 - 1.0 / 20.0

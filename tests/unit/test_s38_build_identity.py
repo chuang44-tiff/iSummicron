@@ -315,10 +315,10 @@ def test_ceilings_file_holds_the_ruled_values(probe):
     assert "RULINGS.md" in doc["basis"] and "0.99 for Petzval" in doc["basis"]
 
 
-def test_rows_other_than_plateau_back_equal_the_s37_values(probe):
+def test_rows_other_than_plateau_back_equal_the_shared_values(probe):
     s37 = ROOT / "doc/plan/phase2/section37_back-retrace-054/transition-ceilings.json"
     if not s37.is_file():
-        pytest.skip("s37 ceilings absent")
+        pytest.skip("earlier ceilings file absent")
     shared = json.loads(s37.read_text())["ceilings"]
     for base, ceil in RULED.items():
         want = {**shared[base].get("*", {}), **shared[base].get("35", {})}
@@ -397,10 +397,10 @@ def test_star_and_default_are_refused(probe, doc):
         probe.lens_ceilings(doc, "ramp")
 
 
-def test_the_s37_ceilings_file_is_refused(probe):
+def test_the_shared_ceilings_file_is_refused(probe):
     s37 = ROOT / "doc/plan/phase2/section37_back-retrace-054/transition-ceilings.json"
     if not s37.is_file():
-        pytest.skip("s37 ceilings absent")
+        pytest.skip("earlier ceilings file absent")
     with pytest.raises(probe.C.HardFailure, match="refused"):
         probe.lens_ceilings(json.loads(s37.read_text()), "ramp")
 

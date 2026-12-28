@@ -463,14 +463,15 @@ def test_estimate_covers_the_measured_reference_peaks(monkeypatch):
                                       engine="reference", edge_layers=True)
         margin = 1.01 if h == 5712 else 1.06
         assert margin * peak * 1024**3 <= est <= cv.MAX_BYTES, (h, w, est / 1024**3)
-    # blended angles, the default, at 5712 px (lens 35): max RSS 13,076,447,232 bytes. The term
-    # is the guard's, so the number is read from its own refusal; the default budget admits it.
+    # blended angles, the default, at 5712 px (lens 35, a photo with edge lights): largest peak
+    # of two runs on the present code, max RSS 11.41 GiB (rounded). Read from the guard's own
+    # refusal, so a term of the guard's would show; the default budget admits it.
     kw = dict(kernel_size=183, front_kernel_size=251, engine="reference", edge_layers=True, wedge_blend=True)
     cv._memory_guard(5712, 4284, 11, **kw)
     monkeypatch.setattr(cv, "_budget_bytes", lambda: 2**30)
     with pytest.raises(cv.MemoryBudgetError) as refused:
         cv._memory_guard(5712, 4284, 11, **kw)
-    assert 1.01 * 13_076_447_232 <= refused.value.estimated_bytes <= cv.MAX_BYTES
+    assert 1.01 * 11.41 * 1024**3 <= refused.value.estimated_bytes <= cv.MAX_BYTES
 
 
 @pytest.mark.parametrize("engine", ["tiled", "reference"])

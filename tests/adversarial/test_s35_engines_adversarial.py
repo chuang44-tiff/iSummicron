@@ -802,7 +802,7 @@ def _stress_corner(engine, base_ceiling, box_f):
                       f"{re_[0]:.3g} {engine} {ge_[0]:.3g}")
         if ratio > lim:
             bad.append(reg)
-    print(f"[s35-adv-stress] {engine} box {box_f}: " + "; ".join(report))
+    print(f"[stress] {engine} box {box_f}: " + "; ".join(report))
     assert not bad, report
 
 
@@ -815,19 +815,9 @@ def test_stress_front_light_on_tile_corner_tiled(box_f):
     _stress_corner("tiled", 1.5, box_f)
 
 
-_GPU_STRESS_BUG = pytest.mark.xfail(strict=True, reason=(
-    "BUG (STOP for the user, G-C9 gpu): front light on the N 512 tile corner "
-    "plus +2.0 D corner lights, 100x HDR, L1 gain 2, synthetic box 219: "
-    "field-edge annulus p99.9 ratio gpu/reference vs float64 truth = 7.3875 "
-    "> limit max(7.0, gather-level 5.6939) (gpu p99.9 3.01e-06, ref "
-    "4.08e-07); full frame 5.2939 passes (gather-level 4.7091). Reproduced "
-    "twice on one machine; the N 324 box-31 case passes (edge 5.79)."))
-
-
 @pytest.mark.slow
 @pytest.mark.gpu
-@pytest.mark.parametrize("box_f", [
-    fes.BOX_F, pytest.param(219, marks=_GPU_STRESS_BUG)])
+@pytest.mark.parametrize("box_f", [fes.BOX_F, 219])
 def test_stress_front_light_on_tile_corner_gpu(box_f):
     _need_gpu()
     _stress_corner("gpu", 7.0, box_f)

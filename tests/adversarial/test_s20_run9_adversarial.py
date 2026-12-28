@@ -187,9 +187,11 @@ _needs_overlay = pytest.mark.skipif(
 
 
 def _overlay_quickstart_cmd():
-    txt = (ROOT / "release" / "public-overlay" / "README.md").read_text()
-    m = re.search(r"^isummicron render .*$", txt, re.M)
-    assert m, "overlay README has no `isummicron render` line"
+    txt = (ROOT / "release" / "public-overlay" / "docs" / "usage.md").read_text()
+    sec = re.search(r"^## Try it$(.*?)(?=^## |\Z)", txt, re.M | re.S)
+    assert sec, "overlay docs/usage.md has no `## Try it` section"
+    m = re.search(r"^isummicron render .*--image iphoneImage/Demo_.*$", sec.group(1), re.M)
+    assert m, "overlay docs/usage.md `Try it` has no demo-image `isummicron render` line"
     return m.group(0)
 
 
@@ -295,7 +297,7 @@ def test_guards_skip_and_never_fail_in_staged_tree(tmp_path):
 
 
 def test_guard_partial_staged_tree_runs_when_resource_present(tmp_path):
-    """Stage tree + only scripts/s16_metrics.py present: the s16 module must
+    """Stage tree + only scripts/s16_metrics.py present: the metrics module must
     NOT skip with the staged-tree reason (guard keyed to the resource, not to
     a blanket flag)."""
     if not (ROOT / "scripts" / "s16_metrics.py").exists():

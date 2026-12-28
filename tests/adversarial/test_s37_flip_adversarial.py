@@ -129,8 +129,8 @@ def _repin_landed() -> bool:
 
 post_repin = pytest.mark.skipif(
     not _repin_landed(),
-    reason="pre-REPIN: shipped lens 35 artifact is not the v3clean file 331947ba "
-           "(these tests go green at the s37 REPIN commit)",
+    reason="shipped lens 35 tensor is not the expected file 331947ba "
+           "(these tests apply to that file only)",
 )
 
 # ---------------------------------------------------------------------------

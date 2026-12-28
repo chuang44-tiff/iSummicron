@@ -10,11 +10,15 @@ FAST tests (always run):
 - Wheel-shipped tensor bytes md5 == ``TENSOR_MD5`` / ``TENSOR_MD5_50``.
 - ``--layered-gather`` flag is REMOVED from argparse.
 
-SLOW test (``-m slow``, 5 cases):
-- Re-run the canonical bench (argv built from ``CANONICAL_FLAGS``,
-  default 35 mm tensor) via both entrypoints x {OFF, ``--occlusion-compositing
-  on``} and assert output md5 == ``G1_MD5`` / ``ON_MD5``; plus ``--lens 50``
-  (convolve only) == ``LENS50_MD5``. On failure the message carries macOS
+SLOW tests (``-m slow``):
+- Pins (also ``-m pin``): re-run the canonical bench (argv built from
+  ``CANONICAL_FLAGS``, default 35 mm tensor) through
+  ``python -m summicron.render.convolve`` x {OFF, ``--occlusion-compositing
+  on``} and assert output md5 == ``G1_MD5`` / ``ON_MD5``; plus ``--lens 50`` ==
+  ``LENS50_MD5`` and the kitchen front pin.
+- The ``isummicron render`` console script gives the same bytes as the module
+  route, OFF and ON, at 512 px (same bytes do not depend on the size).
+  On failure the message carries macOS
   build, pyobjc version, tensor md5 and max-abs vs the baseline (if present)
   so OS drift explains itself.
 """
@@ -162,7 +166,7 @@ def test_layered_gather_flag_removed():
     for mod in (convolve, render_args):
         src = Path(mod.__file__).read_text(encoding="utf-8")
         assert '"--layered-gather"' not in src, (
-            f"P1.10.4 C5 FAIL: --layered-gather flag still wired in {mod.__name__}"
+            f"FAIL: --layered-gather flag still wired in {mod.__name__}"
         )
         assert "--target-R" not in src
         assert "--target-D" not in src
@@ -191,11 +195,8 @@ _MODES = {
 }
 _LABEL = {"off": "G1", "on": "ON", "lens50": "LENS50"}
 _CASES = [
-    pytest.param(ep, mode, id=f"{ep}-{mode}")
-    for mode in ("off", "on")
-    for ep in _ENTRYPOINTS
-] + [
-    pytest.param("convolve", "lens50", id="convolve-lens50"),
+    pytest.param("convolve", mode, id=f"convolve-{mode}")
+    for mode in ("off", "on", "lens50")
 ]
 
 
@@ -257,13 +258,44 @@ test_backcompat_canonical_render_matches_baseline.__test__ = False
 
 
 @pytest.mark.slow
+@pytest.mark.pin
 @pytest.mark.parametrize("entrypoint,mode", _CASES)
 def test_backcompat_canonical_render_md5(tmp_path, entrypoint, mode):
-    """{convolve, isummicron} x {OFF, ON}, plus --lens 50."""
+    """The pins: OFF, ON and --lens 50 through the module route."""
     test_backcompat_canonical_render_matches_baseline(tmp_path, entrypoint, mode)
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("mode", ["off", "on"])
+def test_console_script_equals_module_route(tmp_path, mode):
+    """``isummicron render`` writes the same bytes as the module route
+    (canonical flags, but 512 px)."""
+    if not CANONICAL_IMAGE.exists():
+        pytest.skip(f"canonical image missing: {CANONICAL_IMAGE}")
+    if sys.platform != "darwin":
+        pytest.skip("canonical bench requires macOS HDR")
+    if not Path(_ENTRYPOINTS["isummicron"][0]).exists():
+        pytest.skip("isummicron console script not installed next to sys.executable")
+
+    extra, _pin, flags = _MODES[mode]
+    flags = list(flags)
+    flags[flags.index("--downres") + 1] = "512"
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    got = {}
+    for ep, head in _ENTRYPOINTS.items():
+        out_path = tmp_path / f"{ep}_{mode}.jpg"
+        cmd = [*head, "--image", G1_IMAGE, *flags,
+               "--focus-xy", *(str(v) for v in G1_FOCUS_XY),
+               "--output", str(out_path), *extra]
+        result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT),
+                                timeout=900, env=env)
+        assert result.returncode == 0, (ep, result.stdout[-2000:], result.stderr[-2000:])
+        got[ep] = _md5(out_path)
+    assert got["isummicron"] == got["convolve"], got
+
+
+@pytest.mark.slow
+@pytest.mark.pin
 def test_kitchen_front_pin_render_md5(tmp_path):
     """A pin that sees the front path: public kitchen, tap 0.90 0.60
     (99 % front pixels), canonical flags, default 35 mm tensor, front_focus on

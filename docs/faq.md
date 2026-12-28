@@ -46,7 +46,7 @@ Since 0.6.0 the photo is cut into layers where its depth map jumps, and the subj
 
 ## Why did a small light at the edge stay sharp, or an earring get blurred?
 
-Since 0.6.1 a small background light that touches the subject's edge becomes a lens disc partly covered by the subject, but only in photos with many similar lights around it. A single lamp is left as it is, and a small lamp just off the edge, or a light in the tiny gap between fingers, can stay sharp. The rule cannot always tell a light from a small highlight on the subject, so in photos full of lights an earring can sometimes be blurred by mistake. From Python, `RenderOptions(edge_lights="off")` turns this off. See [Lights at the subject's edge](how-it-works.md#lights-at-the-subjects-edge).
+Since 0.6.1 a small background light that touches the subject's edge becomes a lens disc partly covered by the subject, but only in photos with many similar lights around it. A single lamp is left as it is, and a small lamp just off the edge, or a light in the tiny gap between fingers, can stay sharp. The rule cannot always tell a light from a small highlight on the subject, so in photos full of lights, shiny things at the subject's edge, such as jewelry or wet hair, can be blurred by mistake. If that happens, turn edge lights off in Bokeh Lab, or use `RenderOptions(edge_lights="off")` in Python. See [Lights at the subject's edge](how-it-works.md#lights-at-the-subjects-edge).
 
 ## What happened to the older kernel options?
 
@@ -62,15 +62,19 @@ Yes: pass `--tensor my_tensor.npz` (not together with `--lens`). The required fi
 
 ## Why is it not on PyPI?
 
-Releases only, for now. Install the wheel from the GitHub Release (see the [README](../README.md#install)).
+Releases only, for now. Install the wheel from the GitHub Release (see the [usage guide](usage.md#install)).
 
 ## Is the output deterministic?
 
-Yes, for a given version, machine and set of options. Between versions output can change: 0.5.3 turned on the front pass, and 0.5.4 retraced the behind-focus shapes and changed the weights and the shape box, so every render differs from 0.5.3. 0.6.0 renders the subject's edge with depth layers and turns the shapes in 64 blended directions. 0.6.1 changes the lights at the subject's edge and enlarges the phone's depth map in a different way. The Python switches (`edge_lights`, `edge_layers`, `wedge_blend`, `back_halo` and the older ones) turn single changes off, but the depth change has no switch, so with a phone depth map no setting gives exactly the pixels of an older version. If you need those, install that version. The opt-in `tiled` and `gpu` engines are deterministic on one machine too, but they are not bit-identical to `reference`; they stay within 1 level of it in the 8-bit output. `gpu` bytes can differ across GPU families.
+Yes, for a given version, machine and set of options. Between versions output can change: 0.5.3 turned on the front pass, and 0.5.4 retraced the behind-focus shapes and changed the weights and the shape box, so every render differs from 0.5.3. 0.6.0 renders the subject's edge with depth layers and turns the shapes in 64 blended directions. 0.6.1 changes the lights at the subject's edge and enlarges the phone's depth map in a different way. 0.6.2 blurs a few dim lights at the subject's edge that used to stay sharp. The Python switches (`edge_lights`, `edge_layers`, `wedge_blend`, `back_halo` and the older ones) turn single changes off, but the depth change has no switch, so with a phone depth map no setting gives exactly the pixels of an older version. If you need those, install that version. The opt-in `tiled` and `gpu` engines are deterministic on one machine too, but they are not bit-identical to `reference`; they stay within 1 level of it in the 8-bit output. `gpu` bytes can differ across GPU families.
 
 ## Which engine should I use?
 
 Keep the default `reference` for the exact result at `--downres 2048`. For full-size renders use `--engine tiled`: it is much faster, it fits a 24-megapixel photo in the default memory budget with the 35 mm and 50 mm lenses, and its difference from `reference` is not visible. `--engine gpu` (Apple silicon, installed with the `gpu` extra) does the same on the Apple GPU. All three draw the subject's edge the same way. The experimental 85 mm stops at 2713 px with every engine. With `--occlusion-compositing on` both fast engines run the reference engine. See [Render engines](usage.md#render-engines).
+
+## Does Bokeh Lab use the graphics chip?
+
+Yes, since 0.6.2. The Mac app has everything it needs inside. If the chip can't be used, or runs out of memory, the app does the same render on the CPU and says "on the CPU" next to the time. The two pictures differ by at most 1 level of 255. On Macs with 24 GB of memory or less, the app also hands memory back sooner, which makes it a little slower.
 
 ## What changes between versions?
 

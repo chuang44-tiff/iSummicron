@@ -206,7 +206,7 @@ class TestScalarCollapseGuard:
         assert diffs_seen >= 2, (
             f"Per-pixel dependence not detected: only {diffs_seen} ri planes "
             "show variation across distinct radial_frac inputs. The helper "
-            "may have collapsed to a scalar (§ S8.3 critical bug)."
+            "may have collapsed to a scalar (critical bug)."
         )
 
     def test_distinct_pixels_distinct_weights(self):
@@ -226,7 +226,7 @@ class TestScalarCollapseGuard:
         v10 = bw[:, 1, 0]
         v11 = bw[:, 1, 1]
         assert not np.allclose(v00, v01, atol=1e-6), (
-            f"§ S8.3 SCALAR-COLLAPSE: pixels (0,0) and (0,1) have distinct "
+            f"SCALAR-COLLAPSE: pixels (0,0) and (0,1) have distinct "
             f"radial_frac (0.10 vs 0.30) but identical basis_w!"
         )
         assert not np.allclose(v00, v10, atol=1e-6)

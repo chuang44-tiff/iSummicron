@@ -600,7 +600,7 @@ class TestTableRules:
         def mutate(d):
             d["front_defocus_ratios"] = d["front_defocus_ratios"].copy() * 3.0
         p = _corrupted(seed, tmp_path, "labels3x.npz", mutate)
-        with pytest.raises(ValueError, match="Q2c-b"):
+        with pytest.raises(ValueError, match="expected front label"):
             load_tensor(p)
 
     def test_front_defocus_ratios_within_tol_accepted(self, seed, tmp_path):

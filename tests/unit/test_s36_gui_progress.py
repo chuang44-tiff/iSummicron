@@ -209,11 +209,11 @@ def test_escape_wiring_and_rearm_sites():
     assert "if (e.autoOff) S.autoOff = true;" in esc_block and 'e.action === "cancel-auto") { cancelAuto();' in esc_block
     sa = re.search(r"function scheduleAuto\(\) \{(.*?)\n\}", APP, re.S).group(1)
     assert "S.autoOff ||" in sa
-    # re-armed only by a tap (setFocus), a lens switch (selectLens) or a newly opened photo (openPath)
-    for fn in ("selectLens", "setFocus", "openPath"):
+    # re-armed only by a tap (setFocus), a lens switch (selectLens), the Edge lights switch (setEdge) or a newly opened photo (openPath)
+    for fn in ("selectLens", "setFocus", "setEdge", "openPath"):
         body = re.search(r"function " + fn + r"\(.*?\) \{(.*?)\n\}", APP, re.S).group(1)
         assert "S.autoOff = false" in body, fn
-    assert APP.count("S.autoOff = false") == 3
+    assert APP.count("S.autoOff = false") == 4
     # F still works: startFull does not look at autoOff
     assert "autoOff" not in re.search(r"function startFull\(size, exact\) \{(.*?)\n\}", APP, re.S).group(1)
 

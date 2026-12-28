@@ -167,6 +167,7 @@ def test_b3_inverse_focus_tree_is_sharper():
                 "--downres", "2048",
                 "--focus-xy", "0.5", "0.15",
                 "--hdr-source", "macos",
+                "--engine", "tiled",
                 "--output", str(out),
             ],
             check=True,

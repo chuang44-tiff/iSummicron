@@ -357,7 +357,7 @@ class TestWrongPolarityChroma:
         # Linear-to-linear comparison; allow a small bleed at FFT pad boundary.
         diff = np.abs(lin - img).max()
         assert diff < 0.5, (
-            f"Inverse-polarity S2 delta guard violated: max-abs-diff={diff:.4f}. "
+            f"Inverse-polarity delta guard violated: max-abs-diff={diff:.4f}. "
             f"Bright bg + dim spot at focus distance must be near-identity."
         )
 
@@ -428,12 +428,12 @@ class TestG9RegressionArmor:
         #   tests/.../test_xxx XPASS or PASSED
         # The strict=True marker will then make the test FAIL the run.
         assert "xfailed" in combined.lower() or "XFAIL" in combined, (
-            f"G9 sibling test no longer reports XFAIL — basis improved past "
+            f"The sibling envelope test no longer reports XFAIL — basis improved past "
             f"15.0 envelope or test is broken. Pytest output:\n{combined[-500:]}"
         )
         # Run must EXIT 0 (xfail-strict + xfail = pass).
         assert result.returncode == 0, (
-            f"G9 sibling test run exit={result.returncode}; "
+            f"sibling envelope test run exit={result.returncode}; "
             f"output:\n{combined[-500:]}"
         )
 

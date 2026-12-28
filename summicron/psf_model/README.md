@@ -41,7 +41,7 @@ The front diopters must be positive and strictly increasing. Without `--back-dio
 ## Shelved measured-PSF pipeline
 
 The measured-PSF modules (build / cherry / tensor4d / viz) and the
-`harvest*` / `psf_extract` packages were removed from `main` in SHIP-3.
+`harvest*` / `psf_extract` packages were removed from `main`.
 They are not part of this distribution.
 
 ## Related

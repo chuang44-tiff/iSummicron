@@ -1,4 +1,4 @@
-"""StubBridge scheduler under hostile timing (roadmap section 6.1)."""
+"""StubBridge scheduler under hostile timing."""
 from __future__ import annotations
 
 import threading

@@ -2,7 +2,7 @@
 
 Targets: the ``_memory_guard`` / ``MemoryBudgetError`` contract (env edge
 cases, suggestion re-plug, render()/CLI wiring), the structural estimator
-PER PHASE against tracemalloc on shapes outside the coder's grid (D=1, D=22,
+PER PHASE against tracemalloc on shapes outside the implementation's own grid (D=1, D=22,
 batch=D, odd / thin / tiny sizes, bright pass active, Nr=24,
 k > image/2), the slab-batch default, and the HDR-loader buffer lifetime.
 All renders are small synthetics; the only HEIC touches are a decode + LiDAR

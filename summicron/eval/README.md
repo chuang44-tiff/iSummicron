@@ -3,7 +3,7 @@
 Synthetic-fixture sanity checks for the render pipeline. **Numbers, not
 gates.** Six metrics (M1–M5, M7; M6 optional) computed on three fixture
 families. No pass/fail verdicts in v0 — the report is a flat dict of
-scalars + flags that the Auditor inspects by hand.
+scalars + flags to be inspected by hand.
 
 See (dev-only planning doc, not shipped) for the full
 spec. This README is the operator-level summary.
@@ -14,7 +14,7 @@ spec. This README is the operator-level summary.
 summicron/eval/
 ├── __main__.py           # CLI: python -m summicron.eval ...
 ├── score.py              # score() dispatcher (Python API)
-├── fixtures/             # fixture generators (Coder A)
+├── fixtures/             # fixture generators
 └── metrics/
     ├── common.py         # fit_ellipse_guarded, gradient_energy, radial projection
     ├── energy.py         # M1
@@ -25,7 +25,7 @@ summicron/eval/
 
 ## Fixtures
 
-Three scenes (details in the spec §2; generators in `summicron/eval/fixtures/`):
+Three scenes (generators in `summicron/eval/fixtures/`):
 
 | scene          | content                                                     |
 |----------------|-------------------------------------------------------------|
@@ -71,7 +71,7 @@ M2/M3/M4 **exclude** discs with `wrap_applied=true` from their scopes.
 
 M3 uses **radial-vector projection** (project the fitted ellipse's
 covariance onto the disc→optical-center unit vector and its perpendicular)
-and returns a **signed** ratio `sigma_sag / sigma_tan`. This is the P0.2
+and returns a **signed** ratio `sigma_sag / sigma_tan`. This is the
 regression witness — direction matters.
 
 M4 uses `scipy.stats.spearmanr(nan_policy="raise")` — a column with any NaN

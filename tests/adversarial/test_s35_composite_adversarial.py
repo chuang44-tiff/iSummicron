@@ -5,7 +5,7 @@ clamp in the reference engine, behind ``front_focus``. Every test is
 a small synthetic render on a HAND-BUILT schema-2.0 tensor dict (pix_scale
 1, back box 15, front box 31); nothing under runs/, no other checkout, no
 real tensor. Invariants are chosen so they need no oracle written by the
-coder (``tests/fixtures/front_truth.py`` is not used here):
+implementation (``tests/fixtures/front_truth.py`` is not used here):
 
 - convexity: with the bright pass off and flat colours, every output pixel
   is a convex mix of the inputs (no dark rim, no halo, no overshoot);

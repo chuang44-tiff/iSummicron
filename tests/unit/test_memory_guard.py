@@ -2,7 +2,7 @@
 
 The estimator is a structural plane sum (see
 ``test_memory_estimate_honesty.py`` for the tracemalloc honesty check) and the
-guard runs against a fixed 12.5 GiB cap, overridable only through the
+guard runs against a fixed 12 GiB cap, overridable only through the
 ``ISUMMICRON_MAX_BYTES`` environment variable.
 """
 from __future__ import annotations
@@ -24,9 +24,9 @@ _GIB = 1024**3
 _BUDGET = int(1.5 * _GIB)  # PLATFORM_BASE is 1 GiB, so 1 GiB admits nothing
 
 
-def test_max_bytes_default_is_12_5_gb() -> None:
-    """The cap is 12.5 GiB (12 before); it is a fixed deterministic constant."""
-    assert MAX_BYTES == 13_421_772_800
+def test_max_bytes_default_is_12_gb() -> None:
+    """The cap is 12 GiB; it is a fixed deterministic constant."""
+    assert MAX_BYTES == 12_884_901_888
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +125,7 @@ def test_messages_are_in_gib(monkeypatch: pytest.MonkeyPatch) -> None:
     msgs: list[str] = []
     _memory_guard(2048, 1536, 11, on_progress=msgs.append)
     assert any("Memory budget" in m for m in msgs)
-    assert any("GiB peak" in m and "cap 12.5 GiB" in m for m in msgs)
+    assert any("GiB peak" in m and "cap 12.0 GiB" in m for m in msgs)
     assert not any(" GB" in m for m in msgs)
 
     monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(_BUDGET))

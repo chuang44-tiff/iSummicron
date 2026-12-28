@@ -1,4 +1,4 @@
-"""Gate G-O (Section 24): the renderer must carry ``OUTWARD_ROW_SIGN`` mass outward.
+"""The renderer must carry ``OUTWARD_ROW_SIGN`` mass outward.
 
 A hand-made 12x11 tensor has every non-d0 kernel's mass at
 ``row = centre + 10 * OUTWARD_ROW_SIGN``. Eight isolated highlights, one per

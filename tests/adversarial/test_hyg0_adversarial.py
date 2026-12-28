@@ -350,11 +350,13 @@ def test_canonical_flags_accepted_by_real_parser_and_match_readme():
     assert ns.tensor is None
     readme_args = _cli_args_from_command(_readme_primary_command())
     i, j = readme_args.index("--image"), readme_args.index("--focus-xy")
-    assert readme_args[i + 1] == G1_IMAGE
+    # A copy of the README may name a neutral stand-in instead of the bench photo.
+    assert readme_args[i + 1] in (G1_IMAGE, "iphoneImage/bench_photo.HEIC")
     assert tuple(readme_args[i + 2:j]) == CANONICAL_FLAGS
     assert [float(v) for v in readme_args[j + 1:j + 3]] == list(G1_FOCUS_XY)
     assert "--tensor" not in readme_args
-    assert vars(p.parse_args(readme_args)) | {"output": "x.jpg"} == vars(ns)
+    overrides = {"image": G1_IMAGE, "output": "x.jpg"}  # image checked above
+    assert vars(p.parse_args(readme_args)) | overrides == vars(ns)
 
 
 def test_readme_pins_table_mirrors_bench():

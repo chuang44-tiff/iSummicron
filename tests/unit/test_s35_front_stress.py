@@ -525,7 +525,7 @@ def assert_front_stress(truth, ref, got, what, *, ceiling=None, limits=None):
         if ceiling is None:
             raise TypeError("assert_front_stress needs ceiling or limits")
         limits = {reg: float(ceiling) for reg in res}
-    print(f"[s35-front-stress] {what} (hard ceiling: p99.9 ratio "
+    print(f"[front-stress] {what} (hard ceiling: p99.9 ratio "
           f"full={limits['full']:.3g} edge={limits['edge']:.3g})\n"
           f"  vs truth: {format_ratio(res)}")
     for reg, v in res.items():
@@ -582,21 +582,21 @@ def _assert_control_row(engine, sc):
     if sc["swapped"]:
         old = (_OC8_OLD_LAYERED_TRIPS if sc["scale"] == "small"
                else _OC8_OLD_PS1_TRIPS).get((sc["lens"], sc["name"]))
-        print(f"[s35-front-stress] {tag}: energy-conserving layout swap "
-              f"(RULINGS 2026-11-25 rule (2)); the old layout tripped the "
+        print(f"[front-stress] {tag}: energy-conserving layout swap "
+              f"(rule (2)); the old layout tripped the "
               f"reference layered-energy gate at {old} (pre-existing 0.5.2 "
               f"OC-8)")
     ref_off = _reference_off(sc)
     assert np.array_equal(ref_on, ref_off), (
         f"STOP (G-C9 rule (1)): the reference CONTROL render with the switch "
         f"ON is not byte-identical to its own switch-OFF render "
-        f"(RULINGS 2026-11-25: 'The control rows are byte-equal between "
+        f"(the rule: 'The control rows are byte-equal between "
         f"switch OFF and ON'): {tag}")
     eng_off = _engine_render_off(engine, sc)
     e = (np.abs(eng_on.astype(np.float64) - eng_off.astype(np.float64))
          / np.maximum(np.abs(eng_off.astype(np.float64)), 1.0))
     nz = int(np.count_nonzero(e))
-    print(f"[s35-front-stress] {tag}: engine switch-ON vs its own "
+    print(f"[front-stress] {tag}: engine switch-ON vs its own "
           f"switch-OFF render: max e {float(e.max()):.3g}, {nz} nonzero "
           f"px (the reference leg is asserted byte-for-byte)")
     assert float(e.max()) <= _CONTROL_ENGINE_MAX_E, (
@@ -604,7 +604,7 @@ def _assert_control_row(engine, sc):
         f"ON differs from its own switch-OFF render (max e "
         f"{float(e.max()):.3g} > {_CONTROL_ENGINE_MAX_E:.3g}): {tag}")
     res_c = front_stress_ratio(_truth(sc), ref_on, eng_on)
-    print(f"[s35-front-stress] {tag} (rule (1): p99.9 ratios REPORTED, "
+    print(f"[front-stress] {tag} (rule (1): p99.9 ratios REPORTED, "
           f"never gated)\n  vs truth: {format_ratio(res_c)}")
     return res_c
 
@@ -615,7 +615,7 @@ def _assert_ob16_row(engine, sc):
     any gather. Calls convolve.render directly (not _render, which turns a
     raise into a pytest.fail)."""
     from summicron.render._resolve import PEAK_FRONT_REFUSAL
-    assert sc["mask"].any(), "an OB-16 row is a FRONT row: no front pixels"
+    assert sc["mask"].any(), "a peak-stamp row is a FRONT row: no front pixels"
     tag = (f"{sc['name']} lens {sc['lens']} {sc['scale']} FRONT")
     for eng in ("reference", engine):
         with pytest.raises(ValueError) as ei:
@@ -625,8 +625,8 @@ def _assert_ob16_row(engine, sc):
                                 on_progress=lambda _s: None,
                                 **_render_kwargs(sc, front_on=True))
         assert str(ei.value) == PEAK_FRONT_REFUSAL, (eng, tag, str(ei.value))
-        print(f"[s35-front-stress] OB-16 {eng} {tag}: refused with the "
-              f"peak-front ValueError (ruling A, 2026-12-02)")
+        print(f"[front-stress] peak-front {eng} {tag}: refused with the "
+              f"peak-front ValueError")
 
 
 def _assert_front_preconditions(sc, stats, lines):
@@ -810,7 +810,7 @@ def test_precond_ob16_and_swap_row_sets():
     every swapped layout has a recorded 0.5.2 energy-gate trip number."""
     for lens, name in _OB16_FRONT_ROWS:
         assert STRESS_FRONT[name][1] is None, (
-            f"OB-16 row {lens}/{name} must run under the peak stamp")
+            f"peak-stamp row {lens}/{name} must run under the peak stamp")
     assert _OB16_FRONT_ROWS == {
         ("35", "peak_hdr8"), ("35", "peak_hdr50"),
         ("35", "ldr_peak_patch41"),
@@ -873,7 +873,7 @@ def _run_stress_row(engine, base_ceiling, name, lens, scale):
         limits[reg] = max(base_ceiling, res_c[reg]["ratio"][1], gather[reg])
     what = f"{engine} {name} lens {lens} {scale} FRONT"
     for reg in ("full", "edge"):
-        print(f"[s35-front-stress] {what}: {reg} per-region ceiling "
+        print(f"[front-stress] {what}: {reg} per-region ceiling "
               f"max(base {base_ceiling}, same-scene CONTROL "
               f"{res_c[reg]['ratio'][1]:.3g}, 0.5.2 gather-level "
               f"{gather[reg]:.3g}) = {limits[reg]:.3g}")
@@ -1080,7 +1080,7 @@ def test_sensitivity_control_vs_gather_level(lens):
     print(f"[c5-sensitivity-c] {name} lens {lens} control rows:\n"
           f"  render-level (G-C9 family) : full={render_ratios['full']:.3g} "
           f"edge={render_ratios['edge']:.3g}\n"
-          f"  gather-level (s33 rule)    : full={gather_ratios['full']:.3g} "
+          f"  gather-level (tiled rule)  : full={gather_ratios['full']:.3g} "
           f"edge={gather_ratios['edge']:.3g}\n"
           f"  C1 step-0b ({c1_src})      : full={c1['full']:.3g} "
           f"edge={c1['edge']:.3g}")

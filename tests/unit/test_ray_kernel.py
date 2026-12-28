@@ -1,4 +1,4 @@
-"""Unit tests for summicron.psf_model.ray_kernel (Section 24)."""
+"""Unit tests for summicron.psf_model.ray_kernel."""
 from __future__ import annotations
 
 import numpy as np

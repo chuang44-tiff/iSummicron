@@ -195,7 +195,7 @@ class TestSlabBoundaryStep:
         acc = stats["acc_alpha"]
         assert acc.shape == (H, W)
         assert float(acc.min()) >= 0.02, (
-            f"G6 FAIL: min acc_alpha = {float(acc.min()):.4f} < 0.02 "
+            f"holes FAIL: min acc_alpha = {float(acc.min()):.4f} < 0.02 "
             f"at slab step seam"
         )
 

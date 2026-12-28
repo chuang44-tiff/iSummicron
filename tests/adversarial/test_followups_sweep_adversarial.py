@@ -1,4 +1,4 @@
-"""Adversarial probes for the follow-ups sweep (section19_followups).
+"""Adversarial probes for the follow-ups sweep.
 
 Entrypoint parity (``convolve.main`` vs ``isummicron render``), the shared
 ``run_cli_render`` contract, the 48 MP numeric suggestion.

@@ -942,13 +942,15 @@ def _expected_slabs(D, cuts, tensor, gather):
 def render_layered(img_lin, D, cuts, *, bright_weight, bright_thresh, gain, tensor,
                    radial_frac_map, r_centers, wedge_idx, pix_scale,
                    cancel=None, on_progress=None, gather=None, ops=CPU,
-                   edge_lights=False, bright_anchor=None, bright_floor=0.1):
+                   edge_lights=False, bright_anchor=None, bright_floor=0.1, raw_D=None):
     """Peel ``img_lin`` at ``cuts`` near to far, blur each surface and composite.
 
     Returns ``(linear (H, W, 3), per-layer stats)``. ``bright_weight`` is the
     renderer's own bright-pass weight on the unpadded frame. ``edge_lights``
-    (``_edge_lights``) uses that pass's ``bright_anchor`` and ``bright_floor``.
+    (``_edge_lights``) uses that pass's ``bright_anchor`` and ``bright_floor``,
+    and ``raw_D``, the unfiltered ``D`` at ``CUT_LONG_EDGE`` (or None).
     """
+    from summicron.render._front import _release_freed_memory
     from summicron.render.api import CancelledError
 
     def check():
@@ -963,7 +965,7 @@ def render_layered(img_lin, D, cuts, *, bright_weight, bright_thresh, gain, tens
         from summicron.render import _edge_lights
 
         light, D, edge = _edge_lights.lights(D_photo, img_lin, bright_weight, frac, cuts,
-                                             light, D, bright_anchor, bright_floor)
+                                             light, D, bright_anchor, bright_floor, raw=raw_D)
     D_photo = None
     progress = None
     if on_progress is not None:
@@ -978,8 +980,11 @@ def render_layered(img_lin, D, cuts, *, bright_weight, bright_thresh, gain, tens
     for q in cuts:
         check()
         st = {"cut_D": round(q, 3)}
+        # each step below needs large buffers: hand back what the last one freed
+        _release_freed_memory()
         (P, a, dn, w), (D, im, bw) = peel(D, im, bw, q, frac, bright_thresh, st, ops, light, edge)
         check()
+        _release_freed_memory()
         layer = blur_surface(P, a, dn, w, **blur_kw)
         del P, a, dn, w
 
@@ -993,6 +998,7 @@ def render_layered(img_lin, D, cuts, *, bright_weight, bright_thresh, gain, tens
         if progress:
             progress.next_surface()
     check()
+    _release_freed_memory()
     acc += tr[..., None] * blur_surface(im, None, D, bw, **blur_kw)
     if progress:
         progress.next_surface()

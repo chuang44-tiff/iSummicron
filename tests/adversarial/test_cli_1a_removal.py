@@ -1,4 +1,4 @@
-"""CLI-1a proof-of-removal: dead render() fallback + vestigial kwargs are gone."""
+"""Proof of removal: dead render() fallback + vestigial kwargs are gone."""
 import inspect
 
 import numpy as np

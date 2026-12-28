@@ -1,6 +1,6 @@
-"""Bridge contract (roadmap section 5) under bad inputs: return ``{error}``, never raise across the bridge.
+"""Bridge contract under bad inputs: return ``{error}``, never raise across the bridge.
 
-Also the section 6.3 pixel identity of ``fullSizeRegion`` crops against the source asset.
+Also the pixel identity of ``fullSizeRegion`` crops against the source asset.
 """
 from __future__ import annotations
 

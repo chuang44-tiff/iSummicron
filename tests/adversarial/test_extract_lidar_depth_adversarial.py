@@ -266,7 +266,7 @@ def test_full_image_monotonicity_strict():
     EVERYWHERE. We verify by sorting both arrays and checking rank
     correlation is -1 (perfectly anti-correlated)."""
     if not HEIC_REAL.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     import pillow_heif
     heif = pillow_heif.open_heif(str(HEIC_REAL), convert_hdr_to_8bit=False)
     di = heif.info["depth_images"][0]

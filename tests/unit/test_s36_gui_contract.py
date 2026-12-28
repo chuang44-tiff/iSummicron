@@ -1,4 +1,4 @@
-"""Every call and event of the section 5 contract exists on the stub with the right keys."""
+"""Every call and event of the bridge contract exists on the stub with the right keys."""
 import json
 
 from _s36_helpers import events, make_bridge, wait_for
@@ -49,7 +49,7 @@ def test_events_have_contract_keys(tmp_path):
     done = events(b, "done")[-1]
     assert {"jobId", "kind", "imageUrl", "w", "h", "scale", "anchorM", "settings", "reducedBy", "unmapped",
             "elapsedS"} <= set(done)
-    assert set(done["settings"]) == {"depth", "hdr", "toneMatched", "engine"}
+    assert set(done["settings"]) == {"depth", "hdr", "toneMatched", "engine", "edgeLights"}
     assert done["kind"] == "preview"
     json.dumps(list(b._sent))  # all payloads are JSON
     b._close()

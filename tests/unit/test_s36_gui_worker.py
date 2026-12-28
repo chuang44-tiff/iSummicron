@@ -195,7 +195,7 @@ def test_real_job_never_sets_forbidden_options():
     assert len(calls) == 1
     kws = {k.arg for k in calls[0].keywords}
     assert None not in kws                                   # no **kwargs smuggling
-    assert kws == {"image_path", "tensor_path", "focus_xy", "downres", "engine", "save"}
+    assert kws == {"image_path", "tensor_path", "focus_xy", "downres", "engine", "save", "edge_lights"}
     seen = set()
     for n in ast.walk(tree):
         if isinstance(n, ast.Name):

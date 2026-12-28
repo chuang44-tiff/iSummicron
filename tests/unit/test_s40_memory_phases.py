@@ -67,7 +67,7 @@ def test_breakdown_carries_a_back_halo_key_only_when_on():
 
 def test_native_reference_halo_render_is_refused_before_any_gather():
     """Native (what ``auto`` relies on): the reference estimate with the halo terms exceeds
-    the 12.5 GiB budget, so an explicit "on" raises MemoryBudgetError (with a --downres hint)
+    the 12 GiB budget, so an explicit "on" raises MemoryBudgetError (with a --downres hint)
     BEFORE any gather runs. A spy on the gather proves nothing was allocated for the render."""
     import numpy as np
     from unittest import mock

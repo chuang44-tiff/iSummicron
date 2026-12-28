@@ -266,7 +266,7 @@ def test_g_t_stress_ratio_100x_lights(lens, geom, sz, off_):
         second_branch = True
         assert on - off <= 0.1, f"{reg}: on {on:.4g} - off {off:.4g} > 0.1"
     if (lens, geom, sz, off_) in _R_ST_ROWS:
-        assert second_branch, "R-ST row no longer exercises the second branch (update _R_ST_ROWS)"
+        assert second_branch, "stress row no longer exercises the second branch (update _R_ST_ROWS)"
 
 
 @pytest.mark.slow

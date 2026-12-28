@@ -100,7 +100,7 @@ def test_tap_at_closest_pixel():
     """Tap on a known-near pixel of a test photo; verify shift moves anchor to focus
     and wrap-mask covers ~no pixels (anchor IS the closest)."""
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
     # Stuffed animal at (x=0.5, y=0.75): empirical 0.462m anchor.
     shifted, anchor = apply_tap_focus_shift(
@@ -130,7 +130,7 @@ def test_tap_at_closest_pixel():
 def test_tap_at_farthest_pixel():
     """Tap on far center (~2.1m) of a test photo; verify many near pixels wrap."""
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
     shifted, anchor = apply_tap_focus_shift(
         depth_m, (0.5, 0.5), focus_target_m=FOCUS_M
@@ -182,7 +182,7 @@ def test_defocus_mean_under_tap_g5():
     mean must be lower than the one under a degenerate anchor), but above 0.55.
     """
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
     shifted, _ = apply_tap_focus_shift(depth_m, (0.5, 0.75), focus_target_m=FOCUS_M)
     defocus = build_depth_defocus_map(shifted, FOCUS_M)

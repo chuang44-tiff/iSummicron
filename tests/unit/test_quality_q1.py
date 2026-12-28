@@ -1,4 +1,4 @@
-"""Q-a R-eval-gates: synthetic tests for ``summicron.render._quality``.
+"""Synthetic tests for ``summicron.render._quality``.
 
 FAST, synthetic only (no real renders).
 """

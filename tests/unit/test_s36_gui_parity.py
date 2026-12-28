@@ -7,7 +7,7 @@ from summicron.gui import bridge
 CONTRACT_CALLS = {"chooseImage", "openImage", "focusInfo", "listLenses", "startPreview", "startFullSize", "protect",
                   "fullSizeRegion", "saveFullSize", "cancel", "revealInFinder"}
 STUB_ONLY = {"uiReady", "stubInfo", "debugForce", "debugState"}
-OPTIONAL_KEYS = {"demoNoFull"}
+OPTIONAL_KEYS = {"demoNoFull", "engine"}   # "engine": optional on progress events, the demo sends none
 
 
 def _pub(obj):

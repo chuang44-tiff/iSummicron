@@ -1,4 +1,4 @@
-"""CLI-1b C4: RenderOptions.__post_init__ validation + shared _check_platform."""
+"""RenderOptions.__post_init__ validation + shared _check_platform."""
 from __future__ import annotations
 
 import dataclasses
@@ -116,7 +116,7 @@ def test_validate_args_platform_exit_2(monkeypatch, capsys):
     assert "requires macOS; got linux" in capsys.readouterr().err
 
 
-# --- CLI-1b C3/C4 additions -------------------------------------------------
+# --- later additions -------------------------------------------------
 
 
 def test_canonical_bench_builds_expected_options():

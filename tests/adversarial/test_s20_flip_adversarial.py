@@ -553,7 +553,7 @@ def test_default_cli_strict_lidar_on_non_heic_is_one_line(tmp_path, kind):
 def test_downres_variants_real_heic_default_render(tmp_path):
     img = ROOT / "iphoneImage" / "IMG_6915.HEIC"
     if not img.exists():
-        pytest.skip("missing IMG_6915")
+        pytest.skip("bench photo missing")
     for d in (1, 16, 64, 192):
         res = render_image(RenderOptions.canonical_bench(
             img, (0.4, 0.45), downres=d, save=False,

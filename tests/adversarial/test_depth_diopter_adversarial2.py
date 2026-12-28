@@ -62,14 +62,14 @@ def test_zero_gain_all_focus():
     assert (_map(np.array([0.3, 1.0, 30.0]), gain=0.0) == np.float32(ZF)).all()
 
 
-@pytest.mark.xfail(strict=True, reason="leaf does not validate gain; S1 RenderOptions must (spec 2.4)")
+@pytest.mark.xfail(strict=True, reason="leaf does not validate gain; RenderOptions must")
 def test_negative_gain_stays_in_range():
     """GAP: negative gain pushes e<0 so z_t < z_focus (outside tensor axis)."""
     out = _map(np.array([0.3, 1.0, 30.0]), gain=-1.0)
     assert out.min() >= ZF - 1e-6
 
 
-@pytest.mark.xfail(strict=True, reason="leaf does not validate gain; S1 RenderOptions must (spec 2.4)")
+@pytest.mark.xfail(strict=True, reason="leaf does not validate gain; RenderOptions must")
 def test_inf_gain_no_nan_at_anchor_pixel():
     """GAP: inf * dp(=0) = NaN at the anchor pixel."""
     with warnings.catch_warnings():
@@ -78,7 +78,7 @@ def test_inf_gain_no_nan_at_anchor_pixel():
     assert np.isfinite(out).all()
 
 
-@pytest.mark.xfail(strict=True, reason="leaf does not validate gain; S1 RenderOptions must (spec 2.4)")
+@pytest.mark.xfail(strict=True, reason="leaf does not validate gain; RenderOptions must")
 def test_nan_gain_no_nan_output():
     """GAP: NaN gain propagates NaN into the dmap."""
     out = _map(np.array([0.9626, 1.0, 30.0]), gain=float("nan"))

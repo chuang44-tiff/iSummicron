@@ -662,10 +662,10 @@ def main():
                     help="reference prescription for the Fu-rule apertures (default: the lens 35 "
                          "JSON; with --lens-key: the --lens file, and a different one is refused)")
     ap.add_argument("--lens-key", default=None,
-                    help="s38: lens id (the LENS_ARTIFACTS key; must equal the JSON \"lens_id\"); "
+                    help="lens id (the LENS_ARTIFACTS key; must equal the JSON \"lens_id\"); "
                          "selects the G-B pins by identity instead of by EFL")
     ap.add_argument("--first-build", action="store_true",
-                    help="s38: bootstrap an unpinned lens (requires --lens-key and --schema 2): "
+                    help="bootstrap an unpinned lens (requires --lens-key and --schema 2): "
                          "G-B / G-B-FAR / G-B-FRONT are N/A, G-B-D0 stays a gate")
     ap.add_argument("--seed", type=int, default=SEED, help="ray-jitter seed (shipped tensors: 24)")
     ap.add_argument("--gt-python", default=None,
@@ -678,21 +678,21 @@ def main():
                     help="G-D: re-trace this many random nodes and compare ray hashes")
     ap.add_argument("--schema", type=int, choices=(1, 2), default=1,
                     help="tensor schema; 2 adds the signed front-of-focus block (layout L-sep, "
-                         "locked-spec-s35.md §2). The default 1 build stays file-md5 identical to v1")
+                         "see the schema notes in ray_kernel). The default 1 build stays file-md5 identical to v1")
     ap.add_argument("--front-diopters", default=None,
                     help="comma-separated front diopters (D), strictly increasing and positive; "
                          "required with --schema 2; the resolved list is stored and printed")
     ap.add_argument("--back-diopters", default=None,
-                    help="s37: comma list of the 10 traced BACK nodes in diopters behind the 0.7 m focus, "
+                    help="comma list of the 10 traced BACK nodes in diopters behind the 0.7 m focus, "
                          "strictly increasing; the token 'cap' = the 20 m far end (1.3786 D). Default: "
                          "the shipped geometric-in-metres list (reproduces the 0.5.3 back block). "
                          "Every node is a real trace; G-B (v1 byte pin) is reported N/A for a custom list, and G-B-FAR / G-B-FRONT gate the far node and the front block instead. Requires --schema 2")
     ap.add_argument("--self-test-front", action="store_true",
                     help="schema 2 only: plant each mutation-self-test defect into a copy of the "
-                         "built front block (§2 Builder; npz + ray cache, no new trace) and require "
+                         "built front block (npz + ray cache, no new trace) and require "
                          "each to fail, naming its gate")
     ap.add_argument("--pitch-mult", type=int, choices=(1, 2), default=1,
-                    help="s41: stored-pitch multiplier. 1 = the shipped full-pitch build (reference long edge 5712). "
+                    help="stored-pitch multiplier. 1 = the shipped full-pitch build (reference long edge 5712). "
                          "2 = a coarse build (pitch x2, reference 2856: boxes about half size, kernels fit the "
                          "fast engines); the file then stores corpus_ref_long_edge and pitch_mult, and the "
                          "renderer refuses sizes above reference * 0.95")
@@ -716,7 +716,7 @@ def main():
     front_d = []
     if a.schema == 2:
         if not a.front_diopters:
-            raise SystemExit("FAIL: --schema 2 requires --front-diopters (locked-spec-s35.md §2)")
+            raise SystemExit("FAIL: --schema 2 requires --front-diopters")
         toks = a.front_diopters.replace(" ", "").split(",")
         if any(t == "" for t in toks):
             raise SystemExit(f"FAIL: --front-diopters has an empty entry; expected a comma "
@@ -785,12 +785,12 @@ def main():
     # then fails closed). The ray_kernel paths are extra guards.
     S35_TREE = str(ROOT)   # this script's own worktree (no absolute path literals in build scripts)
     if not str(ROOT).startswith(S35_TREE):
-        raise SystemExit(f"refusing: this build script must run from the s35 worktree "
+        raise SystemExit(f"refusing: this build script must run from its own source tree "
                          f"{S35_TREE}; it resolved to {ROOT}")
     sm_file = str(importlib.import_module("summicron").__file__)
     if not sm_file.startswith(S35_TREE + "/"):
         raise SystemExit(f"refusing: summicron.__file__ ({sm_file}) does not start with "
-                         f"{S35_TREE}/ (a gate or build must run from the s35 worktree)")
+                         f"{S35_TREE}/ (a gate or build must run from its own source tree)")
     rk_file = str(rk.__file__)
     if not rk_file.startswith(S35_TREE + "/"):
         raise SystemExit(f"refusing: ray_kernel.__file__ ({rk_file}) does not start with "
@@ -1503,7 +1503,7 @@ def main():
         print(f"    d{d:<2d} {s_m:6.2f} m {dia:8.1f}  {thin:8.1f} {dia / thin:6.3f} ({100 * rel:+5.1f}%) | "
               f"{par:8.1f} {dia / par:6.3f} | {xp:8.1f} {dia / xp:6.3f} | {marg:8.1f} {dia / marg:6.3f}   [2*rmax {dmax:.1f}; stop-edge marginal ray {medge:.1f}]")
     print(f"  G-S {'PASS' if gates['G-S'] else 'FAIL'} vs real-ray meridional-scan disc (incl. stop-edge marginal ray) at d3/d5/d10"
-          f"{' (0.3 D, 0.5 D and the cap for the R1 back list)' if back_d is not None else ''} "
+          f"{' (0.3 D, 0.5 D and the cap for the diopter back list)' if back_d is not None else ''} "
           f"(|dev| <= {100 * gates_mod.G_S_TOL:.0f}%; d1, ref1, ref2, ref3 report-only)")
     print(f"G-E in-box min {100 * inbox_min:.3f}% (>=99.5%), outer-2px ring max {ring_max:.2e} (<1e-3), "
           f"max r99 {ge_reach:.1f} px (half box {n_box // 2}), max r99.9 {p999.max():.1f} px, "
@@ -1577,7 +1577,7 @@ def main():
               f"all {R * F} front nodes -> {'PASS' if gates['G-Z'] else 'FAIL'}; node counts: "
               f"back=0, front={R * F}")
         print("G-P pupil parity (um per unit meridional pupil coordinate; on-axis binding: "
-              "front < 0 < back d>=1; off-axis report-only, research A §4.2):")
+              "front < 0 < back d>=1; off-axis report-only):")
         for (r_i, kind_, idx_, p_) in gp_rows:
             okp = gates_mod.gp_parity_ok(p_, kind_ == "front")
             tag = "binding" if r_i == 0 else "report-only"
@@ -1588,7 +1588,7 @@ def main():
               f"back={n_gp_back_ax}, front={F}")
         print("Rim ratio (E10, report only; on axis, r index 0; outer 0.8-0.97 R vs core "
               "< 0.5 R; > 1 rim-bright / soap bubble, < 1 centre-bright with halo; "
-              "research-A §4.2 reference 35: front 0.06 vs back 0.88 at +-0.3 D):")
+              "reference values for lens 35: front 0.06 vs back 0.88 at +-0.3 D):")
         for (kind_, idx_, v_) in rim_rows:
             print(f"    r00 {kind_}{idx_:02d} rim ratio {v_:8.3f}")
         print(f"G-X distinctness (m={a.gx_m}, same 2048 scale as G-N, on axis):")
@@ -1600,7 +1600,7 @@ def main():
                   f"{'PASS' if gates_mod.gx_distinct_ok(gx_min_rel[k], gn_f[0, k], a.gx_m) else 'FAIL'}")
         print(f"  G-X {'PASS' if gates['G-X'] else 'FAIL (STOP for the user, never a lower m)'}; "
               f"node counts: back={D}, front={F}")
-        print(f"  validate_v2 build-side (§1 E10, 'loader and build'): {v2val_msg}")
+        print(f"  validate_v2 build-side (E10, 'loader and build'): {v2val_msg}")
         print("  node counts per gate:", json.dumps(node_counts))
     else:
         print(f"node counts: G-E back={len(nonzero)} front=0; G-N back={len(nonzero)} front=0; "

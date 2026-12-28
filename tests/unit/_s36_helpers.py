@@ -1,4 +1,4 @@
-"""Shared helpers for the section 36 GUI tests."""
+"""Shared helpers for the GUI tests."""
 from __future__ import annotations
 
 import sys

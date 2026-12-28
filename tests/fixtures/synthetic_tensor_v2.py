@@ -133,7 +133,7 @@ def make_front_kernels(
                 if not np.any(np.abs(out[r, k][~inside]) > eps):
                     raise ValueError(
                         f"synthetic front blob (r={r}, k={k}) has no mass above {eps} "
-                        f"outside the centre-crop of the back box; E10 must be "
+                        f"outside the centre-crop of the back box; the box check must be "
                         f"exercised, not bypassed"
                     )
     return out

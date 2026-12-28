@@ -402,8 +402,8 @@ def test_back_controls_spread_at_switch_off(chart, off_render):
             # 40.5 %), but the > 50 % proof is exempted here.
             n_exempt += 1
             print(f"control ({c.row},{c.col}) dp {c.dp:+.4f} D: EXEMPT from "
-                  "the > 50 % proof (user ruling 2026-11-20, audit r3 "
-                  "STOP-1); recorded measurement 40.5 %")
+                  "the > 50 % proof (accepted exception; "
+                  "recorded measurement 40.5 %)")
             assert frac_out >= NEG04_REGRESSION_FLOOR, \
                 (c.row, c.col, 100.0 * frac_out, MEASURED_NEG04_OUTSIDE_3X3)
             continue

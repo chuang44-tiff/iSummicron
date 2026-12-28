@@ -11,14 +11,15 @@ tiled engine's schedule with the executor moved to the GPU:
   FFTs, weighted accumulation, the closed-form weight sums and the epilogue.
 * The SAME kernel bank: the same K x K float32 kernels from the same bank
   units. Their spectra are float32 transforms computed ON the GPU
-  (``_gpu_kernel_spectra``, one ``mx.fft.rfft2`` over the zero-padded stack;
-  per-engine precision: gpu float32, tiled float64).
+  (``_gpu_kernel_spectra``, one ``_gpu_fft.rfft2`` over the zero-padded stack;
+  per-engine precision: gpu float32, tiled float64). All transforms of this
+  engine go through ``_gpu_fft`` (twiddle factors made in float64).
   ``_engine_tiled._kernel_spectra`` (CPU float64) is not used by this engine.
 * FFT sides are 324 or 512 (``_tile_schedule.tile_n_for_ksize``), never more.
 * ``mlx`` is imported only inside functions: the package imports and renders
   without it.
-* Batch and chunk sizes are fixed functions of N (MLX ``irfft2`` is not
-  batch-invariant, so the output is deterministic per configuration).
+* Batch and chunk sizes are fixed functions of N, so the output is
+  deterministic per configuration.
 * Accumulation is scatter-free (a take-based dense add): one IEEE float32 add
   per pixel, in the reference unit order.
 """
@@ -35,6 +36,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from summicron.render import _engine_tiled as et
+from summicron.render import _gpu_fft
 from summicron.render import _tile_schedule as ts
 from summicron.render import convolve as _cv
 
@@ -77,7 +79,7 @@ _CACHE_PREV = None
 
 def _gpu_kernel_spectra(arrays, n, labels=None):
     """Spectra of K x K float32 kernels placed at the origin of zero N x N
-    buffers: one ``mx.fft.rfft2`` over the stack, on the GPU stream. Returns an
+    buffers: one ``_gpu_fft.rfft2`` over the stack, on the GPU stream. Returns an
     evaluated ``mx.array`` (len(arrays), N, N // 2 + 1) complex64.
 
     ``labels`` (d, ri, a | "delta", "diffuse" | "bright") is informational (the
@@ -90,7 +92,7 @@ def _gpu_kernel_spectra(arrays, n, labels=None):
     for j, k in enumerate(arrays):
         buf[j, : k.shape[0], : k.shape[1]] = k
     with mx.stream(mx.gpu):
-        spec = mx.fft.rfft2(mx.array(buf))
+        spec = _gpu_fft.rfft2(mx.array(buf), nz=max(k.shape[0] for k in arrays))
         mx.eval(spec)
     return spec
 
@@ -353,7 +355,8 @@ def _run_waves(g, cols, acc, kspec, S, d):
         t0 = time.perf_counter()
         prod = mx.take(S, mx.array(sr[sl]), axis=0) * mx.take(
             kspec, mx.array(kr[sl]), axis=0)[:, None]
-        full = mx.fft.irfft2(prod, s=(N, N))
+        # only the T rows from K - 1 on are read below; the rest is undefined
+        full = _gpu_fft.irfft2(prod, s=(N, N), rows=(K - 1, T))
         w = _pair_weights(g.rilo, g.wlo, g.whi, g.wedge,
                           mx.array(tid[sl]), mx.array(ri[sl]), mx.array(aa[sl]))
         contrib = full[:, :, K - 1:K - 1 + T, K - 1:K - 1 + T] * w[:, None]
@@ -414,8 +417,8 @@ def gpu_tile_convolve_full(img_padded, kernel, H, W, *, N=None):
     g = SimpleNamespace(tiles=tiles, K=K, N=N)
     with mx.stream(mx.gpu):
         for ti, (y0, y1, x0, x1) in enumerate(tiles):
-            S = mx.fft.rfft2(_windows(g, img_padded, [ti]))
-            full = mx.fft.irfft2(S * spec[None, None], s=(N, N))
+            S = _gpu_fft.rfft2(_windows(g, img_padded, [ti]))
+            full = _gpu_fft.irfft2(S * spec[None, None], s=(N, N))
             crop = full[0, :, K - 1:K - 1 + (y1 - y0), K - 1:K - 1 + (x1 - x0)]
             mx.eval(crop)
             out[y0:y1, x0:x1] = np.moveaxis(np.array(crop), 0, -1)
@@ -903,10 +906,10 @@ def _gather_body(mx, ex, P, *, K, N, nr, D_gate, pairs, chunk_n, host_acc,
                     base += len(need)
             _t("windows", t0)
             t0 = time.perf_counter()
-            S = mx.fft.rfft2(mx.concatenate(stacks) if len(stacks) > 1 else stacks[0]) \
+            S = _gpu_fft.rfft2(mx.concatenate(stacks) if len(stacks) > 1 else stacks[0]) \
                 if stacks else None
             if (masked or Cb != C) and need_b:
-                S3 = mx.fft.rfft2(stacks3[0])
+                S3 = _gpu_fft.rfft2(stacks3[0])
                 mx.eval(S3)
             else:
                 S3 = S

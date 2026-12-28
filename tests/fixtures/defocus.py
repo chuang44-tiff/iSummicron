@@ -1,4 +1,4 @@
-"""Shared defocus-map → depth_m migration fixture (CLI-1a A1).
+"""Shared defocus-map → depth_m migration fixture.
 
 ``render()`` is moving to a single distance-indexed contract
 (``depth_m`` + ``object_distances_m``). Tests historically drove the

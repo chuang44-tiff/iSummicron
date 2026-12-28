@@ -74,7 +74,7 @@ REMOVED = {
 }
 
 ENV = {
-    "ISUMMICRON_MAX_BYTES": "Memory budget in bytes for the pre-render guard (default 12.5 GiB). A render estimated above it stops with a message that names a `--downres` that fits.",
+    "ISUMMICRON_MAX_BYTES": "Memory budget in bytes for the pre-render guard (default 12 GiB). A render estimated above it stops with a message that names a `--downres` that fits.",
     "ISUMMICRON_DEBUG": "Set to any value other than empty or `0` to print the full traceback instead of the one-line `render: <msg>` error.",
 }
 

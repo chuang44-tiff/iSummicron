@@ -52,10 +52,10 @@ def _make_gaussian_tensor(R=4, D=4, ksize=33, sigma=4.0):
     reason=(
         "Basis-mode current 2nd-derivative ratio ~34.6 > 15.0 envelope on this "
         "synthetic delta-impulse fixture (radial gradient, R=4 D=4 sigma=4 tensor). "
-        "Preserved as regression-tracking marker post-killswitch-delete (P1.10.4 C4b): "
-        "if a future round (basis kernel refinement, R-bin bump, etc.) drops the ratio "
+        "Preserved as regression-tracking marker after the radial-blend switch was removed: "
+        "if a future round (basis kernel refinement, radial-bin increase, etc.) drops the ratio "
         "below 15.0, this xpass-strict will fire and alert us. Original sibling at "
-        "test_radial_blend_mode_killswitch.py:209-256 (deleted in C4b)."
+        "the removed radial-blend switch test."
     ),
 )
 def test_gradient_second_derivative_bounded_basis_mode():

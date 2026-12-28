@@ -1,6 +1,6 @@
 """Adversarial: ``back_halo`` on the tiled / gpu engines.
 
-FAST rows use ``s37.tiny_v3_tensor`` scenes; the gpu rows carry the ``gpu`` marker and run in
+FAST rows use the ``tiny_v3_tensor`` scenes; the gpu rows carry the ``gpu`` marker and run in
 ``isummicron-gpu`` (skip elsewhere unless ``ISUMMICRON_REQUIRE_GPU=1``).
 """
 from __future__ import annotations

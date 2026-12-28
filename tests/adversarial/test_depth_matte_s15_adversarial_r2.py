@@ -1,6 +1,6 @@
-"""Round-1 Adversarial pass 2 for section15 Track A (A1 smoothing + A2 matte).
+"""Second adversarial pass on staircase smoothing and matte correction.
 
-Complements test_depth_matte_s15_adversarial.py (coder-written). Covers hook
+Complements test_depth_matte_s15_adversarial.py (the first tests). Covers hook
 argument hostility, default-path bit identity against the pre-change
 ``extract_lidar_depth`` (git HEAD), real-HEIC polarity / orientation /
 confinement / anchor stability, and degenerate-input robustness of both leaves.
@@ -90,7 +90,8 @@ def _head_extract():
     return mod.extract_lidar_depth
 
 
-@pytest.mark.parametrize("name", ["IMG_6651.HEIC", "IMG_6915.HEIC", "Demo_input.HEIC", "IMG_4343.heic"])
+@pytest.mark.parametrize("name", ["IMG_6651.HEIC", "IMG_6915.HEIC", "Demo_input.HEIC", "IMG_4343.heic"],
+                         ids=["hdr-photo", "bench-photo", "demo-input", "third-photo"])
 @pytest.mark.parametrize("hw", [None, HW, (500, 375)])
 def test_default_output_bit_identical_to_pre_change_code(name, hw):
     p = _need(name)
@@ -104,7 +105,8 @@ def test_default_output_bit_identical_to_pre_change_code(name, hw):
 
 # --- real data: polarity, orientation, confinement ---------------------------
 
-@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC"])
+@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC"],
+                         ids=["bench-photo", "demo-input"])
 def test_real_matte_polarity_alpha_high_is_near(name):
     p = _need(name)
     d = extract_lidar_depth(p, HW)
@@ -117,7 +119,8 @@ def test_real_matte_polarity_alpha_high_is_near(name):
     assert 0.05 < float((a > 0.9).mean()) < 0.6
 
 
-@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC"])
+@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC"],
+                         ids=["bench-photo", "demo-input"])
 def test_real_matte_correction_confined_and_in_range(name):
     p = _need(name)
     d = extract_lidar_depth(p, HW)
@@ -135,7 +138,8 @@ def test_real_matte_correction_confined_and_in_range(name):
     assert not np.array_equal(inv, out)
 
 
-@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC"])
+@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC"],
+                         ids=["bench-photo", "demo-input"])
 def test_real_hook_matches_leaf_composition_and_is_warning_free(name):
     p = _need(name)
     d0 = extract_lidar_depth(p, HW)
@@ -152,7 +156,8 @@ def test_real_hook_matches_leaf_composition_and_is_warning_free(name):
     assert a is not None
 
 
-@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC", "IMG_6651.HEIC"])
+@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC", "IMG_6651.HEIC"],
+                         ids=["bench-photo", "demo-input", "hdr-photo"])
 def test_real_guided_only_changes_pixels_near_depth_steps(name):
     """Flat-depth neighbourhoods must be untouched (no texture copy)."""
     from scipy.ndimage import maximum_filter, minimum_filter
@@ -172,7 +177,8 @@ def test_real_guided_only_changes_pixels_near_depth_steps(name):
     assert np.log(out / d0).__abs__().mean() < 0.05
 
 
-@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC"])
+@pytest.mark.parametrize("name", ["IMG_6915.HEIC", "Demo_input.HEIC"],
+                         ids=["bench-photo", "demo-input"])
 def test_real_anchor_stability_on_subject_and_fringe(name):
     p = _need(name)
     d0 = extract_lidar_depth(p, HW)

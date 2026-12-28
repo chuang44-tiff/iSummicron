@@ -16,7 +16,7 @@ V3 = ROOT / "runs/s37/tensors/v3clean"
 sys.path.insert(0, str(ROOT / "scripts" / "s37"))
 
 if not MAN.is_file():
-    pytest.skip("doc/plan tensors-v3-manifest.json absent (release tree)", allow_module_level=True)
+    pytest.skip("tensors-v3-manifest.json not in this tree", allow_module_level=True)
 
 needs_runs = pytest.mark.skipif(not (V3 / "manifest.json").is_file(), reason="runs/s37 tensors absent")
 
@@ -58,7 +58,7 @@ def test_g_b_na_and_structure(man):
         assert len(e["back_diopters"]) == 10 and len(e["object_distances_m"]) == 11
 
 
-def test_privacy_nothing_tracked_named_8286():
+def test_privacy_no_private_photo_is_tracked():
     r = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True)
     assert r.returncode == 0
     assert not [ln for ln in r.stdout.splitlines() if "8286" in ln]

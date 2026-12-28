@@ -65,7 +65,7 @@ def test_g4iii_explicit_depth_gain_equals_auto_bit_identical(tmp_path, capsys):
         DEMO, DEMO_XY, out_path=tmp_path / "b.jpg", depth_gain=1.0, **base))
     assert np.array_equal(a.output_u8, b.output_u8)
     assert np.array_equal(a.output_linear, b.output_linear)
-    print(f"G4(iii): auto gain 1.0 (physical); bright_pixels_pct {a.diagnostics.bright_pixels_pct:.4f}")
+    print(f"auto gain 1.0 (physical); bright_pixels_pct {a.diagnostics.bright_pixels_pct:.4f}")
 
 
 @pytest.mark.slow

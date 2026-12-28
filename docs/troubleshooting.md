@@ -8,7 +8,7 @@ export ISUMMICRON_DEBUG=1
 
 ## The render stops before it starts: memory budget
 
-The estimated peak memory is above the budget (12.5 GiB by default).
+The estimated peak memory is above the budget (12 GiB by default).
 
 ```text
 Render would exceed … GiB budget (estimated … GiB at H=… W=… D=…); …
@@ -126,7 +126,7 @@ A `--tensor` file must store `corpus_ref_long_edge`, `efl_mm` and `pixel_pitch_u
 engine 'gpu' is not available: … (install the [gpu] extra on Apple silicon, or use --engine reference or tiled)
 ```
 
-`--engine gpu` needs the optional mlx package and a Metal GPU. The reason after the colon is `mlx is not importable` or `no Metal GPU device`. Fix: on an Apple-silicon Mac, install with the `gpu` extra (add `gpu` to the extras of the install command in the README, for example `isummicron[heic,hdr-macos,gpu]`), or use `--engine tiled` (same speed class on the CPU) or the default `--engine reference`. The extra installs nothing on Intel Macs, Linux and Windows. There is no silent fallback to another engine.
+`--engine gpu` needs the optional mlx package and a Metal GPU. The reason after the colon is `mlx is not importable` or `no Metal GPU device`. Fix: on an Apple-silicon Mac, install with the `gpu` extra (add `gpu` to the extras of the install command in the [usage guide](usage.md#install), for example `isummicron[heic,hdr-macos,gpu]`), or use `--engine tiled` (same speed class on the CPU) or the default `--engine reference`. The extra installs nothing on Intel Macs, Linux and Windows. There is no silent fallback to another engine.
 
 ```text
 engine '…' is not available for …; use --engine reference

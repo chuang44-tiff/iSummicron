@@ -409,7 +409,7 @@ class TestDefaultTensorUntouched:
         assert all(c in "0123456789abcdef" for c in m)
         # Print to stdout so the test log captures the hash for
         # cross-check against any earlier snapshot.
-        print(f"[P1.9.3 adversarial] default_tensor md5={m}")
+        print(f"[adversarial] default_tensor md5={m}")
 
     def test_adversarial_fixtures_never_target_real_tensor(self, tmp_path):
         """Sanity: write_synthetic_tensor writes under tmp_path, never the repo."""

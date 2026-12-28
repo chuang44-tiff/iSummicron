@@ -629,7 +629,7 @@ def test_staged_helpers_random_geometry_sweep(seed):
     "FINDING (helper contract, not an output bug): _kernel_rfft2_staged is "
     "value-equal but NOT tobytes-equal to sp_fft.rfft2 for exact-delta, sparse "
     "and disc kernels: some spectrum entries are +0.0 where rfft2 gives -0.0 "
-    "(e.g. _make_delta(1), fshape (8, 8)). The WP2 unit test only uses dense "
+    "(e.g. _make_delta(1), fshape (8, 8)). The unit test only uses dense "
     "random kernels. The difference never reaches the gather 5-tuple "
     "(+0-seeded accumulators), so Tier A output stays byte-exact."))
 def test_staged_kernel_spectrum_bytes_for_delta():

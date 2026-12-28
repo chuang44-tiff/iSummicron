@@ -103,7 +103,7 @@ def test_holes_closure():
     acc = stats["acc_alpha"]
     assert acc.shape == (48, 48)
     n_holes = int((acc < 0.02).sum())
-    assert n_holes == 0, f"G6 FAIL: {n_holes} holes (acc_alpha < 0.02) remain"
+    assert n_holes == 0, f"holes FAIL: {n_holes} holes (acc_alpha < 0.02) remain"
 
 
 # --- at least 2 non-zero D-bins per face pixel -----------------------------
@@ -151,7 +151,7 @@ _TENSOR_PATH = default_tensor_path()
 
 
 @pytest.mark.slow  # two full 2048 renders
-@pytest.mark.skipif(not _IMG_6915.exists(), reason="IMG_6915.HEIC not available")
+@pytest.mark.skipif(not _IMG_6915.exists(), reason="test photo not present")
 def test_face_falloff_monotonic():
     """Laplacian variance nose→brow→hair strictly monotonically decreasing.
 
@@ -166,7 +166,7 @@ def test_face_falloff_monotonic():
     H, W = image_srgb.shape[:2]
     depth_m = extract_lidar_depth(_IMG_6915, target_hw=(H, W))
     if depth_m is None:
-        pytest.skip("IMG_6915 has no embedded LiDAR depth aux")
+        pytest.skip("test photo has no embedded LiDAR depth aux")
 
     # Canonical anchor: (0.40, 0.45), 10x scale, 0.7m target.
     depth_scaled = depth_m * 10.0
@@ -213,8 +213,8 @@ def test_face_falloff_monotonic():
     bg_lap_layered = _patch_lap_var(out_layered, cy + 300, cx + 300, half=32)
     bg_lap_legacy = _patch_lap_var(out_legacy, cy + 300, cx + 300, half=32)
 
-    print(f"  G12: face_layered={face_lap_layered:.6f}, face_legacy={face_lap_legacy:.6f}")
-    print(f"  G12: bg_layered={bg_lap_layered:.6f}, bg_legacy={bg_lap_legacy:.6f}")
+    print(f"  face_layered={face_lap_layered:.6f}, face_legacy={face_lap_legacy:.6f}")
+    print(f"  bg_layered={bg_lap_layered:.6f}, bg_legacy={bg_lap_legacy:.6f}")
 
     # (a) Falloff preserved: face patch must be at least as sharp as background
     # patch in layered mode (≥ with small tolerance). A true cutout would
@@ -224,7 +224,7 @@ def test_face_falloff_monotonic():
     # Also guard against face < bg by more than 5% (true inversion).
     margin = 0.05 * max(face_lap_layered, bg_lap_layered, 1e-10)
     assert face_lap_layered >= bg_lap_layered - margin, (
-        f"G12 SHOWSTOPPER: face patch NOT ≥ background in layered "
+        f"BLOCKER: face patch NOT ≥ background in layered "
         f"(tolerance 5%) — face={face_lap_layered:.6e}, bg={bg_lap_layered:.6e}. "
         f"R2 has likely flattened face into cutout."
     )
@@ -238,7 +238,7 @@ def test_face_falloff_monotonic():
     # difference. Within-subject falloff is protected by (a) above.
     face_ratio = face_lap_layered / max(face_lap_legacy, 1e-12)
     assert 0.1 <= face_ratio <= 10.0, (
-        f"G12 SHOWSTOPPER: face Laplacian-var ratio layered/legacy = "
+        f"BLOCKER: face Laplacian-var ratio layered/legacy = "
         f"{face_ratio:.3f} outside [0.1, 10.0]. Possible cutout regression."
     )
 

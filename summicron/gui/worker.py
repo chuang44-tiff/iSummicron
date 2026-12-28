@@ -25,7 +25,18 @@ from pathlib import Path
 DEFAULT_JOB_FN = f"{__name__}:render_job"
 _READY_TIMEOUT_S = 180.0
 _POLL_S = 0.05
+# On a Mac with this much memory or less, the render child starts with malloc's large-block cache off.
+# With the packaged app's Python (built against a newer macOS SDK than the dev one, the likely
+# difference) malloc keeps freed large blocks resident and dirty, and the pressure-relief call does
+# not return them. A full-size gpu render there peaked at 12.9 GiB footprint with the cache and 7.8
+# without, and took about a quarter longer without. Larger Macs keep the cache and the speed. A
+# value the user set wins. malloc reads the variable when a process starts. Other systems ignore it.
+_SMALL_MAC_UP_TO_GIB = 24
+_CHILD_ENV = {"MallocLargeCache": "0"}
 _WORKER_DIED = {"kind": "internal", "suggestionPx": None, "exc": "WorkerDied"}
+# The one structured line of a job that asked for the gpu: "@engine:gpu" or "@engine:tiled:<reason>".
+# It is for the bridge, never for the page; no renderer line starts like this.
+ENGINE_LINE = "@engine:"
 
 
 # --------------------------------------------------------------------------- child side
@@ -44,6 +55,32 @@ class _Token:
 def _resolve(spec: str) -> Callable:
     mod, _, attr = spec.partition(":")
     return getattr(importlib.import_module(mod), attr)
+
+
+def _small_mac() -> bool:
+    """Whether this Mac has ``_SMALL_MAC_UP_TO_GIB`` of memory or less; yes when it cannot be read.
+    Only the parent calls this."""
+    try:
+        from summicron.gui import _core
+
+        ram = _core.physical_memory_bytes()
+    except Exception:  # noqa: BLE001  (no reading is no reason to stop the render)
+        return True
+    return ram <= _SMALL_MAC_UP_TO_GIB * 1024**3
+
+
+@contextlib.contextmanager
+def _child_env():
+    """On a small Mac, ``_CHILD_ENV`` in ``os.environ`` while a child is started, then the parent's own again."""
+    want = _CHILD_ENV if _small_mac() else {}
+    added = [k for k in want if k not in os.environ]
+    for k in added:
+        os.environ[k] = _CHILD_ENV[k]
+    try:
+        yield
+    finally:
+        for k in added:
+            os.environ.pop(k, None)
 
 
 def _autorelease_pool():
@@ -121,8 +158,31 @@ def _source_long_edge(path: str) -> int | None:
         return None
 
 
+def resolve_engine(wish: str) -> tuple[str, str | None]:
+    """``(engine, reason)``: a wish for ``gpu`` becomes ``tiled`` with ``no-mlx`` or ``no-metal`` where the gpu
+    engine cannot run; any other wish stays. The check imports mlx, so only the render child calls this."""
+    if wish != "gpu":
+        return wish, None
+    try:
+        from summicron.render import _engine_gpu
+
+        why = _engine_gpu.availability()
+    except ImportError:
+        return "tiled", "no-mlx"
+    except Exception:  # noqa: BLE001  (a broken Metal setup must not stop the render)
+        return "tiled", "no-metal"
+    if why is None:
+        return "gpu", None
+    return "tiled", "no-mlx" if why == "mlx is not importable" else "no-metal"
+
+
 def render_job(req: dict, on_line: Callable[[str], None], cancel) -> dict:
     """The real job, run in the child. ``cancel`` only needs ``is_set()``."""
+    wish = req.get("engine", "tiled")
+    engine, reason = resolve_engine(wish)
+    if wish == "gpu":   # the first line of the job: the bridge learns the engine before any progress
+        on_line(ENGINE_LINE + engine + (f":{reason}" if reason else ""))
+
     from summicron.gui import _core
     from summicron.render.api import CancelledError, RenderOptions, render_image
 
@@ -140,8 +200,9 @@ def render_job(req: dict, on_line: Callable[[str], None], cancel) -> dict:
         tensor_path=_core.tensor_path(req["lens_id"]),
         focus_xy=(float(focus[0]), float(focus[1])) if focus is not None else None,
         downres=req.get("downres"),
-        engine=req.get("engine", "tiled"),
+        engine=engine,
         save=False,
+        edge_lights="off" if req.get("edge_lights") == "off" else "auto",
     )
     import warnings
 
@@ -174,6 +235,9 @@ def render_job(req: dict, on_line: Callable[[str], None], cancel) -> dict:
         "hdr": rs.get("hdr_source"),
         "toneMatched": rs.get("tonemap") == "input-lut",
         "engine": opts.engine,
+        "edgeLights": opts.edge_lights != "off",
+        # for support and the self-test: what this process was started with
+        "mallocLargeCache": "off" if os.environ.get("MallocLargeCache") == "0" else "on",
     }
     return {
         "status": "done", "png_path": req["out_png"], "w": w, "h": h, "scale": scale,
@@ -263,7 +327,8 @@ class RenderPool:
                 child.close()
                 parent.close()
                 return
-            proc.start()
+            with _child_env():
+                proc.start()
             child.close()
             self._proc, self._conn, self._ev = proc, parent, ev
             self._ready = False

@@ -1,4 +1,4 @@
-"""Adversarial: Q-b-legacy-removal (``--kernel-centring`` deleted).
+"""Adversarial: removal of ``--kernel-centring``.
 
 Restores coverage lost with test_q_b_adversarial.py / test_kernel_centring_q_b.py
 / test_q_b_flip_adversarial.py that test_infocus_delta.py does not carry:

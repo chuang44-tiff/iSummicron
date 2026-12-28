@@ -20,7 +20,7 @@ import s15_matte_metrics as M  # noqa: E402
 
 IMG = ROOT / "iphoneImage" / "IMG_6915.HEIC"
 FOCUS = ("0.40", "0.45")
-needs_img = pytest.mark.skipif(not IMG.exists(), reason="IMG_6915.HEIC absent")
+needs_img = pytest.mark.skipif(not IMG.exists(), reason="test photo not present")
 
 
 def _dry(out_dir: Path, *extra: str) -> None:
@@ -32,7 +32,7 @@ def _dry(out_dir: Path, *extra: str) -> None:
 @pytest.fixture(scope="module")
 def dry_dir(tmp_path_factory):
     if not IMG.exists():
-        pytest.skip("IMG_6915.HEIC absent")
+        pytest.skip("test photo not present")
     d = tmp_path_factory.mktemp("probe_dry")
     _dry(d, "--arm", "baseline")
     _dry(d, "--arm", "guided")
@@ -111,7 +111,7 @@ def test_outside_band_identity_via_metrics(dry_dir):
 
 def test_dry_run_hw_matches_downres():
     if not IMG.exists():
-        pytest.skip("IMG_6915.HEIC absent")
+        pytest.skip("test photo not present")
     assert probe.render_hw(IMG) == (2048, 1536)
 
 

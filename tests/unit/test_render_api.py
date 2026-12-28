@@ -36,7 +36,7 @@ def _have_canonical_inputs() -> bool:
 
 
 @pytest.mark.skipif(
-    not _have_canonical_inputs(), reason="canonical IMG_6915 / tensor missing"
+    not _have_canonical_inputs(), reason="bench photo or tensor missing"
 )
 def test_render_image_ldr_downres256_returns_populated_result(tmp_path):
     """(a) LDR path: uint8 output ALWAYS populated; output_linear is None
@@ -70,7 +70,7 @@ def test_render_image_ldr_downres256_returns_populated_result(tmp_path):
     sys.platform != "darwin", reason="HDR macOS path requires Quartz / CoreImage"
 )
 @pytest.mark.skipif(
-    not _have_canonical_inputs(), reason="canonical IMG_6915 / tensor missing"
+    not _have_canonical_inputs(), reason="bench photo or tensor missing"
 )
 def test_render_image_hdr_populates_linear_buffer(tmp_path):
     """(b) HDR path: output_u8 STILL populated; output_linear populated."""

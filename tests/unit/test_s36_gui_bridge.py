@@ -93,12 +93,12 @@ def test_preview_request_and_events(real):
     assert wait_for(lambda: any(e["type"] == "done" for e in events(b)))
     (req,) = pool.reqs
     assert set(req) == {"image_path", "lens_id", "focus_xy", "downres", "engine", "out_png"}
-    assert (req["lens_id"], req["focus_xy"], req["downres"], req["engine"]) == ("35", [0.4, 0.39], 2048, "tiled")
+    assert (req["lens_id"], req["focus_xy"], req["downres"], req["engine"]) == ("35", [0.4, 0.39], 2048, "gpu")
     assert "bright_stamp" not in req and "lens" not in req
     d = _done(b, jid)
     assert set(d) == {"type", "jobId", "kind", "imageUrl", "w", "h", "scale", "anchorM", "settings", "reducedBy",
                       "unmapped", "elapsedS", "imageId", "lensId", "focusXY"}
-    assert d["kind"] == "preview" and d["anchorM"] == 0.618 and d["settings"]["engine"] == "tiled"
+    assert d["kind"] == "preview" and d["anchorM"] == 0.618 and d["settings"]["engine"] == "gpu"
     assert d["focusXY"] == [0.4, 0.39] and d["unmapped"] == 0 and d["reducedBy"] is None
     got = np.asarray(Image.open(io.BytesIO(_png_bytes(b, d["imageUrl"]))).convert("RGB"))
     assert got.shape == (d["h"], d["w"], 3)
@@ -235,7 +235,7 @@ def _memory_then_ok(sug=3584):
 
     def result(req):
         calls.append(req["downres"])
-        if len(calls) == 1:
+        if len(calls) <= 2:        # the gpu try and its CPU retry at full size are both refused
             return {"status": "error", "error": {"kind": "memory", "suggestionPx": sug, "exc": "MemoryBudgetError"}}
         return FakePool(shape=(3000, 4000)).run(req, lambda s: None)
 
@@ -253,7 +253,7 @@ def test_memory_retry_at_a_suggested_multiple_of_64_is_accepted_and_ends_in_done
     r2 = b.startFullSize(_req(o["imageId"], size=e["suggestionPx"], exact=False, forExport=export))
     assert "error" not in r2 and r2["jobId"] != r["jobId"]
     assert wait_for(lambda: events(b, "done"))
-    assert calls == [None, 3584]
+    assert calls == [None, None, 3584]
     assert [d["jobId"] for d in events(b, "done")] == [r2["jobId"]]
     b._close()
 
@@ -411,7 +411,8 @@ def test_auto_size_follows_the_memory_rule(tmp_path, monkeypatch):
 
 
 def test_guard_reduction_after_a_memory_error_is_labelled_guard(tmp_path, monkeypatch):
-    seq = [{"status": "error", "error": {"kind": "memory", "suggestionPx": 2048, "exc": "MemoryBudgetError"}}]
+    # refused twice: the gpu try and its CPU retry
+    seq = [{"status": "error", "error": {"kind": "memory", "suggestionPx": 2048, "exc": "MemoryBudgetError"}}] * 2
 
     def result(req):
         return seq.pop(0) if seq else FakePool(shape=(120, 160)).run(req, lambda s: None)

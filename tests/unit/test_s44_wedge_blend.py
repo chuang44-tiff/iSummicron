@@ -275,7 +275,7 @@ def test_tiled_matches_reference_on_the_other_lenses(lens, layers):
 def test_guard_term_of_the_layer_path_per_engine(monkeypatch):
     kw = dict(kernel_size=183, front_kernel_size=251, edge_layers=True)
     for engine, extra in (("tiled", cv._EDGE_LAYERS_BLEND), ("gpu", cv._EDGE_LAYERS_BLEND),
-                          ("reference", cv._EDGE_LAYERS_BLEND_REF)):
+                          ("reference", 0)):
         base = cv._estimate_peak_bytes(4284, 5712, 11, engine=engine, **kw)
         assert base + extra <= cv.MAX_BYTES                     # 24 MP still fits
         monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(base + extra))
@@ -285,39 +285,38 @@ def test_guard_term_of_the_layer_path_per_engine(monkeypatch):
             cv._memory_guard(4284, 5712, 11, engine=engine, wedge_blend=True, **kw)
 
 
-def test_guard_term_of_the_reference_front_pass(monkeypatch):
+def test_the_reference_front_pass_has_no_blend_term(monkeypatch):
     kw = dict(kernel_size=183, front_kernel_size=251, front_slabs=13, engine="reference")
-    top = cv._estimate_peak_bytes(4284, 5712, 11, **kw) + cv._FRONT_BLEND_REF
+    top = cv._estimate_peak_bytes(4284, 5712, 11, **kw)
+    assert top <= cv.MAX_BYTES                               # 24 MP still fits
     monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(top))
     cv._memory_guard(4284, 5712, 11, wedge_blend=True, **kw)
-    monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(top - 1))
-    cv._memory_guard(4284, 5712, 11, **kw)                   # legacy still fits
-    with pytest.raises(cv.MemoryBudgetError):
-        cv._memory_guard(4284, 5712, 11, wedge_blend=True, **kw)
+    cv._memory_guard(4284, 5712, 11, **kw)
 
 
 def test_reference_refusal_names_the_other_engines(monkeypatch):
     kw = dict(kernel_size=183, front_kernel_size=251, front_slabs=13, engine="reference")
     top = cv._estimate_peak_bytes(4284, 5712, 11, **kw)
-    monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(top))
+    monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(top - 1))
     with pytest.raises(cv.MemoryBudgetError, match=r"pass --downres \d+ to reduce, or use --engine tiled or --engine gpu\.$"):
         cv._memory_guard(4284, 5712, 11, wedge_blend=True, **kw)
-    monkeypatch.setenv("ISUMMICRON_MAX_BYTES", str(top - 1))
     with pytest.raises(cv.MemoryBudgetError, match=r"to reduce\.$"):
         cv._memory_guard(4284, 5712, 11, **kw)                # legacy: today's message
 
 
-@pytest.mark.parametrize("engine", ["tiled", "gpu"])
+@pytest.mark.parametrize("engine", ["tiled", "gpu", "reference"])
 def test_a_24_mp_frame_is_admitted_for_every_lens_that_takes_it(engine):
-    """Every guard call of a 4284x5712 render, on the lenses without a size cap."""
+    """Every guard call of a 4284x5712 render, on the lenses without a size cap.
+    The reference engine has no room for the halo terms at this size ("auto" leaves the halo off)."""
     from summicron.gui import _core
 
     for lens in ("35", "50"):
         t = _core._tensor_shapes(lens)
         k, kf = (_core._scaled_side(t[x], 5712, t["corpus_ref"]) for x in ("kH", "front_k"))
         base = dict(kernel_size=k, n_radial=t["R"], engine=engine, wedge_blend=True)
-        cv._memory_guard(4284, 5712, t["D"], back_halo=True, **base)
-        cv._memory_guard(4284, 5712, t["D"], back_halo=True, front_slabs=t["front_slabs"], front_kernel_size=kf, **base)
+        halo = engine != "reference"
+        cv._memory_guard(4284, 5712, t["D"], back_halo=halo, **base)
+        cv._memory_guard(4284, 5712, t["D"], back_halo=halo, front_slabs=t["front_slabs"], front_kernel_size=kf, **base)
         cv._memory_guard(4284, 5712, t["D"], front_kernel_size=kf, edge_layers=True, **base)
 
 

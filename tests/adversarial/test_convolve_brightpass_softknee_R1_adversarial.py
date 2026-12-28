@@ -108,7 +108,7 @@ def test_knee_midband_energy_amplification():
     assert amplification < 100.0, (
         f"bright-path amplification at midband is {amplification:.1f}× "
         f"vs below-band. If >> 1× this is the known asymmetric-kernel-sum "
-        f"design issue (peak vs L1). Flag to TL for design review."
+        f"design issue (peak vs L1). Needs a design review."
     )
 
 
@@ -241,6 +241,7 @@ def test_render_kwargs_stable_for_positional_callers():
         "edge_layers",  # (keyword-only tail, API-only switch, default "off")
         "edge_lights",  # (keyword-only tail, API-only switch, default "off")
         "_linear_depth",  # (keyword-only tail, private: set by the pipeline only)
+        "_raw_depth_m",  # (keyword-only tail, private: set by the pipeline only)
         "wedge_blend",  # (keyword-only tail, API-only switch, default "legacy")
     ]
     assert params == expected, (

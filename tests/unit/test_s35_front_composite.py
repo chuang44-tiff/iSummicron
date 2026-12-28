@@ -104,8 +104,8 @@ def test_full_disc_vs_independent_truth_dense_block():
     _, u8, depth, mask = block_scene(0.6, light=21)
     err, eS, lin, img_lin, S = disc_error(good, u8, depth, mask, good)
     p999 = float(np.percentile(eS, 99.9))
-    print(f"G-B4-scope measured max e on this fixture: {err:.3e} "
-          f"(dense-plane ruled ceiling 2e-7, FIX-1; p99.9 {p999:.3e})")
+    print(f"scope check, measured max e on this fixture: {err:.3e} "
+          f"(dense-plane ceiling 2e-7; p99.9 {p999:.3e})")
     assert err <= GB4_DENSE_MAX_E, err
 
 
@@ -118,8 +118,8 @@ def test_full_disc_vs_independent_truth_two_rows_plane():
     tensor, u8, depth, mask = block_scene(0.2, light=31, seed=19)
     err, eS, lin, img_lin, S = disc_error(good, u8, depth, mask, good)
     p999 = float(np.percentile(eS, 99.9))
-    print(f"G-B4-scope measured max e (two-row plane): {err:.3e} "
-          f"(dense-plane ruled ceiling 2e-7, FIX-1; p99.9 {p999:.3e})")
+    print(f"scope check, measured max e (two-row plane): {err:.3e} "
+          f"(dense-plane ceiling 2e-7; p99.9 {p999:.3e})")
     st = {}
     with contextlib.redirect_stdout(io.StringIO()):
         render_it(good, u8, depth, mask, stats=st)
@@ -322,9 +322,9 @@ def test_thin_objects_finite_with_stats():
             _, lin_b = render_it(t_b, u8_b, d_b, m_b, stats=st_b,
                                  bright_thresh=0.5, bright_stamp_gain=2.0)
         amp_b = float(lin_b[48, 48].max()) / max(c_in_b, 1e-12)
-        print(f"G-B7 bright amplification dp={dp} light={light}: "
+        print(f"bright amplification dp={dp} light={light}: "
               f"diffuse {amp:.4f}, bright-pass-on {amp_b:.4f} "
-              f"(reported, no clamp, OB-6)")
+              f"(reported, no clamp)")
         assert np.isfinite(lin_b).all()
 
 
@@ -809,8 +809,8 @@ def test_real_v2b_disabled_band_factor(lens):
     finally:
         convolve._v2b_behind = orig_v2b
     mae_off = _mae_rel(lin_off)
-    print(f"G-B8 V2b-disabled band mae_rel: on {mae_on:.3e}, "
-          f"off {mae_off:.3e} (lens {lens}; probe-B0 fg rows: "
+    print(f"V2b-disabled band mae_rel: on {mae_on:.3e}, "
+          f"off {mae_off:.3e} (lens {lens}; foreground rows: "
           f"~6e-05 -> ~2e-03..4e-03, factor 20 fixed)")
     assert mae_off >= 20.0 * mae_on, (mae_on, mae_off)  # factor-20 gate
     assert mae_off > 1e-3, mae_off               # the band must actually move
@@ -917,7 +917,7 @@ def test_real_bright_split_p10_analogue(lens):
     wb = w_b_bw[pb + rs:pb + n - rs, pb + rs:pb + n - rs]
     assert wf.tobytes() == wb.tobytes(), (
         "real-tensor front and back bright splits must agree byte-for-byte "
-        "in the pad-invariant core (Skeptic 8 / fg_p10)")
+        "in the pad-invariant core (fg_p10)")
     full_f = w_f_bw[pf:pf + n, pf:pf + n]
     full_b = w_b_bw[pb:pb + n, pb:pb + n]
     print(f"bright split front-vs-back, real tensor {lens}, whole frame: "
@@ -1095,7 +1095,7 @@ def _gb2_assert(tag, e_prod, e_truth, e_fold, s_prod, s_truth):
     miss = abs(e_prod - e_truth) / e_truth
     fold = abs(e_prod / e_fold - 1.0)
     s_err = abs(s_prod - s_truth)
-    print(f"G-B2 {tag}: E={e_prod:.6f} E_ref(truth)={e_truth:.6f} "
+    print(f"energy {tag}: E={e_prod:.6f} E_ref(truth)={e_truth:.6f} "
           f"E_fold={e_fold:.6f} | truth miss {miss:.3e} (ceiling 5e-3, "
           f"GATED) | S-energy diagnostic |{s_prod:.6f} - {s_truth:.6f}| = "
           f"{s_err:.3e} (PRINTED only, never gated) | fold delta "
@@ -1242,15 +1242,15 @@ def test_real_gb6_edge_profile_fg_p10(lens):
     truth = ft.layered_truth(np.asarray(lin_off, dtype=np.float64), C_F, A_F)
     d = float(np.abs(lin_on.astype(np.float64) - truth)[prof].mean())
     band = d / max(float(truth[prof].mean()), 1e-12)
-    print(f"G-B6 fg_p10 lens {lens}: edge-profile band vs LAYERED truth "
-          f"(C_F + (1 - A_F) * fold) {band:.3e} (<= 1e-6; probe-B0 item 6 "
+    print(f"edge profile, fg_p10 lens {lens}: edge-profile band vs LAYERED truth "
+          f"(C_F + (1 - A_F) * fold) {band:.3e} (<= 1e-6; earlier probe "
           f"measured 3.08e-08 / 1.75e-08)")
     assert band <= 1e-6, (lens, band)
     col0 = prof & (xx == x_e)
     assert col0.sum() >= 100, int(col0.sum())
     diff0 = float(np.max(np.abs(lin_on - lin_off)[col0]))
-    print(f"G-B6 fg_p10 lens {lens}: peak edge difference vs fold at x = 0 "
-          f"{diff0:.4f} (margin 0.08; P-B0 item 6 minimum 0.08225096762)")
+    print(f"edge difference, fg_p10 lens {lens}: peak edge difference vs fold at x = 0 "
+          f"{diff0:.4f} (margin 0.08; earlier minimum 0.08225096762)")
     assert diff0 >= 0.08, (lens, diff0)
 
 
@@ -1290,9 +1290,9 @@ def test_real_gb8_v2b_disabled_factor_fg_p10(lens):
     finally:
         convolve._v2b_behind = orig_v2b
     mae_off = _mae_rel(lin_off)
-    print(f"G-B8 V2b-disabled on fg_p10 lens {lens}: mae_rel on {mae_on:.3e}, "
+    print(f"V2b-disabled on fg_p10 lens {lens}: mae_rel on {mae_on:.3e}, "
           f"off {mae_off:.3e}, factor {mae_off / max(mae_on, 1e-30):.1f} "
-          f"(gate 20; probe-B0 fg rows x24.7; ruled r3 STOP-3: factor gate "
+          f"(gate 20; foreground rows x24.7; factor gate "
           f"only, no absolute floor on the REAL fixture)")
     assert mae_off >= 20.0 * mae_on, (lens, mae_on, mae_off)
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "isummicron"
-version = "0.6.1"
+version = "0.6.2"
 description = "Spatially varying bokeh for iPhone Portrait photos from ray-traced lens PSFs"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -32,7 +32,7 @@ depth        = ["torch>=2.4,<3", "transformers>=4.45,<6"]
 hdr-macos    = ["pyobjc-framework-Quartz; sys_platform == 'darwin'"]
 eval-quality = ["scikit-image>=0.22"]
 gpu          = ["mlx==0.32.4; sys_platform == 'darwin' and platform_machine == 'arm64'"]
-# s36 desktop app (`isummicron gui`, macOS): pywebview pinned to the version the GUI is
+# Desktop app (`isummicron gui`, macOS): pywebview pinned to the version the GUI is
 # tested on (env isummicron-gui); the HEIC reader and the macOS HDR loader come from the
 # existing extras. pillow-heif (GPL libheif/x265 dylibs) leaves at C1; the Phase P gate
 # forbids it in the .app.
@@ -47,7 +47,7 @@ isummicron = "summicron.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["summicron"]
-# s36: the desktop app's page, summicron/gui/web/** (html, js, css, fonts), ships as package
+# The desktop app's page, summicron/gui/web/** (html, js, css, fonts), ships as package
 # data through `packages` (git-tracked, not ignored). Do not force-include it as well: hatchling
 # refuses a second file at the same path. tests/unit/test_s36_cli_gui.py checks the wheel.
 
@@ -62,6 +62,8 @@ pythonpath = ["."]
 markers = [
     "slow: marks tests as slow — loads real data, runs full render, or loads depth model (deselect with '-m \"not slow\"')",
     "gpu: needs mlx on Apple silicon; skipped where mlx is absent",
+    "pin: compares a render with a pinned md5 or pinned values; run these serially (always also slow)",
+    "native: renders a photo at full size, takes a long time (always also slow)",
 ]
 
 [tool.ruff.lint]

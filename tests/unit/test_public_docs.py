@@ -115,6 +115,12 @@ def _blocks(text: str):
         yield m.group(1), m.group(2)
 
 
+def _section(text: str, title: str) -> str:
+    m = re.search(rf"(?ms)^## {re.escape(title)}$(.*?)(?=^## |\Z)", text)
+    assert m, f"no `## {title}` section"
+    return m.group(1)
+
+
 def _commands(block: str) -> list[str]:
     joined = re.sub(re.escape(chr(92) + "\n") + r"\s*", " ", block)
     cmds: list[str] = []
@@ -232,8 +238,12 @@ def test_t1_commands(path):
             code = compile(body, f"{path.name}:python", "exec")
             if path.name == "python-api.md":
                 _exec_api_example(code)
-    if path.name == "README.md":
-        assert n >= 8
+    if path.name == "usage.md":
+        # the steps a new user follows: 3 commands under Install and 7 under Try it
+        steps = [c for title in ("Install", "Try it")
+                 for lang, body in _blocks(_section(text, title)) if lang in ("bash", "sh", "console")
+                 for c in _commands(body)]
+        assert len(steps) >= 10, steps
 
 
 def _exec_api_example(code) -> None:

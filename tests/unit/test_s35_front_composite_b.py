@@ -140,7 +140,7 @@ def test_two_planes_vs_additive_truth_and_nonnegative():
     e_full = ft.e_metric(lin, truth)
     e = float(e_full.max())
     e999 = float(np.percentile(e_full, 99.9))
-    print(f"G-B4 two-plane: max e {e:.3e} (<= {GB4_THIN_MAX_E:.3e}), "
+    print(f"two-plane: max e {e:.3e} (<= {GB4_THIN_MAX_E:.3e}), "
           f"p99.9 e {e999:.3e} (<= {GB4_THIN_P999_E:.3e})")
     assert e <= GB4_THIN_MAX_E, e
     assert e999 <= GB4_THIN_P999_E, e999

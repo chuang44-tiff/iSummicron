@@ -1,4 +1,4 @@
-"""section15 Track A: guided staircase smoothing + Apple-matte depth correction.
+"""Guided staircase smoothing + Apple-matte depth correction.
 
 Synthetic unless marked slow (real HEICs under iphoneImage/).
 """
@@ -110,7 +110,7 @@ def _lband(log_disp, r=6, thr=0.05):
 
 def test_default_path_identity():
     if not HEIC_6651.exists():
-        pytest.skip("IMG_6651 fixture absent")
+        pytest.skip("test photo not present")
     a = extract_lidar_depth(HEIC_6651, (768, 576))
     b = extract_lidar_depth(HEIC_6651, (768, 576), depth_guided="off", depth_matte="off")
     assert a is not None and np.array_equal(a, b)
@@ -141,7 +141,7 @@ def test_absent_matte_is_silent(monkeypatch):
 @pytest.mark.slow
 def test_absent_matte_real_4343():
     if not HEIC_4343.exists():
-        pytest.skip("IMG_4343 absent")
+        pytest.skip("test photo not present")
     hw = (768, 576)
     out, msgs = _caught(load_portrait_matte, HEIC_4343, hw)
     assert out is None and msgs == []
@@ -464,7 +464,7 @@ def test_guide_stored_orientation_not_transposed(monkeypatch):
 @pytest.mark.slow
 def test_guide_matches_run1_on_real_6915():
     if not HEIC_6915.exists():
-        pytest.skip("IMG_6915 absent")
+        pytest.skip("test photo not present")
     import pillow_heif
     from PIL import ImageOps
 

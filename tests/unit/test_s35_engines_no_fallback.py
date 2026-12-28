@@ -347,28 +347,36 @@ def test_gpu_issues_only_table_N_transforms():
     _need_gpu()
     mx = pytest.importorskip("mlx.core")
     scene = fes.dense_block(dp=2.0, light=15, n=320)   # front rows ~10..12
-    recorded = []
-    real_rfft, real_irfft = mx.fft.rfft2, mx.fft.irfft2
+    from summicron.render import _gpu_fft as gf
+    recorded, through_mlx = [], []
+    real = [(m, m.rfft2, m.irfft2) for m in (gf, mx.fft)]
 
-    def rfft_spy(x, *a, **kw):
-        if np.ndim(x) >= 2:
-            recorded.extend(int(s) for s in np.shape(x)[-2:])
-        return real_rfft(x, *a, **kw)
+    def spies(real_rfft, real_irfft, seen):
+        def rfft_spy(x, *a, **kw):
+            if np.ndim(x) >= 2:
+                seen.extend(int(s) for s in np.shape(x)[-2:])
+            return real_rfft(x, *a, **kw)
 
-    def irfft_spy(x, *a, **kw):
-        if "s" in kw:
-            recorded.append(int(tuple(kw["s"])[-1]))
-        elif a:
-            recorded.append(int(tuple(a[0])[-1]))
-        else:
-            recorded.append(int(np.shape(x)[-1] * 2 - 2))
-        return real_irfft(x, *a, **kw)
+        def irfft_spy(x, *a, **kw):
+            if "s" in kw:
+                seen.append(int(tuple(kw["s"])[-1]))
+            elif a:
+                seen.append(int(tuple(a[0])[-1]))
+            else:
+                seen.append(int(np.shape(x)[-1] * 2 - 2))
+            return real_irfft(x, *a, **kw)
 
-    mx.fft.rfft2, mx.fft.irfft2 = rfft_spy, irfft_spy
+        return rfft_spy, irfft_spy
+
+    for (m, r, i), seen in zip(real, (recorded, through_mlx)):
+        m.rfft2, m.irfft2 = spies(r, i, seen)
     try:
         _render("gpu", scene)
     finally:
-        mx.fft.rfft2, mx.fft.irfft2 = real_rfft, real_irfft
+        for m, r, i in real:
+            m.rfft2, m.irfft2 = r, i
+    # every transform goes through the engine's own FFT, none straight to mx.fft
+    assert not through_mlx, sorted(set(through_mlx))
     assert recorded, "the gpu engine issued no FFT at all"
     n_front = ts.tile_n_for_ksize(fes.BOX_F)
     n_back = ts.tile_n_for_ksize(fes.BOX_B)

@@ -1,9 +1,9 @@
-"""Q-e: fused OVER scatter (``_layered_composite._over_scatter_slab``).
+"""Fused OVER scatter (``_layered_composite._over_scatter_slab``).
 
 Three FAST guards for the occlusion-ON perf round:
 
 1. **Oracle** -- the fused colour+matte scatter is ``np.array_equal`` to a
-   FROZEN copy of the pre-Q-e two-pass OVER code (kept in this file, so a later
+   FROZEN copy of the old two-pass OVER code (kept in this file, so a later
    cleanup of ``convolve._apply_kernel``'s ``fft_state is None`` branch cannot
    silently delete it). Pins operand order, loop order and the
    1-channel-matte equivalence.
@@ -72,7 +72,7 @@ def _maps(H, W, Nr):
 
 
 def _frozen_old_two_pass(d_idx, premult_pad, matte3_pad, **g):
-    """FROZEN copy of the pre-Q-e OVER scatter (colour pass + 3-ch matte pass).
+    """FROZEN copy of the old OVER scatter (colour pass + 3-ch matte pass).
 
     Verbatim semantics of ``_scatter_one_slab_fixed_d_basis(fft_state=None)`` ->
     ``_apply_kernel(fft_state=None)``, with the bright / wsum outputs dropped.
@@ -179,7 +179,7 @@ def test_fused_equals_frozen_two_pass(H, W, d_idx, scale):
     assert old_c.any() and old_a.any()
     # Tolerance, not exact equality: the fused path and the frozen path use
     # different FFT sizes/batching, so pocketfft's SIMD paths on other CPUs
-    # (e.g. the CI runner) differ at float32 ULP level (workers do not matter;
+    # (e.g. the CI machine) differ at float32 ULP level (workers do not matter;
     # byte-identical on the M4 Max).  1e-6 relative is ~8 ULP and still far
     # below any real weight/order bug (a 1e-4 kernel-weight change fails).
     for new, old in ((conv_c, old_c), (conv_a, old_a)):

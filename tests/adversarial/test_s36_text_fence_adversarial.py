@@ -1,4 +1,4 @@
-"""Text fence (roadmap section 6.2) under hostile renderer lines, exceptions and stub states."""
+"""Text fence under hostile renderer lines, exceptions and stub states."""
 from __future__ import annotations
 
 import re

@@ -1,4 +1,4 @@
-"""Q-e adversarial: fused OVER scatter vs the pre-Q-e two-pass, END TO END.
+"""Adversarial: fused OVER scatter vs the old two-pass code, END TO END.
 
 ``tests/unit/test_over_scatter_fused.py`` pins ``_over_scatter_slab`` in
 isolation. These probes close the orchestration gaps it does not reach:
@@ -11,7 +11,7 @@ Reference: the fused scatter is swapped (monkeypatch) for a shim that runs the
 OLD per-slab body -- the colour pass and the 3-channel-replicated matte pass --
 through the LIVE ``convolve._apply_kernel(fft_state=None)`` branch (fftconvolve),
 with the old discarded bright/wsum outputs. Outputs and progress must be
-bit-identical. If CLI-1c deletes ``_apply_kernel``'s ``fft_state=None`` branch
+bit-identical. If a later cleanup deletes ``_apply_kernel``'s ``fft_state=None`` branch
 these tests skip; the frozen oracle in the unit file then remains the guard.
 """
 from __future__ import annotations
@@ -81,7 +81,7 @@ def _old_two_pass_shim(
     defocus_ratios, kH, kW, pad, pix_scale, scaled_ksize, H, W,
     fft_state, conv_c, conv_a, cancel,
 ):
-    """Pre-Q-e OVER body via the LIVE fftconvolve branch (two passes)."""
+    """Old OVER body via the LIVE fftconvolve branch (two passes)."""
     matte3 = np.repeat(matte_pad[..., None], 3, axis=2)  # == pad(repeat(H_d))
     conv_a3 = np.zeros((H, W, 3), np.float32)
     for img_pad, out in ((premult_pad, conv_c), (matte3, conv_a3)):

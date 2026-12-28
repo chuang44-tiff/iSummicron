@@ -100,7 +100,7 @@ def map_warning(text: str) -> list[dict]:
 
 
 def engine_note(engine: str) -> dict:
-    return _rec("engine-fast" if engine == "tiled" else "engine-exact")
+    return _rec("engine-exact" if engine == "reference" else "engine-fast")
 
 
 def exc_name(exc: BaseException) -> str:

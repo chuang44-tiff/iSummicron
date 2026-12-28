@@ -14,7 +14,8 @@ charts at L1 gain <= 4 with lights at the goldens' linear range (<= 6.8x).
 Dense 16x HDR fields, 50x+ lights and the 1e3 light are stress (ratio only);
 1e5 is out of scope (report only).
 
-Batch configurations: MLX ``irfft2`` is not batch-invariant, so different
+Batch configurations: the engine's own FFT is batch-invariant, but the sizes
+it does not handle (40 here) go to MLX's ``irfft2``, which is not. So different
 ``_pairs`` / ``_tile_chunk`` / ``_host_acc`` configurations are each judged
 against the reference by TIERS["C"], never bit-equal to each other. Bit-equality is
 asserted only where the contract promises it: weight_sum / delta_weight_sum /
@@ -332,8 +333,9 @@ def _mixed_scene():
     (2, 64, False), (1000, 1000, True), (64, 16, False),
 ])
 def test_batch_chunk_and_accumulator_configs_each_within_tier_c(pairs, chunk, host_acc):
-    """Every configuration is judged against the reference (MLX irfft2 is not
-    batch-invariant, so configurations are not compared bit for bit). pairs=1
+    """Every configuration is judged against the reference (at N=40 the engine
+    uses MLX irfft2, which is not batch-invariant, so configurations are not
+    compared bit for bit). pairs=1
     splits every rank into its own wave; chunk=1 makes one tile per chunk."""
     kw = _mixed_scene()
     ref5 = _ref(kw)

@@ -30,7 +30,7 @@ FOCUS_M = 0.7
 def test_extract_lidar_depth_meters():
     """0.40 <= min <= 0.45, 2.50 <= max <= 2.70 on the test photo."""
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
     assert depth_m is not None
     assert depth_m.dtype == np.float32
@@ -42,7 +42,7 @@ def test_extract_lidar_depth_meters():
 def test_find_anchor_depth_meters():
     """0.42 <= anchor (p2) <= 0.45 on the test photo."""
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
     anchor = find_anchor_depth(depth_m, percentile=2.0)
     assert 0.42 <= anchor <= 0.45, f"anchor {anchor:.4f} outside [0.42, 0.45]"
@@ -79,7 +79,7 @@ def test_apply_tap_focus_wrap_table():
 def test_apply_tap_focus_no_tap_fallback():
     """tap=None on the test photo: anchor matches find_anchor_depth p2 (≈0.43m)."""
     if not HEIC.exists():
-        pytest.skip("IMG_6651.HEIC fixture not present.")
+        pytest.skip("test photo not present")
     depth_m = extract_lidar_depth(HEIC, target_hw=TARGET_HW)
     expected_anchor = find_anchor_depth(depth_m, 2.0)
     _, got_anchor = apply_tap_focus_shift(depth_m, None, focus_target_m=FOCUS_M)

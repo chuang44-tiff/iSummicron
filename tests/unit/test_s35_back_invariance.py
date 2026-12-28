@@ -165,7 +165,7 @@ def _assert_invariant(ref_lin, got_lin, front, *, mode, pf, pb):
     bad = d > 1e-6 * np.maximum(r, 1.0)
     assert not bad.any(), (
         f"{int(bad.any(axis=-1).sum())} px exceed rtol 1e-6 outside the "
-        "scatter band (ON path, RULINGS 2026-11-18)"
+        "scatter band (ON path)"
     )
 
 

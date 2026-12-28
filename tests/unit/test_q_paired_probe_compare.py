@@ -1,4 +1,4 @@
-"""Q-a fix round: ``q_paired_probe.py compare`` fail-closed behaviour.
+"""``q_paired_probe.py compare`` fail-closed behaviour.
 
 FAST; synthetic temp dumps (no renders).
 """

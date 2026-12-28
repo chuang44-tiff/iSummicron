@@ -275,8 +275,8 @@ def _render_lit(monkeypatch, engine, edge_lights="auto"):
     taken = []
     real = E.lights
 
-    def spy(*args):
-        out = real(*args)
+    def spy(*args, **kwargs):
+        out = real(*args, **kwargs)
         taken.append(0 if out[2] is None else out[2].spots)
         return out
 
@@ -363,8 +363,8 @@ def test_kitchen_auto_is_identical_to_off(monkeypatch, tmp_path, focus, downres)
     taken = []
     real = E.lights
 
-    def spy(*args):
-        out = real(*args)
+    def spy(*args, **kwargs):
+        out = real(*args, **kwargs)
         taken.append(out[2])
         return out
 
@@ -383,13 +383,11 @@ def test_kitchen_auto_is_identical_to_off(monkeypatch, tmp_path, focus, downres)
 # -- memory -------------------------------------------------------------------
 
 @pytest.mark.parametrize("engine", ["tiled", "gpu", "reference"])
-def test_the_guard_counts_the_lights_and_still_admits_full_size(monkeypatch, engine):
-    kw = dict(kernel_size=183, front_kernel_size=251, engine=engine, edge_layers=True, wedge_blend=True)
-    cv._memory_guard(5712, 4284, 11, **kw, edge_lights=True)        # the default budget admits it
+def test_the_edge_lights_need_no_memory_term_and_full_size_is_admitted(monkeypatch, engine):
+    kw = dict(kernel_size=183, front_kernel_size=251, engine=engine, edge_layers=True)
+    cv._memory_guard(5712, 4284, 11, **kw, wedge_blend=True)        # the default budget admits it
+    want = cv._estimate_peak_bytes(5712, 4284, 11, **kw) + (0 if engine == "reference" else cv._EDGE_LAYERS_BLEND)
     monkeypatch.setattr(cv, "_budget_bytes", lambda: 2**30)
-    need = []
-    for lights in (False, True):
-        with pytest.raises(cv.MemoryBudgetError) as refused:
-            cv._memory_guard(5712, 4284, 11, **kw, edge_lights=lights)
-        need.append(refused.value.estimated_bytes)
-    assert need[1] - need[0] == (cv._EDGE_LIGHTS if engine == "gpu" else 0)
+    with pytest.raises(cv.MemoryBudgetError) as refused:
+        cv._memory_guard(5712, 4284, 11, **kw, wedge_blend=True)
+    assert refused.value.estimated_bytes == want
