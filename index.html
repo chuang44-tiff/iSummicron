@@ -738,7 +738,7 @@ bright = image × bw       diffuse = image − bright</div>
         <tr><td>Highlight split</td><td>threshold 1.0 (SDR white), soft knee ± 0.2, 31 px top-hat, floor 0.10, normalised at the 99th percentile</td></tr>
         <tr><td>Highlight stamp</td><td>same L1-normalised shape × 2 (energy-scaled), <code>--bright-stamp-gain</code> to change</td></tr>
         <tr><td>Engine</td><td><code>reference</code> (default, exact), <code>tiled</code> or <code>gpu</code> (opt-in, faster, held to fixed accuracy limits against the reference, front pass included); <code>--engine</code> to change</td></tr>
-        <tr><td>Memory budget</td><td>12.5 GiB by default (12 before 0.6.0); above it the renderer stops and suggests a smaller <code>--downres</code></td></tr>
+        <tr><td>Memory budget</td><td>12 GiB by default (12.5 in 0.6.0 and 0.6.1); above it the renderer stops and suggests a smaller <code>--downres</code></td></tr>
       </table></div>
     </div>
   </details>
@@ -1029,7 +1029,7 @@ kept          rows K−1 … K+T−2 of the N×N circular result</div>
     <tr><td>2048&nbsp;px, tap 0.90&nbsp;0.60 (99.3% in front)</td><td>9.7&nbsp;s</td><td>87.4&nbsp;s</td></tr>
     <tr><td>Full size, tap 0.90&nbsp;0.60</td><td>97&nbsp;s</td><td>about 1200–1290&nbsp;s</td></tr>
   </table></div>
-  <p>The fast engines run the same front pass, held to their 0.5.2 accuracy limits against the reference engine. At full size, tap 0.90&nbsp;0.60, both lenses, <code>--engine tiled</code> took 89–107&nbsp;s and <code>--engine gpu</code> 95–115&nbsp;s, against about 1200–1290&nbsp;s for the reference. With the far-room focus and the 50&nbsp;mm lens the reference engine peaked at 10.51&nbsp;GiB; in 0.5.3 every engine stayed under the 12&nbsp;GiB budget. Since 0.6.0 the budget is 12.5&nbsp;GiB. The reference engine is much slower at full size and is meant for smaller sizes; use <code>tiled</code> or <code>gpu</code> there. The 2048&nbsp;px times are medians of 3 runs; the full-size front-off time is a single run, and the full-size front-on, tiled and gpu ranges cover two runs per lens. The tiled and gpu times at 2048&nbsp;px with the front pass were not measured.</p>
+  <p>The fast engines run the same front pass, held to their 0.5.2 accuracy limits against the reference engine. At full size, tap 0.90&nbsp;0.60, both lenses, <code>--engine tiled</code> took 89–107&nbsp;s and <code>--engine gpu</code> 95–115&nbsp;s, against about 1200–1290&nbsp;s for the reference. With the far-room focus and the 50&nbsp;mm lens the reference engine peaked at 10.51&nbsp;GiB; in 0.5.3 every engine stayed under the 12&nbsp;GiB budget. The budget was 12.5&nbsp;GiB in 0.6.0 and 0.6.1, and is 12&nbsp;GiB again since 0.6.2. The reference engine is much slower at full size and is meant for smaller sizes; use <code>tiled</code> or <code>gpu</code> there. The 2048&nbsp;px times are medians of 3 runs; the full-size front-off time is a single run, and the full-size front-on, tiled and gpu ranges cover two runs per lens. The tiled and gpu times at 2048&nbsp;px with the front pass were not measured.</p>
 
   <h3>Turning it off</h3>
   <p>There is no command-line switch. From Python, <code>RenderOptions(front_focus=False)</code> gives the 0.5.2 folded behaviour, and it also switches the depth layers of 0.6.0 off. A custom lens file in the 0.5.2 format (<code>--tensor</code>) has no front shapes, so it still folds, without depth layers.</p>
